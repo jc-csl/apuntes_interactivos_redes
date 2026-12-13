@@ -159,6 +159,151 @@ SCENES.mls = {
   }
 };
 
+/* ================= Dos switches: router-on-a-stick + troncal → MLS1 + MLS2 ================= */
+SCENES.mls2 = {
+  steps: [
+    {
+      t: 'Punto de partida: router-on-a-stick con dos switches',
+      h: '<b>SW1</b> y <b>SW2</b> (capa 2) están unidos por un <b>troncal</b> que lleva las VLAN 10 y 20; la VLAN 99 (servidores) solo existe en SW1. <b>R1</b> es la puerta de enlace con tres <b>subinterfaces</b> (<code>.10</code>, <code>.20</code>, <code>.99</code>) por otro troncal, y sale a Internet por <code>Gi0/1</code>.',
+      run(c) { c.clear(); c.st.p = 0; c.panel(0); c.render(); }
+    },
+    {
+      t: 'PC3 (VLAN 20, en SW2) → PC1 (VLAN 10, en SW1)',
+      h: 'La trama cruza el troncal SW2–SW1 etiquetada <b>VLAN 20</b>, sube por el troncal hasta R1, R1 la enruta de <code>.20</code> a <code>.10</code> y baja etiquetada <b>VLAN 10</b>. Dos troncales, y el de R1 se recorre dos veces.',
+      async run(c, A) {
+        c.clear();
+        const k = c.pkt(COL.v20, c.P.p3);
+        await A.move(k.g, [c.P.p3, c.P.sw2R, c.P.sw2], 800);
+        await k.tag(A, 20);
+        await A.move(k.g, [c.P.sw2, c.P.sw1], 1100);
+        await A.move(k.g, [c.P.sw1, c.P.r1], 800);
+        c.s[1].style.fontWeight = 800; await k.tag(A, null);
+        c.s[1].style.fontWeight = ''; c.s[0].style.fontWeight = 800; k.color(COL.v10); await k.tag(A, 10); c.s[0].style.fontWeight = '';
+        await A.move(k.g, [c.P.r1, c.P.sw1], 800);
+        await k.tag(A, null);
+        await A.move(k.g, [c.P.sw1, c.P.sw1L, c.P.p1], 800);
+      }
+    },
+    {
+      t: 'PC2 → Internet',
+      h: 'PC2 (VLAN 10, en SW2): troncal SW2–SW1, troncal hasta <code>Gi0/0.10</code> de R1 y salida por <code>Gi0/1</code>, una interfaz normal sin VLAN.',
+      async run(c, A) {
+        c.clear();
+        const k = c.pkt(COL.v10, c.P.p2);
+        await A.move(k.g, [c.P.p2, c.P.sw2L, c.P.sw2], 800);
+        await k.tag(A, 10);
+        await A.move(k.g, [c.P.sw2, c.P.sw1, c.P.r1], 1500);
+        await k.tag(A, null); k.color('#94a3b8');
+        await A.move(k.g, [c.P.r1, c.P.isp], 800);
+      }
+    },
+    {
+      t: 'Transformación: el router entra en SW1',
+      h: 'SW1 pasa a ser <b>MLS1</b>: las subinterfaces se convierten en <b>SVI</b> y desaparece el troncal hacia el router. <b>SW2 no cambia</b>: sigue en capa 2 y llega a las puertas de enlace por el troncal. La salida a Internet se mantiene en un puerto <code>no switchport</code> de MLS1.',
+      async run(c, A) { c.clear(); c.panel(0); await A.tween(c.st.p, 1, 1800, v => { c.st.p = v; c.render(); }); }
+    },
+    {
+      t: 'Equivalencia de comandos',
+      h: 'En MLS1: <code>ip routing</code>, <code>interface vlan 10/20/99</code> con las mismas IP de gateway y <code>no switchport</code> en <code>Gi0/2</code>. En los dos: troncal con <code>switchport trunk encapsulation dot1q</code> + <code>switchport mode trunk</code>. La VLAN 20 debe existir en MLS1 aunque no tenga puertos allí: su SVI se activa por el troncal.',
+      async run(c, A) { c.clear(); c.st.p = 1; c.render(); await c.panel(1, A); }
+    },
+    {
+      t: 'PC3 → PC1: se enruta en MLS1',
+      h: 'La trama cruza el troncal etiquetada <b>VLAN 20</b> hasta MLS1, que la enruta internamente de <code>Vlan20</code> a <code>Vlan10</code> y la entrega a PC1. Un troncal en vez de dos y sin ida y vuelta al router.',
+      async run(c, A) {
+        c.clear(); c.st.p = 1; c.render();
+        const k = c.pkt(COL.v20, c.P.p3);
+        await A.move(k.g, [c.P.p3, c.P.sw2R, c.P.sw2], 800);
+        await k.tag(A, 20);
+        await A.move(k.g, [c.P.sw2, c.P.sw1], 1100);
+        await k.tag(A, null);
+        c.s[1].style.fontWeight = 800; await A.sleep(400);
+        c.s[1].style.fontWeight = ''; c.s[0].style.fontWeight = 800; k.color(COL.v10); await A.sleep(400); c.s[0].style.fontWeight = '';
+        await A.move(k.g, [c.P.sw1, c.P.sw1L, c.P.p1], 800);
+      }
+    },
+    {
+      t: 'PC2 → Internet: troncal y puerto enrutado',
+      h: 'PC2 llega por el troncal a la SVI <code>Vlan10</code> de MLS1, que enruta hacia <code>Gi0/2</code> (<code>no switchport</code>, <code>10.0.0.1/30</code>) con la ruta por defecto hacia el router de Internet.',
+      async run(c, A) {
+        c.clear(); c.st.p = 1; c.render();
+        const k = c.pkt(COL.v10, c.P.p2);
+        await A.move(k.g, [c.P.p2, c.P.sw2L, c.P.sw2], 800);
+        await k.tag(A, 10);
+        await A.move(k.g, [c.P.sw2, c.P.sw1], 1100);
+        await k.tag(A, null); k.color('#94a3b8'); c.ispLbl.style.fontWeight = 800;
+        await A.move(k.g, [c.P.sw1, c.P.isp], 1100);
+      }
+    }
+  ],
+  build(stage) {
+    const svg = svgStage(stage, 1000, 560);
+    const gL = S('g', {}, svg), gD = S('g', {}, svg), gT = S('g', {}, svg), gP = S('g', {}, svg);
+    const P = { isp: [380, 50], r1: [380, 170], sw1: [380, 320], sw2: [760, 320], sw1L: [320, 345], sw1R: [440, 345], sw2L: [700, 345], sw2R: [820, 345],
+      p1: [290, 440], p99: [470, 440], p2: [670, 440], p3: [850, 440] };
+    const ispLink = line(gL, [380, 74], [380, 146], C2.gi, 5);
+    const trunkR = line(gL, [380, 194], [380, 295], '#94a3b8', 9);
+    const trunkRLbl = txt(gL, 368, 255, 'troncal', 't sm halo', 'end');
+    line(gL, [480, 320], [660, 320], '#94a3b8', 9);
+    txt(gL, 570, 306, 'troncal 802.1Q', 't sm halo');
+    [[P.sw1L, P.p1, COL.v10, 'VLAN 10'], [P.sw1R, P.p99, COL.v99, 'VLAN 99'], [P.sw2L, P.p2, COL.v10, 'VLAN 10'], [P.sw2R, P.p3, COL.v20, 'VLAN 20']].forEach(([a, b, col, t]) => {
+      line(gL, a, b, col, 4);
+      const right = b[0] > a[0];
+      txt(gL, (a[0] + b[0]) / 2 + (right ? 10 : -10), 398, t, 't xs halo', right ? 'start' : 'end').style.fill = col;
+    });
+    router(gD, 380, 50, 'Router de Internet', 'r');
+    const sw1Rect = S('rect', { x: 280, y: 295, width: 200, height: 50, rx: 8, class: 'dev' }, gD);
+    const sw1Lbl = txt(gD, 380, 325, '', 't sm');
+    S('rect', { x: 660, y: 295, width: 200, height: 50, rx: 8, class: 'dev' }, gD);
+    const sw2Lbl = txt(gD, 760, 325, '', 't sm');
+    const r1 = router(gD, 380, 170, 'R1', 'l');
+    pc(gD, 290, 470, 'PC1', '192.168.10.11', COL.v10);
+    pc(gD, 470, 470, 'SRV99', '192.168.99.10', COL.v99);
+    pc(gD, 670, 470, 'PC2', '192.168.10.12', COL.v10);
+    pc(gD, 850, 470, 'PC3', '192.168.20.12', COL.v20);
+    const gS = S('g', {}, gT), V = [[10, COL.v10], [20, COL.v20], [99, COL.v99]];
+    const s = V.map(([, col], i) => { const t = txt(gS, 420, 152 + i * 19, '', 't sm mono halo', 'start'); t.style.fill = col; return t; });
+    const ispLbl = txt(gT, 392, 112, '', 't sm mono halo', 'start');
+    const badge = S('g', {}, gT);
+    S('rect', { x: 332, y: 352, width: 96, height: 20, rx: 10, fill: C2.ok }, badge);
+    txt(badge, 380, 366, 'ip routing', 't xs').style.fill = '#071a2c';
+    const gM = S('g', { transform: 'translate(20,96)' }, gT);
+    S('rect', { width: 330, height: 178, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
+    [['R1 + SW1', 'MLS1', 't sm'], ['int g0/0.10 .20 .99', 'interface vlan N', 't xs mono'], ['encapsulation dot1Q', '(no hace falta)', 't xs mono'],
+     ['(el router enruta)', 'ip routing', 't xs mono'], ['R1 Gi0/1', 'Gi0/2 no switchport', 't xs mono'], ['SW2', 'igual (capa 2)', 't xs mono']
+    ].forEach(([a, b, cls], i) => {
+      txt(gM, 12, 26 + i * 28, a, cls, 'start');
+      txt(gM, 165, 26 + i * 28, '→', 't sm').style.fill = C2.ok;
+      txt(gM, 318, 26 + i * 28, b, cls, 'end').style.fill = i ? C2.ok : '';
+    });
+    const ctx = {
+      P, s, ispLbl, st: { p: 0 },
+      render() {
+        const p = this.st.p, big = p > .5;
+        r1.g.setAttribute('transform', `translate(380,${170 + 150 * p}) scale(${1 - .5 * p})`);
+        r1.g.style.opacity = 1 - p;
+        trunkR.style.opacity = trunkRLbl.style.opacity = 1 - p;
+        ispLink.setAttribute('y2', lerp(146, 295, p));
+        ispLbl.setAttribute('y', lerp(112, 200, p));
+        ispLbl.textContent = big ? 'Gi0/2 · no switchport · 10.0.0.1/30' : 'Gi0/1 · 10.0.0.1/30';
+        gS.setAttribute('transform', `translate(${110 * p},${85 * p})`);
+        V.forEach(([v], i) => { s[i].textContent = big ? `SVI Vlan${v} · 192.168.${v}.1` : `Gi0/0.${v} · 192.168.${v}.1`; });
+        sw1Lbl.textContent = big ? 'MLS1 · switch multicapa' : 'SW1 · capa 2';
+        sw2Lbl.textContent = big ? 'MLS2 · solo capa 2' : 'SW2 · capa 2';
+        sw1Rect.style.stroke = big ? C2.ok : '';
+        badge.style.opacity = p;
+        // en modo MLS el paquete no sube a R1: el punto de enrutamiento es MLS1
+        P.r1 = big ? P.sw1 : [380, 170];
+      },
+      async panel(on, A) { if (A) await A.fade(gM, on, 500); else gM.style.opacity = on; },
+      pkt(col, at) { const k = packet(gP, col); k.pos(...at); return k; },
+      clear() { empty(gP); ispLbl.style.fontWeight = ''; s.forEach(t => { t.style.fontWeight = ''; }); }
+    };
+    ctx.render(); gM.style.opacity = 0;
+    return ctx;
+  }
+};
+
 /* ================= RIP: vector distancia ================= */
 SCENES['rip-vd'] = {
   steps: [

@@ -33,9 +33,9 @@ Autocomprobación del laboratorio VLAN: abre `laboratorio.html#selftest` y mira 
 - `temas.css`: estilo de las páginas nuevas (mismo estilo que Apuntes_interactivos_git_github).
 - `engine.js`: motor de animaciones paso a paso (compartido con VLAN).
 - `escenas-red.js`: animaciones de multicapa, RIP, OSPF y comparativa.
-- `tabs.js`: pestañas de apartado (secciones con `data-tab`, o los enlaces `#id` de un `<nav data-tabs>` en VLAN); `#id` en la URL abre la suya. Los enlaces a CSS y JS llevan `?v=N`: súbelo al cambiarlos para que el navegador no use la copia antigua.
+- `tabs.js`: pestañas de apartado (las secciones con `data-tab` se muestran de una en una; `#id` en la URL abre la suya). Los enlaces a CSS y JS llevan `?v=N`: súbelo al cambiarlos para que el navegador no use la copia antigua.
 - `lab-red.js`: analizador IOS, cálculo de rutas y laboratorios de los temas nuevos.
-- `style.css`, `scenes1-3.js`, `quiz.js`, `presentation.js`: apuntes de VLAN.
+- `style.css`: piezas propias de los apuntes de VLAN (avisos, test, terminal), encima de `temas.css`.
 
 ## Licencia
 

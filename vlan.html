@@ -4,42 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VLAN · Apuntes interactivos de redes</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="temas.css?v=4">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
-<header class="hero" id="inicio">
-  <h1>VLAN · Apuntes visuales</h1>
-  <p>Cómo <b>un switch</b> se convierte en varios y <b>un cable</b> en varios, qué hace la <b>etiqueta 802.1Q</b>, qué es la <b>VLAN nativa</b> y los <b>comandos Cisco</b> para configurarlo todo. Cada animación se avanza paso a paso con <i>Siguiente ▶</i>.</p>
-  <p class="web-online" style="margin:1em auto 0;font-size:.95rem">🌐 Versión online (GitHub Pages): <a href="https://jc-csl.github.io/apuntes_interactivos_redes/" style="color:#f3b183;font-weight:700">jc-csl.github.io/apuntes_interactivos_redes</a></p>
-  <p class="web-local" style="margin:.5em auto 0;font-size:.95rem;overflow-wrap:anywhere">💻 Copia local del proyecto: <code>git clone https://github.com/jc-csl/apuntes_interactivos_redes.git</code> y abre <code>index.html</code></p>
-  <div class="ai-declaration">
-    <img src="semaforo-verde.png" alt="Semáforo verde">
-    <p><b>Declaración de uso de IA.</b> Estos apuntes sobre VLAN se basan en materiales del profesorado. Se ha utilizado inteligencia artificial como apoyo en la maquetación, las pruebas y la generación de animaciones. El contenido ha sido revisado y validado por el profesorado.</p>
-  </div>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Temas"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="vlan.html" aria-current="page">VLAN</a><a class="btn" href="multicapa.html">Switch multicapa</a><a class="btn" href="rip.html">RIP</a><a class="btn" href="ospf.html">OSPF</a><a class="btn" href="rip-vs-ospf.html">RIP vs OSPF</a></nav>
 </header>
-<nav aria-label="Contenido de los apuntes" data-tabs>
-  <a href="index.html"><b>⌂ Inicio</b></a>
-  <a href="#que">1 · Qué es</a>
-  <a href="#desdoble">2 · 1 cable → 3 VLAN</a>
-  <a href="#broadcast">3 · Broadcast</a>
-  <a href="#etiquetado">4 · Etiquetado</a>
-  <a href="#trama">5 · Trama 802.1Q</a>
-  <a href="#troncal">6 · Troncal y nativa</a>
-  <a href="#router">7 · Entre VLAN</a>
-  <a href="#comandos">8 · Comandos</a>
-  <a href="#extras">9 · DTP y VTP</a>
-  <a href="#resumen">10 · Resumen</a>
-  <a href="#lab" class="nav-lab"><b>🧪 11 · Laboratorio</b></a>
-  <a href="#test">12 · Test final</a>
-</nav>
 <div class="presentation-tools" aria-label="Controles de presentación">
   <button type="button" id="presentation-toggle" aria-pressed="false">⛶ Modo presentación</button>
   <a href="#inicio">↑ Volver al inicio</a>
   <span id="presentation-status" role="status"></span>
 </div>
-<main>
+<main class="wrap">
 
-<section id="que">
+<div class="vlan-intro" id="inicio">
+  <div class="kicker">Tema 1 · VLAN</div>
+  <h1>VLAN · Apuntes visuales</h1>
+  <p class="lead">Cómo <b>un switch</b> se convierte en varios y <b>un cable</b> en varios, qué hace la <b>etiqueta 802.1Q</b>, qué es la <b>VLAN nativa</b> y los <b>comandos Cisco</b> para configurarlo todo. Cada animación se avanza paso a paso con <i>Siguiente ▶</i>.</p>
+  <div class="aviso"><img src="semaforo-verde.png" alt="Semáforo verde"><span><b>Declaración de uso de IA.</b> Estos apuntes sobre VLAN se basan en materiales del profesorado. Se ha utilizado inteligencia artificial como apoyo en la maquetación, las pruebas y la generación de animaciones. El contenido ha sido revisado y validado por el profesorado.</span></div>
+</div>
+
+<section class="slide" id="que" data-tab="1 · Qué es">
   <h2>1 · ¿Qué es una VLAN?</h2>
   <p class="lead">Una <b>VLAN</b> (Virtual LAN) permite <b>dividir un switch físico en varios switches lógicos</b> independientes. Los dispositivos de una VLAN solo se ven entre sí; para comunicarse con otra VLAN hace falta un dispositivo de <b>capa 3</b> (router o switch multicapa).</p>
   <div class="eq">
@@ -64,20 +51,20 @@
   </table>
 </section>
 
-<section id="desdoble">
+<section class="slide" id="desdoble" data-tab="2 · 1 cable → 3 VLAN">
   <h2>2 · Un cable, un switch… tres VLAN</h2>
   <p class="lead">La idea central: <b>físicamente</b> hay 1 interfaz de router (g0/0), 1 cable y 1 switch de 48 puertos. <b>Lógicamente</b> hay 3 subinterfaces, 3 "cables" y 3 switches de 16 puertos, cada uno con su red IP.</p>
   <div data-scene="concept"></div>
   <div class="box info"><b>Para recordar:</b> el desdoblamiento solo existe en la <i>configuración</i>. El cable único que lleva las 3 VLAN se llama <b>troncal</b> y funciona porque cada trama lleva una <b>etiqueta</b> (sección 4 y 5).</div>
 </section>
 
-<section id="broadcast">
+<section class="slide" id="broadcast" data-tab="3 · Broadcast">
   <h2>3 · Por qué se hace: el dominio de broadcast</h2>
   <p class="lead">Sin VLAN, un broadcast llega a todos los equipos del switch. Con VLAN solo llega a los de su VLAN, y entre VLAN el switch <b>no reenvía</b> nada.</p>
   <div data-scene="broadcast"></div>
 </section>
 
-<section id="etiquetado">
+<section class="slide" id="etiquetado" data-tab="4 · Etiquetado">
   <h2>4 · Etiquetado: puerto ACCESS ↔ TRONCAL</h2>
   <p class="lead">Los PCs no entienden de VLAN. El <b>switch</b> añade la etiqueta cuando la trama entra por un puerto access y va a salir por un troncal, y la <b>quita</b> al salir por un puerto access.</p>
   <div data-scene="tagging"></div>
@@ -90,7 +77,7 @@
   </table>
 </section>
 
-<section id="trama">
+<section class="slide" id="trama" data-tab="5 · Trama 802.1Q">
   <h2>5 · Dentro de la etiqueta 802.1Q</h2>
   <p class="lead">Son <b>4 bytes (32 bits)</b> insertados tras la MAC origen. Con ella los switches saben de qué VLAN es cada trama.</p>
   <div data-scene="dot1q"></div>
@@ -103,19 +90,19 @@
   </table>
 </section>
 
-<section id="troncal">
+<section class="slide" id="troncal" data-tab="6 · Troncal y nativa">
   <h2>6 · Troncal, VLAN nativa y VLAN permitidas</h2>
   <p class="lead">En un troncal todo va etiquetado <b>excepto la VLAN nativa</b>. Si los dos extremos no coinciden en la nativa, las VLAN se mezclan.</p>
   <div data-scene="trunk"></div>
 </section>
 
-<section id="router">
+<section class="slide" id="router" data-tab="7 · Entre VLAN">
   <h2>7 · Comunicar VLAN distintas: router-on-a-stick</h2>
   <p class="lead">Con una sola interfaz física y subinterfaces, el router recibe la trama por una VLAN y la saca por otra <b>por el mismo cable</b>. Fíjate en cómo cambia la <b>capa 2</b> mientras la <b>capa 3</b> (IP) se mantiene.</p>
   <div data-scene="rtr"></div>
 </section>
 
-<section id="comandos">
+<section class="slide" id="comandos" data-tab="8 · Comandos">
   <h2>8 · Comandos Cisco paso a paso</h2>
   <p class="lead">Direccionamiento usado: <b class="b10">VLAN 10 VENTAS 192.168.10.0/24</b> (Fa0/1-16) · <b class="b20">VLAN 20 ADMIN 192.168.20.0/24</b> (Fa0/17-32) · <b class="b30">VLAN 30 INVITADOS 192.168.30.0/24</b> (Fa0/33-48) · <b class="b99">VLAN 99 NATIVA</b> · Gateway = <code>.1</code> de cada red.</p>
   <div data-scene="cmds"></div>
@@ -142,7 +129,7 @@
   </div>
 </section>
 
-<section id="extras">
+<section class="slide" id="extras" data-tab="9 · DTP y VTP">
   <h2>9 · DTP y VTP</h2>
   <h3>DTP: negociación automática del troncal</h3>
   <p>DTP es un protocolo propietario de Cisco que negocia si un enlace es troncal o acceso. Viene activado de serie (modo <i>dynamic auto</i> en los Catalyst 2960/2950). <b>Se desactiva con <code>switchport nonegotiate</code></b> y fijando el modo a mano.</p>
@@ -169,7 +156,7 @@ S2# show vtp status</pre></div>
   <div class="box"><b>Cuidado:</b> un switch que se conecta con <b>revision number mayor</b> puede sobrescribir las VLAN de toda la red. Antes de conectar un switch usado, <code>delete flash:vlan.dat</code> + <code>reload</code>, o ponlo en <code>vtp mode transparent</code>.</div>
 </section>
 
-<section id="resumen">
+<section class="slide" id="resumen" data-tab="10 · Resumen">
   <h2>10 · Resumen y buenas prácticas</h2>
   <div class="cards">
     <div class="card"><h3>🧠 Ideas clave</h3><ul>
@@ -199,12 +186,12 @@ S2# show vtp status</pre></div>
   </div>
 </section>
 
-<section id="lab">
+<section class="slide" id="lab" data-tab="11 · Laboratorio">
   <h2>11 · Ponlo en práctica: laboratorio interactivo</h2>
   <p class="lead">Un simulador con red de 2 switches + router, <b>terminal IOS</b> (con <code>?</code>, Tab y mensajes de error), pruebas de conectividad y <b>7 misiones</b> que se corrigen solas, incluido un reto de red averiada.</p>
-  <p><a href="laboratorio.html" style="display:inline-block;background:#2563b8;color:#fff;padding:10px 22px;border-radius:10px;font-weight:700;text-decoration:none">🧪 Abrir el laboratorio</a></p>
+  <p><a class="btn primary" href="laboratorio.html">🧪 Abrir el laboratorio</a></p>
 </section>
-<section id="test">
+<section class="slide" id="test" data-tab="12 · Test final">
   <h2>12 · Test final de VLAN</h2>
   <p class="lead">Responde las 20 preguntas y pulsa «Corregir test» para ver tu puntuación, la solución y una explicación de cada respuesta. Puedes modificar tus respuestas y volver a corregir.</p>
   <form id="quiz-form">
@@ -216,14 +203,14 @@ S2# show vtp status</pre></div>
     </div>
   </form>
 </section>
+<footer><a href="index.html">← Inicio</a><a href="multicapa.html">Siguiente: Switch multicapa →</a></footer>
 </main>
-<footer>Apuntes VLAN · Redes CCNA</footer>
-<script src="engine.js?v=3"></script>
+<script src="engine.js?v=4"></script>
 <script src="scenes1.js"></script>
 <script src="scenes2.js"></script>
 <script src="scenes3.js"></script>
 <script src="presentation.js"></script>
 <script src="quiz.js"></script>
-<script src="tabs.js?v=3"></script>
+<script src="tabs.js?v=4"></script>
 </body>
 </html>

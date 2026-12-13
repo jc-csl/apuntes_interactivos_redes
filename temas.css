@@ -57,6 +57,14 @@ details>summary{cursor:pointer;font-weight:700;color:var(--accent)}
 details.sol>summary{color:var(--ok)}
 details[open]>summary{margin-bottom:.5em}
 
+/* pasos numerados destacados (multicapa) */
+.pasos{list-style:none;padding:0;margin:.8em 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:12px;counter-reset:paso}
+.pasos>li{counter-increment:paso;border:2px solid var(--accent);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column}
+.pasos>li::before{content:counter(paso);font:700 1.7rem/1 var(--f-body);color:var(--accent);margin-bottom:.25em}
+.pasos>li>b{font-size:1.05rem}
+.pasos p{margin:.4em 0 .5em;font-size:.95rem}
+.pasos pre{margin:auto 0 0;font-size:.8rem}
+
 /* código IOS: comando + ! comentario */
 pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--r);padding:14px 16px;overflow-x:auto;font:400 .86rem/1.55 var(--f-mono);margin:.5em 0}
 pre .c{color:#8fb0cc;font-style:italic}

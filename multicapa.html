@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Switch multicapa · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=5">
+<link rel="stylesheet" href="temas.css?v=7">
 </head>
 <body>
 <header class="topbar">
@@ -23,12 +23,33 @@
     <div class="card tint"><h2>Ventaja</h2>Menos latencia y diseño más simple: el tráfico entre VLAN no sale del switch.</div>
   </div>
   <div class="eq"><span class="pill">Subinterfaz <code>g0/0.10</code> del router</span>→<span class="pill">SVI <code>interface vlan 10</code></span><span class="pill">Interfaz de router</span>→<span class="pill">puerto <code>no switchport</code></span></div>
+
+  <h2>Lo nuevo respecto a VLAN con subinterfaces: 4 pasos</h2>
+  <p>La parte de capa 2 (VLAN, puertos access y troncales) se configura igual. Para que el switch haga de router se añade:</p>
+  <ol class="pasos">
+    <li><b>SVI con IP en cada VLAN</b>
+      <p>La SVI (<i>Switch Virtual Interface</i>) es la interfaz de la VLAN. Su IP es la <b>puerta de enlace de los PC</b> de esa VLAN. Sustituye a la subinterfaz del router.</p>
+<pre>interface vlan 10
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown</pre></li>
+    <li><b>Activar el enrutamiento</b>
+      <p>Sin este comando cada PC llega a su gateway, pero el switch <b>no pasa tráfico</b> de una VLAN a otra.</p>
+<pre>ip routing</pre></li>
+    <li><b><code>no switchport</code> hacia el otro router</b>
+      <p>El puerto deja de ser de switch y pasa a ser una <b>interfaz de router</b> con su propia IP.</p>
+<pre>interface gi0/1
+ no switchport
+ ip address 10.0.0.1 255.255.255.252</pre></li>
+    <li><b>Ruta de salida del tráfico</b>
+      <p>Normalmente una <b>ruta por defecto</b> hacia el router de salida. Ese router necesita rutas de vuelta a las VLAN.</p>
+<pre>ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre></li>
+  </ol>
 </section>
 
 <section class="slide" id="comandos" data-tab="Comandos">
   <div class="kicker">Comandos Cisco IOS</div>
   <h2>Resumen de configuración</h2>
-  <p>Los comandos <b>nuevos</b> respecto a VLAN son <code>ip routing</code>, <code>interface vlan N</code> (SVI) y <code>no switchport</code>.</p>
+  <p>Los pasos <b>nuevos</b> respecto a VLAN son: SVI con IP (<code>interface vlan N</code>), <code>ip routing</code>, <code>no switchport</code> hacia el otro router y la ruta de salida (<code>ip route 0.0.0.0 0.0.0.0 …</code>).</p>
   <div class="cols">
     <div>
       <h3>VLAN y puertos (igual que en VLAN)</h3>

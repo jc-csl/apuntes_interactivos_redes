@@ -241,6 +241,33 @@ assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname 
   const sw = cliLine(L, 'MLS', st, 'sh int f0/1 sw', () => n).map(x => x[0]).join('\n');
   assert.ok(sw.includes('Administrative Mode: dynamic auto') && sw.includes('Operational Mode: static access') && sw.includes('Access Mode VLAN: 10 (VENTAS)'), sw);
 }
+// la solución de cada laboratorio, abreviada como en IOS real, se acepta sin errores y aprueba lo mismo que la completa
+{ const AB = [[/^hostname /, 'ho '], [/^interface /, 'int '], [/^ ip address /, ' ip add '], [/^ no shutdown$/, ' no sh'], [/^ clock rate /, ' cl ra '],
+    [/^router ospf /, 'router os '], [/^ network /, ' net '], [/ area /, ' a '], [/^ passive-interface /, ' pass '], [/^ auto-cost reference-bandwidth /, ' auto ref '],
+    [/^ ip ospf cost /, ' ip os co '], [/^ version /, ' ver '], [/^ no auto-summary$/, ' no au'], [/^ip routing$/, 'ip routi'], [/^ no switchport$/, ' no sw'], [/^vlan /, 'vl '],
+    [/^ name /, ' na '], [/^ switchport mode access$/, ' sw mo acc'], [/^ switchport access vlan /, ' sw acc vl '], [/^ switchport trunk encapsulation dot1q$/, ' sw tr enc dot'],
+    [/^ switchport mode trunk$/, ' sw mo tr'], [/gi(\d)/g, 'g$1'], [/fa(\d)/g, 'f$1'], [/ vlan (\d+)$/, ' vl$1']];
+  for (const [id, L] of Object.entries(LABS)) for (const d in L.sol) {
+    const st = { text: '', mode: 'user' }, lines = ['en', 'conf t', ...L.sol[d].split('\n').map(l => AB.reduce((x, [re, to]) => x.replace(re, to), l)), 'end'];
+    for (const l of lines) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), `${id} ${d}: «${l}» rechazado`);
+    assert.deepStrictEqual(allOk(id, { ...L.sol, [d]: st.text }), [], `${id} ${d}: la solución abreviada no aprueba`);
+  }
+}
+// router: comandos de seguridad, ACL, NAT, DHCP, PPP y show, abreviados
+{ const L = LABS.rip, st = { text: '', mode: 'user' }, net = () => build(L, { R1: st.text });
+  ['en', 'conf t', 'ho R1', 'no ip domain-lo', 'enab sec cisco', 'serv pass', 'ip domain-n ejemplo.local', 'usern admin sec cisco', 'cry key gen rsa mod 1024', 'ip ssh ver 2',
+    'line con 0', ' pass cisco', ' login', 'line vty 0 4', ' trans in ssh', ' login loc', 'ex', 'int g0/0', ' ip add 10.0.12.1 255.255.255.252', ' ip nat outs', ' no sh',
+    'int g0/2', ' ip add 192.168.1.1 255.255.255.0', ' ip nat ins', ' ip access-g 110 in', ' ip help 10.0.12.2', 'int s0/0/0', ' enc ppp', ' ppp auth chap', ' cl ra 64000', ' bandw 128', 'ex',
+    'acc 1 per 192.168.1.0 0.0.0.255', 'acc 110 deny icmp any host 192.168.3.10 echo', 'ip acc ext WEB', ' per tcp any any eq 80', 'ex', 'ip nat ins sou list 1 int g0/0 over',
+    'ip dhcp ex 192.168.1.1 192.168.1.9', 'ip dhcp pool LAN', ' net 192.168.1.0 255.255.255.0', ' def 192.168.1.1', ' dns 8.8.8.8', 'ex', 'ip route 0.0.0.0 0.0.0.0 g0/0', 'end',
+    'sh acc', 'sh ip nat tra', 'sh ip dhcp pool', 'sh ip ssh', 'sh cont s0/0/0', 'sh ip int br', 'sh ip ro sta', 'sh run | sec line', 'copy run start', 'wr']
+    .forEach(l => assert.ok(!cliLine(L, 'R1', st, l, net).some(x => x[1] === 'err'), 'router: «' + l + '» rechazado'));
+  assert.deepStrictEqual(parse(st.text).warn, []);
+  const c = parse(st.text);
+  assert.ok(c.domain === 'ejemplo.local' && c.rsa === 1024 && c.dhcp.excl.length === 1, 'dominio, RSA y excluded-address abreviados');
+  // «ip dom» es ambiguo en IOS (domain-name, domain-lookup, domain-list): se rechaza, no se ignora en silencio
+  assert.ok(cliLine(L, 'R1', { text: '', mode: 'g' }, 'ip dom ejemplo.local', net).some(x => x[1] === 'err'));
+}
 console.log('show run, pistas y hostname: OK');
 
 // laboratorio VLAN (laboratorio.html, simulador propio): su selfTest con un DOM falso mínimo
@@ -261,4 +288,8 @@ console.log('show run, pistas y hostname: OK');
   assert.ok(!/Invalid|Incomplete|Ambiguous/.test(out) && out.includes('Operational Mode: static access') && out.includes('Access Mode VLAN: 10'), out);
   const acc = Array.from(X.MISSIONS[1].chk()).filter(c => c[0].startsWith('S1'));
   assert.deepStrictEqual(acc.map(c => c[1]), [true, true], 'S1 Fa0/1 con solo switchport access vlan 10');
+  // router-on-a-stick de R1 abreviado
+  const ro = X.runScript('R1', ['conf t', 'ho R1', 'int g0/0', 'no sh', 'int g0/0.10', 'enc dot 10', 'ip add 192.168.10.1 255.255.255.0', 'int g0/0.99', 'enc dot 99 nat',
+    'ex', 'do sh ip int br', 'end', 'sh ip int br', 'sh ip ro', 'sh ip ro con', 'sh run', 'wr', 'copy run start', 'disa', 'en']).out;
+  assert.ok(!ro.some(o => /Invalid|Incomplete|Ambiguous|^% /.test(o.t)), ro.map(o => o.t).join('\n'));
 }

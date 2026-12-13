@@ -69,7 +69,7 @@ function harmless(t) {
   const w = t[0] === 'no' ? t.slice(1) : t;
   if (!w.length) return false;
   if (HARMLESS.some(([k, m]) => is(w[0], k, m))) return true;
-  if (w[0] === 'ip' && w[1] && ['domain-name', 'domain-lookup', 'ssh', 'default-gateway', 'helper-address', 'http', 'name-server', 'cef', 'classless', 'subnet-zero'].some(k => is(w[1], k, 3))) return true;
+  if (w[0] === 'ip' && w[1] && ['domain-lookup', 'ssh', 'default-gateway', 'helper-address', 'http', 'name-server', 'cef', 'classless', 'subnet-zero'].some(k => is(w[1], k, k === 'domain-lookup' ? 8 : 3))) return true; // «ip dom» es ambiguo en IOS: no se acepta en silencio
   if (w[0] === 'ip' && is(w[1], 'ospf', 2) && w[2] && !is(w[2], 'cost', 2)) return true; // hello-interval, priority, authentication...
   if (is(w[0], 'encapsulation', 3) && /^(ppp|hdlc|fr)/.test(w[1] || '')) return true;
   if (is(w[0], 'switchport', 2) && ['voice', 'port-security', 'host', 'protected', 'priority'].some(k => is(w[1], k, 2))) return true;
@@ -320,7 +320,7 @@ function parse(text) {
   function dhcpGlobal(t) {
     const no = t[0] === 'no', w = no ? t.slice(1) : t, W = no ? T.slice(1) : T;
     if (w[0] !== 'ip' || !is(w[1], 'dhcp', 3)) return false;
-    if (is(w[2], 'excluded-address', 3) && ip2n(w[3]) !== null && (!w[4] || ip2n(w[4]) !== null)) {
+    if (is(w[2], 'excluded-address', 2) && ip2n(w[3]) !== null && (!w[4] || ip2n(w[4]) !== null)) {
       const k = w[3] + '-' + (w[4] || w[3]);
       cfg.dhcp.excl = cfg.dhcp.excl.filter(x => x.join('-') !== k);
       if (!no) cfg.dhcp.excl.push([w[3], w[4] || w[3]]);

@@ -41,7 +41,7 @@ function newCfg() {
   return { ipRouting: false, vlans: new Set([1]), ifs: {}, rip: null, ospf: null, statics: [], warn: [] };
 }
 function iface(cfg, name) {
-  return cfg.ifs[name] || (cfg.ifs[name] = { name, ip: null, len: null, shut: null, noSw: false, mode: null, vlan: 1, cost: null, bw: null });
+  return cfg.ifs[name] || (cfg.ifs[name] = { name, ip: null, len: null, shut: null, noSw: false, mode: null, vlan: 1, cost: null, bw: null, encap: false, allowed: null });
 }
 const IGNORE = /^(en(able?)?|conf(igure)?(\s+t(erminal)?)?|end|exit|wr(ite)?(\s+.*)?|copy\s+.*|do\s+.*|!.*|description\s+.*|name\s+.*|duplex\s+.*|speed\s+.*|no\s+ip\s+domain[- ]lookup|banner\s+.*|line\s+.*|password\s+.*|login|service\s+.*|enable\s+secret\s+.*|hostname\s+.*|spanning-tree\s+.*|show\s+.*)$/i;
 
@@ -109,6 +109,13 @@ function parse(text) {
       if (is(t[1], 'mode', 2) && is(t[2], 'access', 2)) return all(i => { i.mode = 'access'; });
       if (is(t[1], 'mode', 2) && is(t[2], 'trunk', 2)) return all(i => { i.mode = 'trunk'; });
       if (is(t[1], 'access', 2) && is(t[2], 'vlan', 2) && +t[3]) return all(i => { i.vlan = +t[3]; });
+      if (is(t[1], 'trunk', 2) && is(t[2], 'encapsulation', 2) && is(t[3], 'dot1q', 2)) return all(i => { i.encap = true; });
+      if (is(t[1], 'trunk', 2) && is(t[2], 'allowed', 2) && is(t[3], 'vlan', 2) && t[4]) {
+        const add = is(t[4], 'add', 3), list = (add ? t.slice(5) : t.slice(4)).join('');
+        if (!/^[\d,-]+$/.test(list)) return false;
+        const vs = list.split(',').flatMap(x => { const [a, b] = x.split('-').map(Number); return Array.from({ length: (b || a) - a + 1 }, (_, k) => a + k); });
+        return all(i => { i.allowed = add && i.allowed ? new Set([...i.allowed, ...vs]) : new Set(vs); });
+      }
       if (is(t[1], 'trunk', 2) || is(t[1], 'nonegotiate', 3)) return true;
       return false;
     }
@@ -147,6 +154,26 @@ function build(lab, texts) {
     const cfg = parse((d.base || '') + '\n' + (texts[name] || ''));
     D[name] = { name, type: d.type, cfg, l3: [] };
   }
+  // capa 2: troncales 802.1Q entre switches (en 3560 hace falta encapsulation dot1q antes del modo trunk)
+  const isSw = n => D[n].type !== 'router';
+  const trunkUp = (dev, port) => { const i = D[dev].cfg.ifs[port]; return !!i && !i.noSw && i.mode === 'trunk' && i.encap && i.shut !== true; };
+  const carries = (dev, port, v) => { const i = D[dev].cfg.ifs[port]; return D[dev].cfg.vlans.has(v) && (!i.allowed || i.allowed.has(v)); };
+  const trunks = lab.links.filter(([a, pa, b, pb]) => isSw(a) && isSw(b) && trunkUp(a, pa) && trunkUp(b, pb));
+  // dominio de la VLAN v visto desde dev: { equipo: equipo anterior }, para reconstruir el camino de capa 2
+  function vdom(dev, v) {
+    if (!D[dev].cfg.vlans.has(v)) return {};
+    const prev = { [dev]: null }, q = [dev];
+    while (q.length) {
+      const x = q.shift();
+      for (const [a, pa, b, pb] of trunks) for (const [s, ps, t, pt] of [[a, pa, b, pb], [b, pb, a, pa]])
+        if (s === x && !(t in prev) && carries(s, ps, v) && carries(t, pt, v)) { prev[t] = x; q.push(t); }
+    }
+    return prev;
+  }
+  const l2path = (prev, to) => { const p = []; for (let x = to; x != null; x = prev[x]) p.unshift(x); return p; };
+  const hostsIn = (dev, v) => Object.values(lab.hosts).some(h => h.at[0] === dev && accessVlan(D[dev].cfg, h.at[1]) === v);
+  const trunkHas = (dev, v) => trunks.some(([a, pa, b, pb]) => (a === dev || b === dev) && carries(a, pa, v) && carries(b, pb, v));
+
   // interfaces de capa 3 activas
   for (const d of Object.values(D)) {
     const c = d.cfg;
@@ -156,7 +183,7 @@ function build(lab, texts) {
       if (d.type === 'router') up = i.shut === false;
       else if (i.name.startsWith('Vlan')) {
         const v = +i.name.slice(4);
-        up = i.shut === false && c.vlans.has(v) && Object.values(lab.devices[d.name].ports || {}).some(p => accessVlan(c, p) === v);
+        up = i.shut === false && c.vlans.has(v) && (hostsIn(d.name, v) || trunkHas(d.name, v));
       } else up = i.noSw && i.shut !== true;
       if (!up) continue;
       const bwK = i.bw || (i.name.startsWith('Fa') ? 100000 : i.name.startsWith('Se') ? 1544 : 1000000);
@@ -256,16 +283,34 @@ function build(lab, texts) {
 
   /* ---- reenvío salto a salto ---- */
   const hostAt = h => lab.hosts[h];
+  // VLAN y dominio de capa 2 de un equipo conectado a un switch (null si cuelga de un router o de un puerto enrutado)
+  function hostSide(h) {
+    const d = D[h.at[0]], i = d.cfg.ifs[h.at[1]];
+    if (d.type === 'router' || (i && i.noSw)) return null;
+    const v = accessVlan(d.cfg, h.at[1]);
+    return { v, dom: vdom(h.at[0], v) };
+  }
+  // interfaces de capa 3 que ve el equipo y el camino de capa 2 hasta cada una
+  function hostGws(h) {
+    const s = hostSide(h);
+    if (!s) { const i = l3For(h.at[0], h.at[1]); return i ? [{ i, l2: [h.at[0]] }] : []; }
+    return Object.keys(s.dom).flatMap(dv => D[dv].l3.filter(x => x.name === 'Vlan' + s.v).map(i => ({ i, l2: l2path(s.dom, dv) })));
+  }
   function forward(fromHost, dstIp) {
     const h = hostAt(fromHost), path = [fromHost];
     const hl = h.len || 24;
     if (inNet(dstIp, netOf(h.ip, hl), hl)) {
       const dst = Object.entries(lab.hosts).find(([, x]) => x.ip === dstIp);
-      return dst ? { ok: true, path: path.concat(dst[0]) } : { ok: false, path, why: 'No hay ningún equipo con ' + dstIp };
+      if (!dst) return { ok: false, path, why: 'No hay ningún equipo con ' + dstIp };
+      const s = hostSide(h), sx = hostSide(dst[1]);
+      if (!s && !sx && h.at.join() === dst[1].at.join()) return { ok: true, path: path.concat(dst[0]) };
+      if (s && sx && s.v === sx.v && dst[1].at[0] in s.dom) return { ok: true, path: path.concat(l2path(s.dom, dst[1].at[0]), dst[0]) };
+      return { ok: false, path, why: `${fromHost} y ${dst[0]} no están en la misma VLAN conectada (revisa VLAN, puertos access y troncal)` };
     }
-    const gwIf = l3For(h.at[0], h.at[1]);
-    if (!gwIf || gwIf.ip !== h.gw) return { ok: false, path, why: `${fromHost}: su puerta de enlace ${h.gw} no responde en ${h.at[0]}` };
-    let dev = h.at[0], ttl = 16;
+    const g = hostGws(h).find(x => x.i.ip === h.gw);
+    if (!g) return { ok: false, path, why: `${fromHost}: su puerta de enlace ${h.gw} no responde (¿SVI creada y activa, VLAN en el troncal?)` };
+    path.push(...g.l2.slice(0, -1));
+    let dev = g.i.dev, ttl = 16;
     while (ttl--) {
       path.push(dev);
       const d = D[dev];
@@ -273,8 +318,12 @@ function build(lab, texts) {
       const r = routes[dev].filter(r => inNet(dstIp, r.net, r.len)).sort((a, b) => b.len - a.len || AD[a.t] - AD[b.t])[0];
       if (!r) return { ok: false, path, why: `${dev}: no tiene ruta hacia ${dstIp}` };
       if (r.t === 'C') {
-        const dst = Object.entries(lab.hosts).find(([, x]) => x.ip === dstIp && l3For(x.at[0], x.at[1]) && l3For(x.at[0], x.at[1]).name === r.out && x.at[0] === dev);
-        return dst ? { ok: true, path: path.concat(dst[0]) } : { ok: false, path, why: `${dev}: la red está conectada pero no hay equipo ${dstIp}` };
+        for (const [n, x] of Object.entries(lab.hosts)) {
+          if (x.ip !== dstIp) continue;
+          const gx = hostGws(x).find(q => q.i.dev === dev && q.i.name === r.out);
+          if (gx) return { ok: true, path: path.concat(gx.l2.slice(0, -1).reverse(), n) };
+        }
+        return { ok: false, path, why: `${dev}: la red está conectada pero no llega a ${dstIp}` };
       }
       const e = adj.find(e => e.a === dev && e.ia.name === r.out && e.ib.ip === r.nh);
       if (!e) return { ok: false, path, why: `${dev}: el siguiente salto ${r.nh} no responde` };
@@ -427,7 +476,7 @@ const LABS = {
   }),
   multicapa: {
     devices: {
-      MLS: { type: 'mls', x: 330, y: 140, ports: { PC10: 'Fa0/1', PC20: 'Fa0/2' } },
+      MLS: { type: 'mls', x: 330, y: 140 },
       R1: { type: 'router', x: 700, y: 140, base: `interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 172.16.0.1 255.255.255.0\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1\nip route 192.168.20.0 255.255.255.0 10.0.0.1` }
     },
     hosts: {
@@ -456,6 +505,50 @@ const LABS = {
         [net.routes.MLS.some(r => r.t === 'S' && r.len === 0 && r.nh === '10.0.0.2'), 'Ruta por defecto hacia R1 (ip route 0.0.0.0 0.0.0.0 10.0.0.2)'],
         [p1.ok, 'Ping PC10 → PC20 (entre VLAN, dentro del switch)' + (p1.ok ? '' : ': ' + p1.why)],
         [p2.ok, 'Ping PC10 → servidor 172.16.0.10 (sale por el puerto enrutado)' + (p2.ok ? '' : ': ' + p2.why)]
+      ];
+    }
+  },
+  // dos switches multicapa unidos por troncal: MLS1 enruta (SVI 10, 20, 99) y sale a R1; MLS2 solo conmuta VLAN 10 y 20
+  multicapa2: {
+    devices: {
+      MLS1: { type: 'mls', x: 380, y: 100 },
+      MLS2: { type: 'mls', x: 380, y: 290 },
+      R1: { type: 'router', x: 720, y: 100, base: `interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 172.16.0.1 255.255.255.0\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1\nip route 192.168.20.0 255.255.255.0 10.0.0.1\nip route 192.168.99.0 255.255.255.0 10.0.0.1` }
+    },
+    hosts: {
+      PC1: { x: 150, y: 70, ip: '192.168.10.11', gw: '192.168.10.1', at: ['MLS1', 'Fa0/1'] },
+      SRV99: { x: 150, y: 190, ip: '192.168.99.10', gw: '192.168.99.1', at: ['MLS1', 'Fa0/3'] },
+      PC2: { x: 250, y: 390, ip: '192.168.10.12', gw: '192.168.10.1', at: ['MLS2', 'Fa0/1'] },
+      PC3: { x: 510, y: 390, ip: '192.168.20.12', gw: '192.168.20.1', at: ['MLS2', 'Fa0/2'] },
+      INET: { x: 900, y: 100, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
+    },
+    links: [['MLS1', 'Gi0/1', 'MLS2', 'Gi0/1'], ['MLS1', 'Gi0/2', 'R1', 'Gi0/0']],
+    labels: [[555, 85, 'Gi0/2 no switchport · 10.0.0.0/30'], [810, 85, '172.16.0.0/24'], [500, 200, 'troncal 802.1Q · Gi0/1 ↔ Gi0/1'],
+      [255, 62, 'Fa0/1 · VLAN 10'], [290, 165, 'Fa0/3 · VLAN 99'], [250, 335, 'Fa0/1 · VLAN 10'], [520, 335, 'Fa0/2 · VLAN 20']],
+    traces: [['PC3', 'PC1'], ['PC2', 'PC1'], ['PC3', 'SRV99'], ['PC2', 'INET']],
+    sol: {
+      MLS1: `vlan 10\n name VENTAS\nvlan 20\n name ADMIN\nvlan 99\n name SERVIDORES\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/3\n switchport mode access\n switchport access vlan 99\ninterface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`,
+      MLS2: `vlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20\ninterface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk`
+    },
+    checks(net) {
+      const c1 = net.D.MLS1.cfg, c2 = net.D.MLS2.cfg;
+      const i1 = n => c1.ifs[n] || {}, i2 = n => c2.ifs[n] || {};
+      const acc = (i, v) => i.mode === 'access' && i.vlan === v;
+      const trunk = i => i.encap && i.mode === 'trunk' && !i.noSw;
+      const svi = (v, ip) => i1('Vlan' + v).ip === ip && i1('Vlan' + v).len === 24 && i1('Vlan' + v).shut === false;
+      const pings = [['PC2', 'PC1', 'misma VLAN 10 a través del troncal'], ['PC3', 'PC1', 'VLAN 20 → VLAN 10, enrutado en MLS1'],
+        ['PC3', 'SRV99', 'VLAN 20 → VLAN 99'], ['PC2', 'INET', 'sale a Internet por el puerto enrutado de MLS1']];
+      return [
+        [[10, 20, 99].every(v => c1.vlans.has(v)), 'MLS1: VLAN 10, 20 y 99 creadas'],
+        [[10, 20].every(v => c2.vlans.has(v)), 'MLS2: VLAN 10 y 20 creadas'],
+        [acc(i1('Fa0/1'), 10) && acc(i1('Fa0/3'), 99), 'MLS1: Fa0/1 access VLAN 10 · Fa0/3 access VLAN 99'],
+        [acc(i2('Fa0/1'), 10) && acc(i2('Fa0/2'), 20), 'MLS2: Fa0/1 access VLAN 10 · Fa0/2 access VLAN 20'],
+        [trunk(i1('Gi0/1')) && trunk(i2('Gi0/1')), 'Gi0/1 troncal en los dos: switchport trunk encapsulation dot1q + switchport mode trunk'],
+        [c1.ipRouting, 'MLS1: ip routing'],
+        [svi(10, '192.168.10.1') && svi(20, '192.168.20.1') && svi(99, '192.168.99.1'), 'MLS1: SVI vlan 10, 20 y 99 (.1/24) con no shutdown'],
+        [i1('Gi0/2').noSw && i1('Gi0/2').ip === '10.0.0.1', 'MLS1: Gi0/2 no switchport · 10.0.0.1/30 hacia R1'],
+        [net.routes.MLS1.some(r => r.t === 'S' && r.len === 0 && r.nh === '10.0.0.2'), 'MLS1: ruta por defecto hacia R1 (10.0.0.2)'],
+        ...pings.map(([a, b, t]) => { const p = net.ping(a, b); return [p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]; })
       ];
     }
   }

@@ -54,4 +54,18 @@ assert.match(showOspfIf(build(LABS.ospf, sinCoste), 'R1'), /Se0\/0\/0 .* 647 /);
 assert.ok(allOk('ospf', sinCoste).some(t => /ip ospf cost 20/.test(t)));
 assert.deepStrictEqual(ospf.neighbors('R1').length, 3);
 
+// dos switches multicapa por troncal
+const m2 = build(LABS.multicapa2, LABS.multicapa2.sol);
+assert.deepStrictEqual(m2.ping('PC3', 'PC1').go.path, ['PC3', 'MLS2', 'MLS1', 'PC1']);
+assert.deepStrictEqual(m2.ping('PC2', 'PC1').go.path, ['PC2', 'MLS2', 'MLS1', 'PC1']);
+assert.deepStrictEqual(m2.ping('PC2', 'INET').go.path, ['PC2', 'MLS2', 'MLS1', 'R1', 'INET']);
+// sin encapsulation dot1q el troncal no sube: PC2 no llega a PC1 ni a su puerta de enlace
+const sinEncap = { MLS1: LABS.multicapa2.sol.MLS1, MLS2: LABS.multicapa2.sol.MLS2.replace(' switchport trunk encapsulation dot1q\n', '') };
+assert.ok(!build(LABS.multicapa2, sinEncap).ping('PC2', 'PC1').ok);
+assert.ok(!build(LABS.multicapa2, sinEncap).ping('PC3', 'PC1').ok);
+// VLAN 20 no permitida en el troncal: PC3 aislado; VLAN 10 sigue pasando
+const allowed = { MLS1: LABS.multicapa2.sol.MLS1, MLS2: LABS.multicapa2.sol.MLS2 + '\n switchport trunk allowed vlan 10' };
+assert.ok(!build(LABS.multicapa2, allowed).ping('PC3', 'PC1').ok);
+assert.ok(build(LABS.multicapa2, allowed).ping('PC2', 'PC1').ok);
+
 console.log('lab-red: OK');

@@ -122,6 +122,76 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
   </details>
 </section>
 
+<section class="slide" id="lab2">
+  <div class="kicker">Laboratorio 2</div>
+  <h2>Dos switches multicapa unidos por troncal</h2>
+  <p class="lead"><b>MLS1</b> hace de núcleo: enruta las VLAN 10, 20 y 99 y sale a Internet por un puerto <code>no switchport</code> hacia R1. <b>MLS2</b> solo conmuta las VLAN 10 y 20 y llega a sus puertas de enlace por el <b>troncal</b>. R1 ya está configurado.</p>
+  <ol>
+    <li>MLS1: VLAN 10 (VENTAS), 20 (ADMIN) y 99 (SERVIDORES). MLS2: VLAN 10 y 20.</li>
+    <li>Puertos access: MLS1 <code>Fa0/1</code> → VLAN 10 y <code>Fa0/3</code> → VLAN 99; MLS2 <code>Fa0/1</code> → VLAN 10 y <code>Fa0/2</code> → VLAN 20.</li>
+    <li><code>Gi0/1</code> troncal en los dos. En un 3560: <code>switchport trunk encapsulation dot1q</code> <b>antes</b> de <code>switchport mode trunk</code>.</li>
+    <li>MLS1: <code>ip routing</code> y SVI <code>192.168.10.1</code>, <code>192.168.20.1</code> y <code>192.168.99.1</code> (/24).</li>
+    <li>MLS1: <code>Gi0/2</code> con <code>no switchport</code> e IP <code>10.0.0.1/30</code>, y ruta por defecto hacia R1 (<code>10.0.0.2</code>).</li>
+  </ol>
+  <div class="callout">La VLAN 20 no tiene ningún puerto en MLS1, pero su SVI se activa porque la VLAN viaja por el troncal. Si la VLAN no existe en los dos switches o el troncal no la permite, PC3 se queda sin puerta de enlace.</div>
+  <div data-lab="multicapa2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+  <div class="cols">
+<pre><span class="p">MLS1</span>  <span class="c">! núcleo: enruta y sale a Internet</span>
+vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+vlan 99
+ name SERVIDORES
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/3
+ switchport mode access
+ switchport access vlan 99
+interface gi0/1                   <span class="c">! troncal hacia MLS2</span>
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ip routing
+interface vlan 10
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+interface vlan 20                 <span class="c">! sus PC están en MLS2</span>
+ ip address 192.168.20.1 255.255.255.0
+ no shutdown
+interface vlan 99
+ ip address 192.168.99.1 255.255.255.0
+ no shutdown
+interface gi0/2                   <span class="c">! salida hacia R1</span>
+ no switchport
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
+<pre><span class="p">MLS2</span>  <span class="c">! solo capa 2</span>
+vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+
+<span class="c">! Comprobar:</span>
+<span class="c">!  show interfaces trunk   (Gi0/1 trunking, VLAN 1,10,20)</span>
+<span class="c">!  show vlan brief</span>
+<span class="c">!  MLS1# show ip route     (C 10, 20, 99 · S* 0.0.0.0/0)</span></pre>
+  </div>
+  <p>Camino de PC3 (VLAN 20, en MLS2) a PC1 (VLAN 10, en MLS1): PC3 → MLS2 → <b>troncal</b> → MLS1 (SVI Vlan20 → Vlan10) → PC1.</p>
+  </details>
+</section>
+
 <footer><a href="index.html">← Inicio</a><a href="rip.html">Siguiente: RIP →</a></footer>
 </main>
 <script src="engine.js"></script>

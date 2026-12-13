@@ -26,6 +26,7 @@
 
   <h2>Lo nuevo respecto a VLAN con subinterfaces: 4 pasos</h2>
   <p>La parte de capa 2 (VLAN, puertos access y troncales) se configura igual. Para que el switch haga de router se añade:</p>
+  <div class="callout warn"><b>Recuerda:</b> todos los switches unidos por <b>enlaces troncales</b> deben tener creadas <b>todas las VLAN</b>, aunque no tengan puertos en alguna de ellas. Si una VLAN falta en un switch, su tráfico no cruza ese switch y la SVI de esa VLAN puede quedarse sin servicio.</div>
   <ol class="pasos">
     <li><b>SVI con IP en cada VLAN</b>
       <p>La SVI (<i>Switch Virtual Interface</i>) es la interfaz de la VLAN. Su IP es la <b>puerta de enlace de los PC</b> de esa VLAN. Sustituye a la subinterfaz del router.</p>

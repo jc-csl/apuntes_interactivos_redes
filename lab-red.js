@@ -331,7 +331,7 @@ function showOspfIf(net, dev) {
 }
 function showOspfNb(net, dev) {
   const L = [pad('Neighbor ID', 15) + pad('Pri', 5) + pad('State', 12) + pad('Address', 16) + 'Interface'];
-  for (const e of net.oAdj.filter(e => e.a === dev)) L.push(pad(net.rid(e.b), 15) + pad('1', 5) + pad('FULL/DR', 12) + pad(e.ib.ip, 16) + ifLong(e.ia.name));
+  for (const e of net.oAdj.filter(e => e.a === dev)) L.push(pad(net.rid(e.b), 15) + pad('1', 5) + pad(e.ia.name.startsWith('Se') ? 'FULL/  -' : 'FULL/DR', 12) + pad(e.ib.ip, 16) + ifLong(e.ia.name));
   return L.join('\n');
 }
 
@@ -384,12 +384,20 @@ const LABS = {
       return out;
     }
   }),
+  // OSPF: el mismo triángulo + un enlace serie de respaldo R1–R3 (coste 647 por defecto, 20 con ip ospf cost)
   ospf: Object.assign({}, TRI, {
+    devices: {
+      R1: Object.assign({}, TRI.devices.R1, { base: BASE_TRI.R1 + `\ninterface s0/0/0\n ip address 10.0.31.1 255.255.255.252\n no shutdown` }),
+      R2: TRI.devices.R2,
+      R3: Object.assign({}, TRI.devices.R3, { base: BASE_TRI.R3 + `\ninterface s0/0/0\n ip address 10.0.31.2 255.255.255.252\n no shutdown` })
+    },
+    links: TRI.links.concat([['R1', 'Se0/0/0', 'R3', 'Se0/0/0', -60]]),
+    labels: TRI.labels.concat([[500, 40, 'Serie s0/0/0 · 10.0.31.0/30']]),
     traces: [['PCA', 'PCC'], ['PCA', 'PCB'], ['PCB', 'PCC']],
     sol: {
-      R1: `router ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 1000\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.13.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface gi0/2`,
+      R1: `interface s0/0/0\n ip ospf cost 20\nrouter ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 1000\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.31.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface gi0/2`,
       R2: `router ospf 1\n router-id 2.2.2.2\n auto-cost reference-bandwidth 1000\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 192.168.2.0 0.0.0.255 area 0\n passive-interface gi0/2`,
-      R3: `router ospf 1\n router-id 3.3.3.3\n auto-cost reference-bandwidth 1000\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 192.168.3.0 0.0.0.255 area 0\n passive-interface gi0/2`
+      R3: `interface s0/0/0\n ip ospf cost 20\nrouter ospf 1\n router-id 3.3.3.3\n auto-cost reference-bandwidth 1000\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 10.0.31.0 0.0.0.3 area 0\n network 192.168.3.0 0.0.0.255 area 0\n passive-interface gi0/2`
     },
     checks(net) {
       const out = [], rids = [];
@@ -399,7 +407,12 @@ const LABS = {
         out.push([!!o && !!o.rid, `${r}: router-id fijado (p. ej. ${n}.${n}.${n}.${n})`]);
         if (o && o.rid) rids.push(o.rid);
         out.push([!!o && o.ref === 1000, `${r}: auto-cost reference-bandwidth 1000 (Gi = 1, Fa = 10)`]);
-        out.push([net.neighbors(r).length === 2, `${r}: 2 vecinos OSPF (show ip ospf neighbor)`]);
+        const nb = r === 'R2' ? 2 : 3;
+        out.push([net.neighbors(r).length === nb, `${r}: ${nb} vecinos OSPF (show ip ospf neighbor)`]);
+        if (r !== 'R2') {
+          const se = net.D[r].l3.find(i => i.name === 'Se0/0/0');
+          out.push([!!se && net.D[r].cfg.ifs['Se0/0/0'].cost === 20 && !!net.ospfOn(se), `${r}: enlace serie Se0/0/0 en OSPF con ip ospf cost 20 (en vez de 647)`]);
+        }
         out.push([!!o && o.passive.has('Gi0/2'), `${r}: Gi0/2 (LAN) como passive-interface`]);
         const others = ['1', '2', '3'].filter(x => x !== n);
         out.push([others.every(x => has(net, r, 'O', `192.168.${x}.0`)), `${r}: aprende por OSPF las LAN 192.168.${others[0]}.0 y 192.168.${others[1]}.0`]);
@@ -407,7 +420,7 @@ const LABS = {
       out.push([rids.length === 3 && new Set(rids).size === 3, 'Los router-id son distintos']);
       const p = net.ping('PCA', 'PCC');
       out.push([p.ok, 'Ping PCA → PCC' + (p.ok ? '' : ': ' + p.why)]);
-      out.push([p.ok && pathTxt(p.go.path) === 'PCA → R1 → R2 → R3 → PCC', 'OSPF elige R1 → R2 → R3 (coste 1+1+1 = 3) y no el enlace Fa directo (coste 10+1 = 11)']);
+      out.push([p.ok && pathTxt(p.go.path) === 'PCA → R1 → R2 → R3 → PCC', 'OSPF elige R1 → R2 → R3 (coste 1+1+1 = 3) y no el Fa directo (10+1 = 11) ni el serie (20+1 = 21)']);
       out.push([net.ping('PCA', 'PCB').ok && net.ping('PCB', 'PCC').ok, 'Ping PCA → PCB y PCB → PCC']);
       return out;
     }
@@ -508,10 +521,14 @@ function drawTopo(box, lab, path) {
   const svg = mk('svg', { viewBox: '0 0 1000 440', class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
   const pos = n => lab.devices[n] || lab.hosts[n];
   const onPath = (a, b) => path && path.some((x, k) => (x === a && path[k + 1] === b) || (x === b && path[k + 1] === a));
-  const edges = lab.links.map(([a, pa, b]) => [a, b, pa.startsWith('Fa')]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], false]));
-  for (const [a, b, fa] of edges) {
-    const A = pos(a), B = pos(b), hl = onPath(a, b);
-    mk('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, stroke: hl ? '#0b8763' : (fa ? '#a06600' : '#0769ad'), 'stroke-width': hl ? 7 : (fa ? 3 : 5), 'stroke-dasharray': fa && !hl ? '8 5' : 'none', 'stroke-linecap': 'round' }, svg);
+  const edges = lab.links.map(([a, pa, b, , bend]) => [a, b, pa.slice(0, 2), bend || 0]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], 'LAN', 0]));
+  const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'] };
+  for (const [a, b, t, bend] of edges) {
+    const A = pos(a), B = pos(b), hl = onPath(a, b) && !bend, [col, w, dash] = STY[t] || STY.Gi;
+    // enlace paralelo (bend): curva para que no tape al otro enlace entre los mismos equipos
+    const cx = (A.x + B.x) / 2 + (bend ? (A.y - B.y) / Math.hypot(B.x - A.x, B.y - A.y) * bend * 2 : 0);
+    const cy = (A.y + B.y) / 2 + (bend ? (B.x - A.x) / Math.hypot(B.x - A.x, B.y - A.y) * bend * 2 : 0);
+    mk('path', { d: `M${A.x},${A.y} Q${cx},${cy} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : col, 'stroke-width': hl ? 7 : w, 'stroke-dasharray': hl ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
   }
   for (const [x, y, t] of lab.labels || []) mk('text', { x, y, 'text-anchor': 'middle', class: 'tm sm' }, svg, t);
   for (const [n, d] of Object.entries(lab.devices)) {

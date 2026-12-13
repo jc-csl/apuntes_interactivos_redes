@@ -47,7 +47,11 @@ assert.match(showOspfIf(ospf, 'R1'), /Gi0\/0 +1 +0 +10\.0\.12\.1\/30 +1 /);
 assert.strictEqual(ospf.rid('R2'), '2.2.2.2');
 const sinRid = { R1: LABS.ospf.sol.R1.replace(/ router-id.*\n/, ''), R2: LABS.ospf.sol.R2, R3: LABS.ospf.sol.R3 };
 assert.strictEqual(build(LABS.ospf, sinRid).rid('R1'), '192.168.1.1');
-// enlace serie: 1544 kb/s → coste 647 con referencia 1000
-assert.match(showOspfIf(build(LABS.ospf, { R1: 'interface s0/0/0\n ip address 10.9.9.1 255.255.255.252\n no shutdown\n' + LABS.ospf.sol.R1 + '\n network 10.9.9.0 0.0.0.3 area 0' }), 'R1'), /Se0\/0\/0 .* 647 /);
+// enlace serie: 1544 kb/s → coste 647 con referencia 1000; con ip ospf cost 20 → 20, y aun así no se usa
+assert.match(showOspfIf(ospf, 'R1'), /Se0\/0\/0 +1 +0 +10\.0\.31\.1\/30 +20 /);
+const sinCoste = Object.fromEntries(Object.entries(LABS.ospf.sol).map(([k, v]) => [k, v.replace(/interface s0\/0\/0\n ip ospf cost 20\n/, '')]));
+assert.match(showOspfIf(build(LABS.ospf, sinCoste), 'R1'), /Se0\/0\/0 .* 647 /);
+assert.ok(allOk('ospf', sinCoste).some(t => /ip ospf cost 20/.test(t)));
+assert.deepStrictEqual(ospf.neighbors('R1').length, 3);
 
 console.log('lab-red: OK');

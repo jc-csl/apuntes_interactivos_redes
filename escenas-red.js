@@ -1,6 +1,6 @@
 'use strict';
 /* ===== Escenas de Switch multicapa, RIP, OSPF y comparativa RIP-OSPF (usan engine.js) ===== */
-const C2 = { gi: '#7acef4', fa: '#f0b443', ok: '#3dcc9c', bad: '#ff7070', lsa: '#c084fc', gray: '#4b6680' };
+const C2 = { gi: '#7acef4', fa: '#f0b443', se: '#f472b6', ok: '#3dcc9c', bad: '#ff7070', lsa: '#c084fc', gray: '#4b6680' };
 
 function router(p, x, y, name, side) {
   const g = S('g', { transform: `translate(${x},${y})` }, p);
@@ -257,12 +257,12 @@ SCENES['rip-vd'] = {
 
 /* ================= OSPF: estado de enlace ================= */
 const OP = { R1: [150, 250], R2: [450, 110], R3: [450, 390], R4: [800, 250] };
-const OL = [['R1', 'R2', 'Gi'], ['R1', 'R3', 'Fa'], ['R2', 'R4', 'Gi'], ['R3', 'R4', 'Gi'], ['R2', 'R3', 'Fa']];
+const OL = [['R1', 'R2', 'Gi'], ['R1', 'R3', 'Fa'], ['R2', 'R4', 'Gi'], ['R3', 'R4', 'Gi'], ['R2', 'R3', 'Se']];
 SCENES['ospf-le'] = {
   steps: [
     {
       t: 'Cuatro routers OSPF en el área 0',
-      h: 'Enlaces <b>Gi</b> (1 Gb/s, gruesos) y <b>Fa</b> (100 Mb/s, discontinuos). A diferencia de RIP, cada router acabará conociendo el <b>mapa completo</b> de la red.',
+      h: 'Enlaces <b>Gi</b> (1 Gb/s, gruesos), <b>Fa</b> (100 Mb/s, discontinuos) y un enlace <b>serie</b> R2–R3 (1,544 Mb/s, rosa). A diferencia de RIP, cada router acabará conociendo el <b>mapa completo</b> de la red.',
       run(c) { c.clear(); c.reset(); }
     },
     {
@@ -293,11 +293,16 @@ SCENES['ospf-le'] = {
     {
       t: 'Coste = ancho de banda de referencia / ancho de banda',
       h: 'Con <code>auto-cost reference-bandwidth 1000</code> (1000 Mb/s): <b>Gi = 1000/1000 = 1</b>, <b>Fa = 1000/100 = 10</b> y <b>serie (1,544 Mb/s) = 647</b>. Con la referencia por defecto (100) Gi y Fa valdrían 1 y OSPF no los distinguiría. El coste de cada interfaz se ve en <code>show ip ospf interface brief</code>.',
-      async run(c, A) { c.clear(); await A.tween(0, 1, 600, v => { c.st.cost = v; c.render(); }); }
+      async run(c, A) { c.clear(); c.st.se = 647; await A.tween(0, 1, 600, v => { c.st.cost = v; c.render(); }); }
+    },
+    {
+      t: 'Coste manual en el enlace serie: ip ospf cost 20',
+      h: 'El serie R2–R3 vale <b>647</b> por defecto. Con <code>ip ospf cost 20</code> en las <b>dos</b> interfaces del enlace (<code>s0/0/0</code> de R2 y de R3) se sustituye el valor calculado por <b>20</b>. <code>ip ospf cost</code> manda sobre el ancho de banda y la referencia. Se comprueba en la columna <i>Cost</i> de <code>show ip ospf interface brief</code>.',
+      async run(c, A) { c.clear(); c.st.cost = 1; await A.tween(647, 20, 1400, v => { c.st.se = v; c.render(); }); }
     },
     {
       t: 'SPF (Dijkstra) desde R1: el árbol de menor coste',
-      h: 'R1 calcula el camino más barato a cada router <b>sumando costes</b>: R2 = 1, R4 = 1+1 = 2, R3 = 1+1+1 = 3.',
+      h: 'R1 calcula el camino más barato a cada router <b>sumando costes</b>: R2 = 1, R4 = 1+1 = 2, R3 = 1+1+1 = 3. Por el serie, R1-R2-R3 costaría 1 + 20 = 21: aun con el coste rebajado no es el mejor camino.',
       async run(c, A) {
         c.clear();
         for (const [a, b, cost] of [[null, 'R1', 0], ['R1', 'R2', 1], ['R2', 'R4', 2], ['R4', 'R3', 3]]) {
@@ -322,9 +327,10 @@ SCENES['ospf-le'] = {
       ln[k] = line(gL, OP[a], OP[b], C2.gray, 4);
       ln[k].dataset.t = t;
       const [mx, my] = mid(OP[a], OP[b]);
-      txt(gL, mx + (a === 'R2' && b === 'R3' ? 12 : 0), my - 10, t, 't xs halo', a === 'R2' && b === 'R3' ? 'start' : 'middle');
+      txt(gL, mx + (a === 'R2' && b === 'R3' ? 12 : 0), my - 10, t === 'Se' ? 'Serie s0/0/0' : t, 't xs halo', a === 'R2' && b === 'R3' ? 'start' : 'middle');
       costT[k] = txt(gL, mx + (a === 'R2' && b === 'R3' ? 12 : 0), my + 18, t === 'Fa' ? '10' : '1', 't lg halo', a === 'R2' && b === 'R3' ? 'start' : 'middle');
-      costT[k].style.fill = t === 'Fa' ? C2.fa : C2.gi;
+      costT[k].style.fill = t === 'Fa' ? C2.fa : t === 'Se' ? C2.se : C2.gi;
+      costT[k].dataset.t = t;
     }
     const lsdb = [], badge = {};
     for (const [n, [x, y]] of Object.entries(OP)) {
@@ -334,25 +340,27 @@ SCENES['ospf-le'] = {
       txt(g, x, y - 46, 'mapa ✓', 't xs').style.fill = '#071a2c';
       badge[n] = txt(gD, x, y + 64, '', 't sm halo'); badge[n].style.fill = C2.ok;
     }
-    const gF = S('g', { transform: 'translate(640,350)' }, gD);
-    S('rect', { width: 340, height: 120, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gF);
+    const gF = S('g', { transform: 'translate(640,334)' }, gD);
+    S('rect', { width: 340, height: 144, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gF);
     txt(gF, 16, 28, 'coste = 1000 / BW (Mb/s)', 't mono', 'start');
     txt(gF, 16, 56, 'Gi: 1000 / 1000 = 1', 't sm mono', 'start').style.fill = C2.gi;
     txt(gF, 16, 80, 'Fa: 1000 / 100  = 10', 't sm mono', 'start').style.fill = C2.fa;
-    txt(gF, 16, 104, 'Serie: 1000 / 1,544 = 647', 't sm mono tm', 'start');
+    txt(gF, 16, 104, 'Serie: 1000 / 1,544 = 647', 't sm mono', 'start').style.fill = C2.se;
+    const manualT = txt(gF, 16, 128, 'Serie con ip ospf cost 20 → 20', 't sm mono', 'start'); manualT.style.fill = C2.se;
     const ctx = {
       gB, tree, badge, st: {},
-      reset() { this.st = { adj: 0, lsdb: 0, cost: 0, dim: 0 }; Object.values(tree).forEach(l => { l.style.opacity = 0; }); Object.values(badge).forEach(b => { b.style.opacity = 0; }); this.render(); },
+      reset() { this.st = { adj: 0, lsdb: 0, cost: 0, dim: 0, se: 647 }; Object.values(tree).forEach(l => { l.style.opacity = 0; }); Object.values(badge).forEach(b => { b.style.opacity = 0; }); this.render(); },
       render() {
         const s = this.st;
         for (const [k, l] of Object.entries(ln)) {
-          const fa = l.dataset.t === 'Fa';
-          l.style.stroke = s.adj ? (fa ? C2.fa : C2.gi) : C2.gray;
-          l.style.strokeWidth = s.adj && !fa ? 7 : 4;
-          l.style.strokeDasharray = s.adj && fa ? '9 6' : '';
+          const fa = l.dataset.t === 'Fa', se = l.dataset.t === 'Se';
+          l.style.stroke = s.adj ? (fa ? C2.fa : se ? C2.se : C2.gi) : C2.gray;
+          l.style.strokeWidth = s.adj && !fa && !se ? 7 : 4;
+          l.style.strokeDasharray = s.adj && fa ? '9 6' : s.adj && se ? '14 4 3 4' : '';
           l.style.opacity = s.dim && k === 'R1,R3' ? .3 : 1;
         }
-        Object.values(costT).forEach(t => { t.style.opacity = s.cost; });
+        Object.values(costT).forEach(t => { t.style.opacity = s.cost; if (t.dataset.t === 'Se') t.textContent = Math.round(s.se); });
+        manualT.style.opacity = s.se < 647 ? 1 : 0;
         lsdb.forEach(g => { g.style.opacity = s.lsdb; });
         gF.style.opacity = s.cost;
       },

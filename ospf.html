@@ -40,15 +40,16 @@
     <tr><td>GigabitEthernet</td><td>1000 Mb/s</td><td>1</td><td><b>1</b></td></tr>
     <tr><td>FastEthernet</td><td>100 Mb/s</td><td>1 ⚠ igual que Gi</td><td><b>10</b></td></tr>
     <tr><td>Serie (por defecto)</td><td>1,544 Mb/s (T1)</td><td>64</td><td><b>647</b></td></tr>
+    <tr><td>Serie con <code>ip ospf cost 20</code></td><td>(no importa)</td><td>20</td><td><b>20</b></td></tr>
   </table></div>
   <div class="cols">
 <pre>router ospf 1
  auto-cost reference-bandwidth 1000 <span class="c">! en Mb/s, IGUAL en todos</span>
-interface gi0/1
- ip ospf cost 50             <span class="c">! fija el coste a mano</span>
 interface s0/0/0
+ ip ospf cost 20             <span class="c">! serie: 20 en vez de 647</span>
+interface s0/0/1
  bandwidth 64                <span class="c">! en kb/s: cambia el coste calculado</span></pre>
-    <div class="callout warn"><b>Ojo:</b> con la referencia por defecto (100) un enlace Gi y uno Fa cuestan lo mismo (1). Por eso se sube la referencia a 1000 en <b>todos</b> los routers. <code>bandwidth</code> no cambia la velocidad real: solo lo que usa OSPF para calcular.</div>
+    <div class="callout warn"><b>Ojo:</b> con la referencia por defecto (100) un enlace Gi y uno Fa cuestan lo mismo (1). Por eso se sube la referencia a 1000 en <b>todos</b> los routers. <code>ip ospf cost</code> manda sobre el cálculo y se pone en <b>los dos extremos</b> del enlace (cada router usa el coste de su interfaz de salida). <code>bandwidth</code> no cambia la velocidad real: solo lo que usa OSPF para calcular.</div>
   </div>
 </section>
 
@@ -112,6 +113,7 @@ clear ip ospf process           <span class="c">! (privilegiado) aplicar un rout
 Interface  PID  Area  IP Address/Mask   Cost  Nbrs F/C
 Gi0/0      1    0     10.0.12.1/30      1     1/1
 Fa0/1      1    0     10.0.13.1/30      10    1/1
+Se0/0/0    1    0     10.0.31.1/30      20    1/1   <span class="c">! ip ospf cost 20</span>
 Gi0/2      1    0     192.168.1.1/24    1     0/0
 
 <span class="p">R1# show ip route ospf</span>
@@ -124,27 +126,32 @@ O  192.168.3.0/24 [110/3] via 10.0.12.2, Gi0/0
 <section class="slide" id="lab">
   <div class="kicker">Laboratorio</div>
   <h2>Configura OSPF en el triángulo</h2>
-  <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a>: el enlace R1–R3 es <b>Fa</b> y los demás <b>Gi</b>. Las interfaces ya tienen IP.</p>
+  <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Las interfaces ya tienen IP.</p>
   <ol>
     <li>En R1, R2 y R3: proceso OSPF 1 con router-id <code>1.1.1.1</code>, <code>2.2.2.2</code> y <code>3.3.3.3</code>.</li>
     <li>Referencia de ancho de banda 1000 en los tres.</li>
     <li>Anuncia las redes de cada router en el área 0 con su wildcard.</li>
     <li>Interfaz de la LAN (<code>Gi0/2</code>) pasiva.</li>
-    <li>Comprueba el camino de PCA a PCC y los costes en <code>show ip ospf interface brief</code>.</li>
+    <li>En R1 y R3, el serie <code>s0/0/0</code> en OSPF con <code>ip ospf cost 20</code> (por defecto valdría 647).</li>
+    <li>Comprueba el camino de PCA a PCC y los costes en <code>show ip ospf interface brief</code>: ¿se usa el serie?</li>
   </ol>
   <div data-lab="ospf"></div>
   <details class="sol"><summary>Solución comentada</summary>
 <pre><span class="p">R1</span>
+interface s0/0/0
+ ip ospf cost 20                      <span class="c">! serie: 20 en vez de 647</span>
 router ospf 1
  router-id 1.1.1.1
  auto-cost reference-bandwidth 1000   <span class="c">! Gi = 1, Fa = 10</span>
  network 10.0.12.0 0.0.0.3 area 0     <span class="c">! enlace con R2</span>
  network 10.0.13.0 0.0.0.3 area 0     <span class="c">! enlace con R3 (Fa)</span>
+ network 10.0.31.0 0.0.0.3 area 0     <span class="c">! serie con R3</span>
  network 192.168.1.0 0.0.0.255 area 0 <span class="c">! LAN</span>
  passive-interface gi0/2
 <span class="p">R2</span>  router-id 2.2.2.2 · redes 10.0.12.0/30, 10.0.23.0/30, 192.168.2.0/24
-<span class="p">R3</span>  router-id 3.3.3.3 · redes 10.0.13.0/30, 10.0.23.0/30, 192.168.3.0/24</pre>
-  <p>Resultado: <code>O 192.168.3.0/24 [110/3] via 10.0.12.2</code>. OSPF va <b>por R2</b> (1 + 1 + 1 = 3) y no por el Fa directo (10 + 1 = 11). Quita <code>auto-cost reference-bandwidth 1000</code> y vuelve a comprobar: con la referencia 100 el Fa cuesta 1 y OSPF vuelve al enlace directo.</p>
+<span class="p">R3</span>  igual que R1 en el serie (ip ospf cost 20) · router-id 3.3.3.3
+    redes 10.0.13.0/30, 10.0.23.0/30, 10.0.31.0/30, 192.168.3.0/24</pre>
+  <p>Resultado: <code>O 192.168.3.0/24 [110/3] via 10.0.12.2</code>. OSPF va <b>por R2</b> (1 + 1 + 1 = 3) y no por el Fa directo (10 + 1 = 11) ni por el serie (20 + 1 = 21; sin <code>ip ospf cost</code> sería 647 + 1 = 648). El serie queda de <b>respaldo</b>. Quita <code>auto-cost reference-bandwidth 1000</code> y vuelve a comprobar: con la referencia 100 el Fa cuesta 1 y OSPF vuelve al enlace directo.</p>
   </details>
 </section>
 

@@ -836,7 +836,7 @@ function showOspfNb(net, dev) {
 }
 
 /* ---------- comandos show que escribe el alumno ---------- */
-const SHOWS = 'show ip route [rip|ospf|static|connected] · show ip interface brief · show interfaces [X] · show controllers serial X · show ip protocols · show ip ospf [neighbor | interface brief] · show ip rip database · show access-lists · show ip nat translations | statistics · show ip dhcp pool | binding · show ip ssh · show crypto key mypubkey rsa · show vlan brief · show interfaces trunk · show spanning-tree · show etherchannel summary · show port-security · show standby brief · show cdp neighbors · show users · show version · show clock · show running-config';
+const SHOWS = 'show ip route [rip|ospf|static|connected] · show ip interface brief · show interfaces [X] · show controllers serial X · show ip protocols · show ip ospf [neighbor | interface brief] · show ip rip database · show access-lists · show ip nat translations | statistics · show ip dhcp pool | binding · show ip ssh · show crypto key mypubkey rsa · show vlan brief · show interfaces trunk · show interfaces X switchport · show spanning-tree · show etherchannel summary · show port-security · show standby brief · show cdp neighbors · show users · show version · show clock · show running-config';
 const byIf = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 function portsOf(lab, dev) {
   const ps = new Set();
@@ -900,6 +900,17 @@ function showTrunk(net, dev) {
   L.push('', 'Port        Vlans allowed on trunk'); tr.forEach(i => L.push(pad(i.name, 12) + list(i.allowed)));
   L.push('', 'Port        Vlans allowed and active in management domain'); tr.forEach(i => L.push(pad(i.name, 12) + list(new Set([...d.cfg.vlans].filter(v => !i.allowed || i.allowed.has(v))))));
   return L.join('\n');
+}
+// show interfaces X switchport: modo administrativo (lo escrito) y operativo (sin modo, el puerto hacia un PC funciona como access)
+function showSwitchport(net, dev, n) {
+  const d = net.D[dev], c = d.cfg;
+  if (d.type === 'router') return '% Invalid input detected: show interfaces X switchport es un comando de switch';
+  const i = c.ifs[n] || { mode: null, vlan: 1, noSw: false, encap: false, allowed: null };
+  if (i.noSw) return `Name: ${n}\nSwitchport: Disabled`;
+  const nm = v => !c.vlans.has(v) ? 'Inactive' : c.vlanNames[v] || (v === 1 ? 'default' : 'VLAN' + String(v).padStart(4, '0'));
+  return [`Name: ${n}`, 'Switchport: Enabled', `Administrative Mode: ${i.mode === 'trunk' ? 'trunk' : i.mode === 'access' ? 'static access' : 'dynamic auto'}`,
+    `Operational Mode: ${i.mode === 'trunk' ? 'trunk' : 'static access'}`, `Administrative Trunking Encapsulation: ${i.encap ? 'dot1q' : 'negotiate'}`,
+    `Access Mode VLAN: ${i.vlan} (${nm(i.vlan)})`, 'Trunking Native Mode VLAN: 1 (default)', `Trunking VLANs Enabled: ${i.allowed ? [...i.allowed].sort((a, b) => a - b).join(',') : 'ALL'}`].join('\n');
 }
 function showOspf(net, dev) {
   const o = net.D[dev].cfg.ospf;
@@ -1094,6 +1105,7 @@ function runShow1(net, lab, dev, line, text) {
   if (k(0, 'running-config', 3) || k(0, 'startup-config', 3)) return runningConfig(lab, dev, text);
   if (k(0, 'vlan', 2)) return showVlan(net, lab, dev);
   if (k(0, 'interfaces', 2) && k(1, 'trunk', 2)) return showTrunk(net, dev);
+  if (k(0, 'interfaces', 2) && w.length > 2 && k(w.length - 1, 'switchport', 2)) { const n = normIf(w.slice(1, -1).join('')); return n ? showSwitchport(net, dev, n) : '% Interfaz no válida'; }
   if (k(0, 'interfaces', 2)) { const n = w[1] && (normIf(w.slice(1).join('')) || null); if (w[1] && !n) return '% Interfaz no válida'; return showIf(net, lab, dev, n); }
   if (k(0, 'access-lists', 3) || (w[0] === 'ip' && k(1, 'access-lists', 3))) return showAcls(net, dev, w[0] === 'ip' ? w[2] && line.trim().split(/\s+/)[3] : w[1] && line.trim().split(/\s+/)[2]);
   if (w[0] === 'ip' && k(1, 'nat', 3)) return showNat(net, dev, k(2, 'statistics', 2));
@@ -1427,7 +1439,7 @@ function baseChecks(net, dev, base) {
   const vl = Object.keys(b.vlanNames).map(Number);
   if (vl.length) out.push([vl.every(v => c.vlans.has(v) && c.vlanNames[v] === b.vlanNames[v]), `${dev}: VLAN ${vl.map(v => `${v} (${b.vlanNames[v]})`).join(', ')}`]);
   const acc = Object.values(b.ifs).filter(i => i.mode === 'access');
-  if (acc.length) out.push([acc.every(i => { const x = c.ifs[i.name] || {}; return x.mode === 'access' && x.vlan === i.vlan; }), `${dev}: puertos access ${acc.map(i => `${i.name} → VLAN ${i.vlan}`).join(', ')}`]);
+  if (acc.length) out.push([acc.every(i => { const x = c.ifs[i.name] || {}; return x.mode !== 'trunk' && !x.noSw && x.vlan === i.vlan; }), `${dev}: puertos access ${acc.map(i => `${i.name} → VLAN ${i.vlan}`).join(', ')}`]);
   if (b.statics.length) out.push([b.statics.every(r => c.statics.some(x => x.net === r.net && x.len === r.len && x.nh === r.nh)), `${dev}: rutas estáticas de vuelta (${b.statics.map(r => n2ip(r.net) + '/' + r.len).join(', ')} → ${b.statics[0].nh})`]);
   return out;
 }

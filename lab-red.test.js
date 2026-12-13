@@ -232,6 +232,15 @@ console.log('misiones: OK');
 assert.match(build(LABS.rip, {}).ping('PCA', 'PCC').why, /R1 Gi0\/2 con ip address 192\.168\.1\.1/);
 assert.match(build(LABS.multicapa, {}).ping('PC10', 'PC20').why, /SVI/);
 assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname R1\n', '') }).includes('R1: hostname R1'));
+// switch: "switchport access vlan N" solo (abreviado) vale como puerto access; un troncal no
+{ const L = LABS.multicapa, base = 'hostname MLS\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface f0/1\n sw acc vl 10\ninterface fa0/2\n switchport access vlan 20';
+  const txt = 'puertos access Fa0/1 → VLAN 10, Fa0/2 → VLAN 20';
+  assert.ok(!allOk('multicapa', { MLS: base, R1: L.sol.R1 }).some(t => t.includes(txt)));
+  assert.ok(allOk('multicapa', { MLS: base + '\n switchport mode trunk', R1: L.sol.R1 }).some(t => t.includes(txt)));
+  const st = { text: base, mode: 'priv' }, n = build(L, { MLS: base });
+  const sw = cliLine(L, 'MLS', st, 'sh int f0/1 sw', () => n).map(x => x[0]).join('\n');
+  assert.ok(sw.includes('Administrative Mode: dynamic auto') && sw.includes('Operational Mode: static access') && sw.includes('Access Mode VLAN: 10 (VENTAS)'), sw);
+}
 console.log('show run, pistas y hostname: OK');
 
 // laboratorio VLAN (laboratorio.html, simulador propio): su selfTest con un DOM falso mínimo
@@ -243,7 +252,13 @@ console.log('show run, pistas y hostname: OK');
     apply: () => dummy, construct: () => dummy, set: () => true });
   const ctx = vm.createContext({ document: dummy, window: dummy, localStorage: dummy, location: dummy, navigator: dummy, console,
     performance: { now: () => 0 }, requestAnimationFrame: () => 0, setTimeout: () => 0, clearTimeout: () => 0, addEventListener: () => 0, getComputedStyle: () => dummy, matchMedia: () => dummy });
-  vm.runInContext(code + '\n;this.__st = selfTest; this.__init = init;', ctx);
+  vm.runInContext(code + '\n;this.__st = selfTest; this.__init = init; this.__x = { runScript, resetAll, MISSIONS };', ctx);
   ctx.__init();
   assert.deepStrictEqual(Array.from(ctx.__st()), [], 'laboratorio VLAN: selfTest');
+  // puerto de acceso con un solo comando abreviado (sin switchport mode access): la tarea lo da por buena
+  const X = ctx.__x; X.resetAll();
+  const out = X.runScript('S1', ['conf t', 'int f0/1', 'sw acc vl 10', 'int fa0/2', 'sw mo acc', 'sw acc vl 20', 'end', 'sh int f0/1 sw']).out.map(o => o.t).join('\n');
+  assert.ok(!/Invalid|Incomplete|Ambiguous/.test(out) && out.includes('Operational Mode: static access') && out.includes('Access Mode VLAN: 10'), out);
+  const acc = Array.from(X.MISSIONS[1].chk()).filter(c => c[0].startsWith('S1'));
+  assert.deepStrictEqual(acc.map(c => c[1]), [true, true], 'S1 Fa0/1 con solo switchport access vlan 10');
 }

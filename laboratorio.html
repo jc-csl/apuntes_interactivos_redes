@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratorio VLAN · Simulador interactivo</title>
-<link rel="stylesheet" href="temas.css?v=14">
+<link rel="stylesheet" href="temas.css?v=16">
 <style>
 /* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
 .labbar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:4px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
@@ -1134,7 +1134,7 @@ function drawMissions() {
   $('#mcount').textContent = `${DONE.size}/${MISSIONS.length}`; $('#mbar').style.width = (100 * DONE.size / MISSIONS.length) + '%';
   $('#mlist').innerHTML = MISSIONS.map((m, i) => {
     const done = DONE.has(i), open = OPEN.has(i);
-    const body = open ? `<div class="mb">${esc(m.d)}<ul>${m._c.map(c => `<li class="${c[1] ? 'ok' : 'ko'}">${c[1] ? '✔' : '✘'} ${esc(c[0])}</li>`).join('')}</ul>
+    const body = open ? `<div class="mb"><p class="md">${esc(m.d)}</p><ul>${m._c.map(c => `<li class="${c[1] ? 'ok' : 'ko'}">${c[1] ? '✔' : '✘'} ${esc(c[0])}</li>`).join('')}</ul>
       ${m.chal && !CHAL ? '<button class="primary" data-act="chal">Cargar escenario averiado</button> ' : ''}${m.chal && CHAL ? '<button data-act="chal">↺ Volver a cargar el escenario</button> ' : ''}
       <button data-sol="${i}">${SOL.has(i) ? 'Ocultar' : 'Pista / solución'}</button>${SOL.has(i) ? `<div class="hint">💡 ${esc(m.hint)}</div><pre class="sol">${esc(m.sol)}</pre><p>Aplicar también corrige los requisitos anteriores y, desde la misión 3, restablece las direcciones de los PC.${i >= 5 ? ' Puede quitar IP en conflicto o desactivar otras subinterfaces del router.' : ''}${m.chal && !CHAL ? ' También da por iniciado el reto y aplica su reparación.' : ''} Los comandos ejecutados aparecen en la terminal de cada equipo.</p><button class="primary" data-apply="${i}">Aplicar comandos</button>` : ''}</div>` : '';
     return `<div class="ms${done ? ' done' : ''}"><button type="button" class="mh" data-m="${i}" aria-expanded="${open}"><span class="n">${done ? '✔' : i + 1}</span>${esc(m.t)}<span class="tag">${done ? 'completada' : m._c.filter(c => c[1]).length + '/' + m._c.length}</span></button>${body}</div>`;
@@ -1248,6 +1248,6 @@ function selfTest() {
 document.addEventListener('DOMContentLoaded', init);
 window.LAB = { get S() { return S; }, get PCS() { return PCS; }, sim, simRtr, exec, runScript, newSes, applySolved, loadChallenge, evalMissions, MISSIONS, get DONE() { return DONE; }, refresh, resetAll, eff, animate };
 </script>
-<script src="zoom.js?v=2"></script>
+<script src="zoom.js?v=3"></script>
 </body>
 </html>

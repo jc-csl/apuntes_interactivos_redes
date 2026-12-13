@@ -2,9 +2,10 @@
    Otro clic o Esc para volver. Se amplía el propio contenedor, así sigue actualizándose (camino del ping). */
 (function () {
   const SEL = '.lab-topo, #topo';
-  // terminal: la fila de misiones + terminal pasa a casi toda la pantalla, escalada en proporción
+  // terminal: el laboratorio entero a pantalla completa; arriba topología y ping reducidos,
+  // abajo misiones (solo lo pendiente) y terminal escaladas
   const termZoom = (btn, on) => {
-    const row = btn.closest('.lr-bottom, .work-row');
+    const row = btn.closest('.lab-red, main');
     on = row.classList.toggle('term-zoomed', on);
     btn.textContent = on ? '✕ Reducir terminal' : '⛶ Ampliar terminal'; btn.setAttribute('aria-pressed', on);
     const inp = row.querySelector('input'); if (inp) inp.focus();

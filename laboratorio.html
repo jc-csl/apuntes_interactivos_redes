@@ -7,10 +7,10 @@
 <link rel="stylesheet" href="temas.css?v=8">
 <style>
 /* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
-.labbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
+.labbar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:4px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
 .labbar h1{margin:0;font-size:clamp(1.1rem,2vw,1.4rem)}
-.labbar p{margin:0;color:var(--muted);font-size:.85rem}
 .hbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+.hbtns button,.hbtns select{padding:3px 10px}
 #fullscreen-status{color:var(--warn);font-size:.8rem}
 #fullscreen-status:empty{display:none}
 html:fullscreen{background:var(--bg)}
@@ -106,10 +106,7 @@ pre{margin:0}
   <nav aria-label="Temas"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="vlan.html" aria-current="page">VLAN</a><a class="btn" href="multicapa.html">Switch multicapa</a><a class="btn" href="rip.html">RIP</a><a class="btn" href="ospf.html">OSPF</a><a class="btn" href="rip-vs-ospf.html">RIP vs OSPF</a></nav>
 </header>
 <div class="labbar">
-  <div>
-    <h1>Laboratorio VLAN · simulador interactivo</h1>
-    <p>Configura la red en la <b>terminal IOS</b> y comprueba la conectividad. <a href="vlan.html">← Volver a los apuntes</a></p>
-  </div>
+  <h1>Laboratorio VLAN · simulador interactivo</h1>
   <div class="hbtns">
     <label>Velocidad animación
       <select id="spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
@@ -154,7 +151,7 @@ pre{margin:0}
     </section>
     <section class="card terminal-card">
       <h2>Terminal IOS simulada</h2>
-      <p class="lead">Selecciona S1, S2 o R1. Empieza con <code>enable</code> y <code>configure terminal</code>. Admite <b>Tab</b>, <b>?</b> y ↑/↓.</p>
+      <p class="lead">Elige S1, S2 o R1 y empieza con <code>enable</code> y <code>conf t</code>. Admite <b>Tab</b>, <b>?</b> y ↑/↓.</p>
       <div class="tabs" id="tabs"><button data-dev="S1" class="act" aria-pressed="true">S1</button><button data-dev="S2" aria-pressed="false">S2</button><button data-dev="R1" aria-pressed="false">R1 (router)</button><button id="clr" style="margin-left:auto">Limpiar</button></div>
       <div id="term"></div>
       <div id="term-sr" class="sr-only" role="status"></div>

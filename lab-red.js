@@ -504,7 +504,9 @@ function parse(text) {
     if (is(t[0], 'auto-cost', 4) && is(t[1], 'reference-bandwidth', 3) && +t[2]) { o.ref = +t[2]; return true; }
     if (t[0] === 'no' && is(t[1], 'auto-cost', 4)) { o.ref = 100; return true; }
     const w = t[0] === 'no' ? t.slice(1) : t;
-    if (is(w[0], 'default-information', 3) || is(w[0], 'redistribute', 3)) return true; // shortcut: se aceptan pero el simulador no reparte estáticas
+    // reparte la ruta por defecto del router (o siempre, con always) como O*E2
+    if (is(w[0], 'default-information', 3) && is(w[1], 'originate', 2)) { o.defOrig = t[0] === 'no' ? null : { always: w.slice(2).some(x => is(x, 'always', 2)) }; return true; }
+    if (is(w[0], 'redistribute', 3)) return true; // shortcut: se acepta pero el simulador no reparte estáticas ni conectadas
     return false;
   }
 }
@@ -635,6 +637,9 @@ function build(lab, texts) {
     return na && nb && na.area === nb.area && !A.cfg.ospf.passive.has(e.ia.name) && !B.cfg.ospf.passive.has(e.ib.name);
   });
   const ospfRoutes = {};
+  // router de borde: default-information originate y una ruta por defecto que funcione (o always)
+  const defOrigOn = d => !!(d.cfg.ospf && d.cfg.ospf.defOrig) && (d.cfg.ospf.defOrig.always || d.cfg.statics.some(s => s.len === 0
+    && (s.out ? d.l3.some(x => x.name === s.out) : d.l3.some(x => inNet(s.nh, x.net, x.len)))));
   for (const src of Object.values(D)) {
     ospfRoutes[src.name] = [];
     if (!src.cfg.ospf) continue;
@@ -660,6 +665,10 @@ function build(lab, texts) {
       else if (m === best[k].m) first[r].forEach(h => { if (!best[k].via.some(x => x.nh === h.nh)) best[k].via.push(h); });
     }
     for (const [k, b] of Object.entries(best)) if (b.m >= 0) { const [net, len] = k.split('/').map(Number); ospfRoutes[src.name].push({ net, len, m: b.m, via: b.via }); }
+    // default-information originate: E2 con métrica 1 (no suma costes); entre varios routers de borde, el más cercano
+    const orig = Object.keys(dist).filter(r => r !== src.name && defOrigOn(D[r]));
+    const near = Math.min(...orig.map(r => dist[r]));
+    if (orig.length) ospfRoutes[src.name].push({ net: 0, len: 0, m: 1, e2: true, via: orig.filter(r => dist[r] === near).flatMap(r => first[r]) });
   }
 
   // tabla final: por cada red, la fuente de menor distancia administrativa
@@ -671,7 +680,7 @@ function build(lab, texts) {
       const i = s.out ? d.l3.find(x => x.name === s.out) : d.l3.find(x => inNet(s.nh, x.net, x.len));
       if (i) offer(s.net + '/' + s.len, { t: 'S', net: s.net, len: s.len, nh: s.nh, out: i.name, metric: 0, ad: s.ad });
     }
-    for (const r of ospfRoutes[d.name]) r.via.forEach(v => offer(r.net + '/' + r.len, { t: 'O', net: r.net, len: r.len, nh: v.nh, out: v.out, metric: r.m, dev: v.dev }));
+    for (const r of ospfRoutes[d.name]) r.via.forEach(v => offer(r.net + '/' + r.len, { t: 'O', net: r.net, len: r.len, nh: v.nh, out: v.out, metric: r.m, dev: v.dev, e2: r.e2 }));
     for (const [k, r] of Object.entries(ripM[d.name])) if (r.m > 0) { const [net, len] = k.split('/').map(Number); r.via.forEach(v => offer(k, { t: 'R', net, len, nh: v.nh, out: v.out, metric: r.m, dev: v.dev })); }
     for (const list of Object.values(cand)) list.forEach(r => add(d.name, r));
     routes[d.name].sort((x, y) => x.net - y.net || x.len - y.len || x.t.localeCompare(y.t));
@@ -801,7 +810,7 @@ function build(lab, texts) {
 function showRoute(net, dev, only) {
   const rs = net.routes[dev].filter(r => !only || r.t === only);
   const def = net.routes[dev].find(r => r.len === 0);
-  const L = ['Codes: L - local, C - connected, S - static, R - RIP, O - OSPF', '',
+  const L = ['Codes: L - local, C - connected, S - static, R - RIP, O - OSPF', '       E2 - OSPF external type 2, * - candidate default', '',
     def ? `Gateway of last resort is ${def.nh || ifLong(def.out)} to network 0.0.0.0` : 'Gateway of last resort is not set', ''];
   for (const r of rs) {
     const pfx = `${n2ip(r.net)}/${r.len}`;
@@ -810,7 +819,7 @@ function showRoute(net, dev, only) {
       L.push(`C       ${pfx} is directly connected, ${ifLong(r.out)}`);
       L.push(`L       ${i.ip}/32 is directly connected, ${ifLong(r.out)}`);
     } else if (r.t === 'S') L.push(`S${r.len === 0 ? '*' : ' '}      ${pfx} [${adOf(r)}/0] via ${r.nh || ifLong(r.out)}`);
-    else L.push(`${r.t}       ${pfx} [${AD[r.t]}/${r.metric}] via ${r.nh}, ${ifLong(r.out)}`);
+    else L.push(`${(r.e2 ? 'O*E2' : r.t).padEnd(8)}${pfx} [${AD[r.t]}/${r.metric}] via ${r.nh}, ${ifLong(r.out)}`);
   }
   return L.join('\n');
 }
@@ -975,7 +984,7 @@ function runningConfig(lab, dev, text) {
   const pas = p => p.def ? [' passive-interface default', ...[...p.no].map(n => ' no passive-interface ' + ifLong(n))] : [...p.yes].map(n => ' passive-interface ' + ifLong(n));
   if (c.rip) { const r = c.rip; sep(); add('router rip'); if (r.version === 2) add(' version 2'); add(...pas(r.passive)); r.nets.forEach(n => add(' network ' + n)); if (!r.auto) add(' no auto-summary'); (r.extra || []).forEach(l => add(' ' + l)); }
   if (c.ospf) { const o = c.ospf; sep(); add('router ospf ' + o.pid); if (o.rid) add(' router-id ' + o.rid); if (o.ref !== 100) add(' auto-cost reference-bandwidth ' + o.ref);
-    add(...pas(o.passive)); o.nets.forEach(n => add(` network ${n2ip(n.ip)} ${n2ip(n.wild)} area ${n.area.length > 4 ? n2ip(+n.area) : n.area}`)); (o.extra || []).forEach(l => add(' ' + l)); }
+    add(...pas(o.passive)); o.nets.forEach(n => add(` network ${n2ip(n.ip)} ${n2ip(n.wild)} area ${n.area.length > 4 ? n2ip(+n.area) : n.area}`)); if (o.defOrig) add(' default-information originate' + (o.defOrig.always ? ' always' : '')); (o.extra || []).forEach(l => add(' ' + l)); }
   sep();
   Object.entries(c.nat.pools).forEach(([n, P]) => add(`ip nat pool ${n} ${P.start} ${P.end} netmask ${mask(P.len)}`));
   c.nat.rules.forEach(r => add(r.type === 'static' ? `ip nat inside source static ${r.local} ${r.global}`
@@ -1336,6 +1345,89 @@ const LABS = {
       return out;
     }
   },
+  // OSPF básico: triángulo de 3 routers todo Gi con un PC en cada LAN; solo activar OSPF (sin costes ni referencia)
+  ospfbasico: {
+    devices: {
+      R1: { type: 'router', x: 210, y: 110, base: `hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.13.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown` },
+      R2: { type: 'router', x: 500, y: 330, base: `hostname R2\ninterface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.2.1 255.255.255.0\n no shutdown` },
+      R3: { type: 'router', x: 790, y: 110, base: `hostname R3\ninterface gi0/0\n ip address 10.0.13.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.3.1 255.255.255.0\n no shutdown` }
+    },
+    hosts: {
+      PC1: { x: 60, y: 270, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] },
+      PC2: { x: 500, y: 480, ip: '192.168.2.10', gw: '192.168.2.1', at: ['R2', 'Gi0/2'] },
+      PC3: { x: 940, y: 270, ip: '192.168.3.10', gw: '192.168.3.1', at: ['R3', 'Gi0/2'] }
+    },
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R1', 'Gi0/1', 'R3', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/1']],
+    labels: [[385, 192, 'Gi · 10.0.12.0/30'], [615, 192, 'Gi · 10.0.23.0/30'], [500, 95, 'Gi · 10.0.13.0/30']],
+    traces: [['PC1', 'PC3'], ['PC1', 'PC2'], ['PC2', 'PC3']],
+    sol: {
+      R1: `router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.13.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface gi0/2`,
+      R2: `router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 192.168.2.0 0.0.0.255 area 0\n passive-interface gi0/2`,
+      R3: `router ospf 1\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 192.168.3.0 0.0.0.255 area 0\n passive-interface gi0/2`
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz, la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
+      { t: 'OSPF en el área 0', m: /^R\d: (OSPF|Gi0\/2)/, d: 'En cada router: router ospf 1 y un network por cada red suya, con su wildcard, en el área 0. La LAN (Gi0/2) pasiva: detrás solo hay un PC.', hint: 'router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface gi0/2' },
+      { t: 'Vecinos y rutas', m: /^R\d: (\d vecinos|aprende)/, d: 'Cada router ve a los otros dos como vecinos y aprende sus LAN con código O.', hint: 'show ip ospf neighbor\nshow ip route ospf' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'Prueba entre los tres PC desde el panel de arriba y mira el recorrido.', hint: '! Si falla, lee el motivo que da el ping\nshow ip route' }
+    ],
+    checks(net) {
+      const out = [];
+      for (const r of ['R1', 'R2', 'R3']) {
+        const o = net.D[r].cfg.ospf, l3 = net.D[r].l3, n = r.slice(1), others = ['1', '2', '3'].filter(x => x !== n);
+        out.push([!!o && l3.length === 3 && l3.every(x => { const k = net.ospfOn(x); return k && k.area === '0'; }), `${r}: OSPF 1 anuncia sus 3 redes en el área 0`]);
+        out.push([!!o && o.passive.has('Gi0/2'), `${r}: Gi0/2 (LAN) como passive-interface`]);
+        out.push([net.neighbors(r).length === 2, `${r}: 2 vecinos OSPF (show ip ospf neighbor)`]);
+        out.push([others.every(x => has(net, r, 'O', `192.168.${x}.0`)), `${r}: aprende por OSPF 192.168.${others[0]}.0 y 192.168.${others[1]}.0`]);
+      }
+      for (const [a, b] of [['PC1', 'PC2'], ['PC1', 'PC3'], ['PC2', 'PC3']]) { const p = net.ping(a, b); out.push([p.ok, `Ping ${a} → ${b}` + (p.ok ? '' : ': ' + p.why)]); }
+      return out;
+    }
+  },
+  // OSPF con router de borde: R3 sale al ISP con una ruta por defecto y la reparte con default-information originate
+  ospfborde: {
+    devices: {
+      R1: { type: 'router', x: 260, y: 90, base: `hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.13.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown` },
+      R2: { type: 'router', x: 260, y: 430, base: `hostname R2\ninterface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.2.1 255.255.255.0\n no shutdown` },
+      R3: { type: 'router', x: 600, y: 260, base: `hostname R3\ninterface gi0/0\n ip address 203.0.113.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.13.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 10.0.23.2 255.255.255.252\n no shutdown` },
+      ISP: { type: 'router', x: 960, y: 260, base: `hostname ISP\ninterface gi0/0\n ip address 203.0.113.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 198.51.100.1 255.255.255.0\n no shutdown\nip route 192.168.0.0 255.255.0.0 203.0.113.2` }
+    },
+    hosts: {
+      PC1: { x: -70, y: 90, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] },
+      PC2: { x: -70, y: 430, ip: '192.168.2.10', gw: '192.168.2.1', at: ['R2', 'Gi0/2'] },
+      SRV: { x: 1190, y: 260, ip: '198.51.100.10', gw: '198.51.100.1', at: ['ISP', 'Gi0/1'] }
+    },
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R1', 'Gi0/1', 'R3', 'Gi0/1'], ['R2', 'Gi0/1', 'R3', 'Gi0/2'], ['R3', 'Gi0/0', 'ISP', 'Gi0/0']],
+    labels: [[165, 260, 'Gi · 10.0.12.0/30'], [520, 150, 'Gi · 10.0.13.0/30'], [500, 400, 'Gi · 10.0.23.0/30'], [780, 228, 'Internet · 203.0.113.0/30'], [600, 500, 'área 0 (OSPF): R1, R2 y R3 · el ISP no usa OSPF']],
+    traces: [['PC1', 'SRV'], ['PC2', 'SRV'], ['PC1', 'PC2']],
+    sol: {
+      R1: `router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.13.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface gi0/2`,
+      R2: `router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 192.168.2.0 0.0.0.255 area 0\n passive-interface gi0/2`,
+      R3: `ip route 0.0.0.0 0.0.0.0 203.0.113.1\nrouter ospf 1\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n default-information originate`
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^(R\d|ISP): (hostname|IP y no shutdown)/, d: 'Los cuatro routers empiezan vacíos: hostname y la IP de cada interfaz con no shutdown.', hint: 'hostname R3\ninterface gi0/0\n ip address 203.0.113.2 255.255.255.252\n no shutdown' },
+      { t: 'ISP: ruta de vuelta a la empresa', m: /^ISP:/, d: 'El ISP no usa OSPF: necesita una ruta estática hacia las LAN de la empresa (192.168.0.0/16) por R3.', hint: 'ip route 192.168.0.0 255.255.0.0 203.0.113.2' },
+      { t: 'OSPF en el área 0', m: /^R\d: (OSPF|Gi0\/2|\d vecinos|aprende)/, d: 'R1, R2 y R3: router ospf 1 con sus redes internas en el área 0 (el enlace con el ISP no) y las LAN pasivas.', hint: 'router ospf 1\n network 10.0.13.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface gi0/2' },
+      { t: 'Router de borde: salida por defecto', m: /^(R3: (ruta por defecto|default-information)|R\d: recibe)/, d: 'R3 sale a Internet con una ruta por defecto hacia el ISP y la reparte por OSPF con default-information originate. R1 y R2 la reciben como O*E2.', hint: 'ip route 0.0.0.0 0.0.0.0 203.0.113.1\nrouter ospf 1\n default-information originate\n! en R1: show ip route → O*E2 0.0.0.0/0' },
+      { t: 'Ping al servidor exterior', m: /^Ping/, d: 'Prueba desde PC1 y PC2 hacia el servidor 198.51.100.10 y mira el recorrido: sale por R3.', hint: '! Sin default-information originate, R1 y R2 no tienen ruta hacia el servidor\nshow ip route' }
+    ],
+    checks(net) {
+      const out = [], nets = { R1: ['10.0.12.0', '10.0.13.0', '192.168.1.0'], R2: ['10.0.12.0', '10.0.23.0', '192.168.2.0'], R3: ['10.0.13.0', '10.0.23.0'] };
+      for (const r of ['R1', 'R2', 'R3']) {
+        const o = net.D[r].cfg.ospf, l3 = net.D[r].l3.filter(x => nets[r].includes(n2ip(x.net)));
+        out.push([!!o && l3.length === nets[r].length && l3.every(x => { const k = net.ospfOn(x); return k && k.area === '0'; }), `${r}: OSPF 1 anuncia ${nets[r].join(', ')} en el área 0`]);
+        if (r !== 'R3') out.push([!!o && o.passive.has('Gi0/2'), `${r}: Gi0/2 (LAN) como passive-interface`]);
+        out.push([net.neighbors(r).length === 2, `${r}: 2 vecinos OSPF (show ip ospf neighbor)`]);
+      }
+      out.push([has(net, 'R1', 'O', '192.168.2.0') && has(net, 'R2', 'O', '192.168.1.0'), 'R1: aprende por OSPF la LAN de R2 (y R2 la de R1)']);
+      out.push([net.routes.R3.some(r => r.t === 'S' && r.len === 0 && r.nh === '203.0.113.1'), 'R3: ruta por defecto hacia el ISP (ip route 0.0.0.0 0.0.0.0 203.0.113.1)']);
+      out.push([!!(net.D.R3.cfg.ospf && net.D.R3.cfg.ospf.defOrig), 'R3: default-information originate en router ospf 1']);
+      for (const r of ['R1', 'R2']) out.push([net.routes[r].some(x => x.t === 'O' && x.len === 0 && x.e2), `${r}: recibe por OSPF la ruta por defecto (O*E2 0.0.0.0/0)`]);
+      for (const [a, b, t] of [['PC1', 'SRV', 'servidor exterior'], ['PC2', 'SRV', 'servidor exterior'], ['PC1', 'PC2', 'dentro del área 0']]) { const p = net.ping(a, b); out.push([p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]); }
+      return out;
+    }
+  },
   multicapa: {
     devices: {
       MLS: { type: 'mls', x: 330, y: 140, base: `hostname MLS\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20` },
@@ -1692,7 +1784,7 @@ function drawTopo(box, lab, q) {
   const backOwn = !!back && pathTxt(back) !== pathTxt(go.slice().reverse());
   const pos = n => lab.devices[n] || lab.hosts[n];
   const P = Object.values(lab.devices).concat(Object.values(lab.hosts)).map(d => [d.x, d.y]).concat((lab.labels || []).map(([x, y]) => [x, y]));
-  const X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X) - 150, y0 = Math.min(...Y) - (q ? (backOwn ? 100 : 70) : 45);
+  const X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X) - 150, y0 = Math.min(...Y) - (q ? (backOwn ? 130 : 100) : 45);
   const svg = mk('svg', { viewBox: `${x0} ${y0} ${Math.max(...X) + 150 - x0} ${Math.max(...Y) + 80 - y0}`, class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
   // el enlace a–b está en el recorrido seq; si hay dos enlaces entre los mismos equipos, vale el que anotó el reenvío
   const twin = (a, b) => lab.links.filter(l => (l[0] === a && l[2] === b) || (l[0] === b && l[2] === a)).length > 1;
@@ -1736,6 +1828,8 @@ function drawTopo(box, lab, q) {
   const tw = (s, fs) => s.length * fs * 0.6;
   // etiquetas de enlace encima de todo, con halo del color del fondo para que las líneas no las crucen
   (lab.labels || []).forEach(([x, y, t], i) => { boxes.push([x - tw(t, 20) / 2, y - 20, x + tw(t, 20) / 2, y + 6]); mk('text', { x, y, 'text-anchor': 'middle', class: 'tm lk' }, grp('red' + i), t); });
+  // el rótulo del recorrido del ping (arriba a la izquierda) también ocupa sitio
+  if (q) { const t = 'Ida y vuelta: ' + pathTxt(go) + '  ✗ falla'; boxes.push([x0, y0, x0 + 20 + tw(t, 23) * 0.92, y0 + (backOwn ? 72 : 40)]); }
   const ov = (b, c) => Math.max(0, Math.min(b[2], c[2]) - Math.max(b[0], c[0])) * Math.max(0, Math.min(b[3], c[3]) - Math.max(b[1], c[1]));
   const cost = b => boxes.reduce((s, c) => s + ov(b, c), 0) * 4 + pts.filter(([x, y]) => x > b[0] && x < b[2] && y > b[1] && y < b[3]).length * 120
     + ((b[2] - b[0]) * (b[3] - b[1]) - ov(b, [x0, y0, x0 + W, y0 + H])) * 8;

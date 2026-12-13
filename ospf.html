@@ -178,7 +178,31 @@ S* 0.0.0.0/0 [1/0] via 10.0.12.2</pre>
 </section>
 
 <section class="slide" id="lab" data-tab="Laboratorio 1">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 1</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 1</span><h2>Primer OSPF: tres routers en triángulo</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Tres routers unidos en triángulo por enlaces <b>Gi</b>, cada uno con un PC en su LAN. Solo hay que activar OSPF: sin costes ni referencia de ancho de banda. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología).</li>
+    <li>En cada router: <code>router ospf 1</code> y un <code>network</code> por cada red suya en el <b>área 0</b>, con su wildcard (<code>0.0.0.3</code> para los /30 y <code>0.0.0.255</code> para las LAN).</li>
+    <li>La LAN (<code>Gi0/2</code>) pasiva: detrás solo hay un PC y no hace falta enviarle mensajes OSPF.</li>
+    <li>Comprueba los vecinos (<code>show ip ospf neighbor</code>), las rutas <code>O</code> (<code>show ip route ospf</code>) y haz ping entre los tres PC.</li>
+  </ol>
+  </details>
+  <div data-lab="ospfbasico"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+router ospf 1
+ network 10.0.12.0 0.0.0.3 area 0      <span class="c">! enlace con R2</span>
+ network 10.0.13.0 0.0.0.3 area 0      <span class="c">! enlace con R3</span>
+ network 192.168.1.0 0.0.0.255 area 0  <span class="c">! LAN de PC1</span>
+ passive-interface gi0/2
+<span class="p">R2</span>  redes 10.0.12.0/30, 10.0.23.0/30 y 192.168.2.0/24 · passive-interface gi0/2
+<span class="p">R3</span>  redes 10.0.13.0/30, 10.0.23.0/30 y 192.168.3.0/24 · passive-interface gi0/2</pre>
+  <p>Resultado en R1: <code>O 192.168.2.0/24 [110/2] via 10.0.12.2</code> y <code>O 192.168.3.0/24 [110/2] via 10.0.13.2</code>. Cada LAN se alcanza por el enlace directo. El router-id lo elige OSPF solo (la IP más alta), así que aquí no hace falta fijarlo.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>, también el serie (las direcciones están en la topología).</li>
@@ -210,8 +234,8 @@ router ospf 1
   </details>
 </section>
 
-<section class="slide" id="lab2" data-tab="Laboratorio 2">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Cuatro routers en el área 0: ¿Gi o diagonal serie?</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab3" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>Cuatro routers en el área 0: ¿Gi o diagonal serie?</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Cuatro routers en cuadrado: los <b>lados</b> son enlaces <b>Gi</b> y las <b>diagonales</b>, en cruz, enlaces <b>serie</b> (R1–R3 y R2–R4). PC1 y PC3 están en esquinas opuestas. Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología). En R1 y R2 el serie es el DCE: <code>clock rate 64000</code>.</li>
@@ -243,8 +267,8 @@ router ospf 1
   </details>
 </section>
 
-<section class="slide" id="lab3" data-tab="Laboratorio 3">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>VLAN, switch multicapa y dos routers con OSPF</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab4" data-tab="Laboratorio 4">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 4</span><h2>VLAN, switch multicapa y dos routers con OSPF</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Un triángulo de enlaces <b>Gi</b>: el switch multicapa (MLS) con dos VLAN, R1 y R2. El servidor remoto está detrás de R2. Aquí no se tocan costes: OSPF con sus valores por defecto. Los equipos empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>MLS: <code>hostname</code>, VLAN 10 (VENTAS) y 20 (ADMIN), Fa0/1 en la 10 y Fa0/2 en la 20.</li>
@@ -283,6 +307,32 @@ router ospf 1
   </details>
 </section>
 
+<section class="slide" id="lab5" data-tab="Laboratorio 5">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 5</span><h2>Router de borde: ruta por defecto con default-information originate</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R1, R2 y R3 forman el <b>área 0</b>. R3 es el <b>router de borde</b>: sale a Internet por el ISP, donde está el servidor exterior <code>198.51.100.10</code>. El ISP no usa OSPF. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>.</li>
+    <li>ISP: ruta estática de vuelta hacia la empresa: <code>ip route 192.168.0.0 255.255.0.0 203.0.113.2</code>.</li>
+    <li>R1, R2 y R3: <code>router ospf 1</code> con sus redes internas en el área 0 (el enlace con el ISP no) y las LAN pasivas.</li>
+    <li>R3: ruta por defecto hacia el ISP (<code>ip route 0.0.0.0 0.0.0.0 203.0.113.1</code>). Haz ping de PC1 al servidor: falla, porque R1 no sabe salir.</li>
+    <li>R3: <code>default-information originate</code> en <code>router ospf 1</code>. Mira <code>show ip route</code> en R1: aparece <code>O*E2 0.0.0.0/0</code>. Repite el ping: ahora sale por R3.</li>
+  </ol>
+  </details>
+  <div data-lab="ospfborde"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R3</span>  (router de borde)
+ip route 0.0.0.0 0.0.0.0 203.0.113.1    <span class="c">! salida a Internet por el ISP</span>
+router ospf 1
+ network 10.0.13.0 0.0.0.3 area 0
+ network 10.0.23.0 0.0.0.3 area 0       <span class="c">! el enlace con el ISP no va en OSPF</span>
+ default-information originate          <span class="c">! reparte su ruta por defecto</span>
+<span class="p">R1</span>  router ospf 1 · redes 10.0.12.0/30, 10.0.13.0/30 y 192.168.1.0/24 · passive-interface gi0/2
+<span class="p">R2</span>  router ospf 1 · redes 10.0.12.0/30, 10.0.23.0/30 y 192.168.2.0/24 · passive-interface gi0/2
+<span class="p">ISP</span> ip route 192.168.0.0 255.255.0.0 203.0.113.2   <span class="c">! vuelta hacia la empresa</span></pre>
+  <p>Resultado en R1: <code>O*E2 0.0.0.0/0 [110/1] via 10.0.13.2</code> y <code>Gateway of last resort is 10.0.13.2</code>. Es una ruta <b>externa</b> (E2): viene de fuera de OSPF y su métrica (1) no suma los costes internos. <code>default-information originate</code> solo reparte la ruta si R3 tiene una ruta por defecto; con <code>always</code> la repartiría aunque no la tuviera, y el tráfico se perdería en R3.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de OSPF</h2>
@@ -301,7 +351,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=21"></script>
+<script src="lab-red.js?v=23"></script>
 <script src="zoom.js?v=3"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>

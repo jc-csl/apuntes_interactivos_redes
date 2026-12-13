@@ -66,10 +66,23 @@ assert.deepStrictEqual(build(LABS.ospf, noRef).ping('PCA', 'PCC').go.used, ['R1|
   assert.ok(L.checks(def).some(c => !c[0] && /^OSPF lleva/.test(c[1])), 'sin coste manual no aprueba el camino por la diagonal');
 }
 // la solución de los laboratorios OSPF 2 y 3 escrita línea a línea en la terminal no da errores (OSPF en el MLS incluido)
-for (const id of ['ospf2', 'ospf3']) for (const d in LABS[id].sol) {
+for (const id of ['ospf2', 'ospf3', 'ospfbasico', 'ospfborde']) for (const d in LABS[id].sol) {
   const L = LABS[id], st = { text: '', mode: 'priv' };
   for (const l of ['conf t', ...L.sol[d].split('\n'), 'end']) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), id + ' ' + d + ': ' + l);
   assert.deepStrictEqual(parse(st.text).warn, []);
+}
+// router de borde: default-information originate reparte la ruta por defecto como O*E2 solo si R3 la tiene (o con always)
+{ const L = LABS.ospfborde, R3 = L.sol.R3, sinEst = R3.replace('ip route 0.0.0.0 0.0.0.0 203.0.113.1\n', '');
+  const ok = build(L, L.sol), def = n => n.routes.R1.find(r => r.len === 0);
+  assert.ok(def(ok) && def(ok).e2 && def(ok).nh === '10.0.13.2' && def(ok).metric === 1);
+  assert.match(showRoute(ok, 'R1'), /O\*E2    0\.0\.0\.0\/0 \[110\/1\] via 10\.0\.13\.2/);
+  assert.match(showRoute(ok, 'R1'), /Gateway of last resort is 10\.0\.13\.2/);
+  assert.ok(ok.ping('PC1', 'SRV').ok && ok.ping('PC2', 'SRV').ok);
+  assert.ok(!def(build(L, { ...L.sol, R3: R3.replace('\n default-information originate', '') })), 'sin originate no hay ruta por defecto');
+  assert.ok(!def(build(L, { ...L.sol, R3: sinEst })), 'sin ruta por defecto en R3 no se reparte');
+  const always = build(L, { ...L.sol, R3: sinEst.replace('originate', 'originate always') });
+  assert.ok(def(always) && !always.ping('PC1', 'SRV').ok, 'con always se reparte aunque R3 no sepa salir');
+  assert.ok(runShow(ok, L, 'R3', 'sh run | sec router', R3).includes(' default-information originate'));
 }
 // OSPF 3: sin ip routing el MLS no enruta, y sin el network del servidor en R2 no hay ruta hacia él
 { const L = LABS.ospf3;

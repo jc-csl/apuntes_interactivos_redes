@@ -51,6 +51,25 @@ assert.strictEqual(build(LABS.ospf, sinRid).rid('R1'), '192.168.1.1');
 assert.match(showOspfIf(ospf, 'R1'), /Se0\/0\/0 +1 +0 +10\.0\.31\.1\/30 +20 /);
 const sinCoste = Object.fromEntries(Object.entries(LABS.ospf.sol).map(([k, v]) => [k, v.replace(/interface s0\/0\/0\n ip ospf cost 20\n/, '')]));
 assert.match(showOspfIf(build(LABS.ospf, sinCoste), 'R1'), /Se0\/0\/0 .* 647 /);
+// con dos enlaces entre R1 y R3, el ping anota por cuál sale (la topología resalta ese y no el otro)
+assert.deepStrictEqual(build(LABS.ospf, noRef).ping('PCA', 'PCC').go.used, ['R1|Fa0/1']);
+// OSPF 2 (cuadrado, diagonales serie): el coste manual del serie decide si el tráfico va por la diagonal
+{ const L = LABS.ospf2, conCoste = c => Object.fromEntries(Object.entries(L.sol).map(([k, v]) => [k, v.replace(' ip ospf cost 15', c ? ' ip ospf cost ' + c : '')]));
+  const camino = c => build(L, conCoste(c)).ping('PC1', 'PC3').go.path.join(' ');
+  assert.strictEqual(camino(15), 'PC1 R1 R3 PC3');
+  assert.strictEqual(camino(10), 'PC1 R1 R3 PC3');
+  assert.strictEqual(camino(25), 'PC1 R1 R2 R3 PC3');
+  const def = build(L, conCoste(null));
+  assert.strictEqual(def.ping('PC1', 'PC3').go.path.join(' '), 'PC1 R1 R2 R3 PC3');
+  assert.match(showOspfIf(def, 'R1'), /Se0\/0\/0 .* 6476 /);
+  assert.strictEqual(def.routes.R1.filter(r => r.t === 'O' && r.len === 24).length, 2, 'dos caminos Gi de igual coste (30)');
+  assert.ok(L.checks(def).some(c => !c[0] && /^OSPF lleva/.test(c[1])), 'sin coste manual no aprueba el camino por la diagonal');
+  for (const d in L.sol) { // la solución escrita línea a línea en la terminal no da errores
+    const st = { text: '', mode: 'priv' };
+    for (const l of ['conf t', ...L.sol[d].split('\n'), 'end']) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), d + ': ' + l);
+    assert.deepStrictEqual(parse(st.text).warn, []);
+  }
+}
 assert.ok(allOk('ospf', sinCoste).some(t => /ip ospf cost 20/.test(t)));
 assert.deepStrictEqual(ospf.neighbors('R1').length, 3);
 

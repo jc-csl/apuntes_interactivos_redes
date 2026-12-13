@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OSPF · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=18">
+<link rel="stylesheet" href="temas.css?v=19">
 </head>
 <body>
 <header class="topbar">
@@ -177,8 +177,8 @@ S* 0.0.0.0/0 [1/0] via 10.0.12.2</pre>
   <div data-scene="ospf-le"></div>
 </section>
 
-<section class="slide" id="lab" data-tab="Laboratorio">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab" data-tab="Laboratorio 1">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 1</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>, también el serie (las direcciones están en la topología).</li>
@@ -210,6 +210,39 @@ router ospf 1
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Cuatro routers en el área 0: ¿Gi o diagonal serie?</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cuatro routers en cuadrado: los <b>lados</b> son enlaces <b>Gi</b> y las <b>diagonales</b>, en cruz, enlaces <b>serie</b> (R1–R3 y R2–R4). PC1 y PC3 están en esquinas opuestas. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología). En R1 y R2 el serie es el DCE: <code>clock rate 64000</code>.</li>
+    <li>OSPF 1 con router-id <code>1.1.1.1</code> … <code>4.4.4.4</code>, <code>auto-cost reference-bandwidth 10000</code> y todas las redes en el <b>área 0</b>; la LAN (<code>Gi0/2</code>) pasiva.</li>
+    <li>Haz ping de PC1 a PC3 y mira el recorrido animado. Con la referencia 10000, Gi cuesta 10 y el serie 6476, así que el tráfico va por los lados Gi. Hay dos caminos de igual coste (por R2 o por R4), y <code>show ip route ospf</code> muestra los dos.</li>
+    <li>Pon <code>ip ospf cost 15</code> en los cuatro serie (igual o más que un Gi, pero menos que dos Gi) y repite el ping: ahora va <b>por la diagonal</b>.</li>
+    <li>Prueba otros costes y mira cómo cambia el recorrido, que se recalcula solo: 10 (diagonal), 20 (empate de tres caminos) y 25 (vuelve a los Gi).</li>
+  </ol>
+  </details>
+  <div data-lab="ospf2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+interface s0/0/0
+ ip address 10.0.13.1 255.255.255.252
+ clock rate 64000                      <span class="c">! R1 es el DCE del serie</span>
+ ip ospf cost 15                       <span class="c">! 6476 por defecto con referencia 10000</span>
+router ospf 1
+ router-id 1.1.1.1
+ auto-cost reference-bandwidth 10000   <span class="c">! Gi = 10, serie = 6476</span>
+ network 10.0.12.0 0.0.0.3 area 0      <span class="c">! Gi con R2</span>
+ network 10.0.14.0 0.0.0.3 area 0      <span class="c">! Gi con R4</span>
+ network 10.0.13.0 0.0.0.3 area 0      <span class="c">! serie con R3</span>
+ network 192.168.1.0 0.0.0.255 area 0  <span class="c">! LAN</span>
+ passive-interface gi0/2
+<span class="p">R2</span>  redes 10.0.12.0, 10.0.23.0 y 10.0.24.0 (serie con R4, DCE) · ip ospf cost 15 en s0/0/0
+<span class="p">R3</span>  redes 10.0.23.0, 10.0.34.0, 10.0.13.0 y la LAN 192.168.3.0 (pasiva) · ip ospf cost 15
+<span class="p">R4</span>  redes 10.0.34.0, 10.0.14.0 y 10.0.24.0 · ip ospf cost 15</pre>
+  <p>Resultado en R1: <code>O 192.168.3.0/24 [110/25] via 10.0.13.2, Serial0/0/0</code>, porque 15 + 10 = 25 es menos que 10 + 10 + 10 = 30 por los lados Gi. Sin el coste manual son dos rutas <code>[110/30]</code>, por R2 y por R4. Con 20 hay empate de tres caminos y con 25 el serie vuelve a quedar sin usar.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de OSPF</h2>
@@ -228,7 +261,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=16"></script>
+<script src="lab-red.js?v=17"></script>
 <script src="zoom.js?v=3"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>

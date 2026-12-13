@@ -724,7 +724,10 @@ function build(lab, texts) {
   }
   const ownerOf = ip => Object.values(D).find(d => d.l3.some(i => i.ip === ip));
   // ping ICMP salto a salto desde un PC; kind = echo (ida) o echo-reply (vuelta). Devuelve el camino, a quién llega y con qué origen
-  function forward(fromHost, dstIp, kind, srcIp) {
+  // anota cada enlace entre equipos que cruza el paquete (para dibujar el enlace exacto si hay dos entre los mismos)
+  let used = [];
+  function forward(...a) { used = []; const r = forward0(...a); r.used = used; return r; }
+  function forward0(fromHost, dstIp, kind, srcIp) {
     const h = hostAt(fromHost), path = [fromHost];
     let src = srcIp || h.ip, dst = dstIp;
     kind = kind || 'echo';
@@ -767,12 +770,12 @@ function build(lab, texts) {
           if (gx) return { ok: true, path: path.concat(gx.l2.slice(0, -1).reverse(), n), to: n, src };
         }
         const o = ownerOf(dst), e = o && adj.find(e => e.a === dev && e.ia.name === r.out && e.b === o.name);
-        if (e) { dev = e.b; inIf = e.ib.name; continue; } // la IP de un router vecino
+        if (e) { used.push(dev + '|' + e.ia.name); dev = e.b; inIf = e.ib.name; continue; } // la IP de un router vecino
         return { ok: false, path, why: `${dev}: la red está conectada pero no llega a ${dst}` };
       }
       const e = adj.find(e => e.a === dev && e.ia.name === r.out && (!r.nh || e.ib.ip === r.nh));
       if (!e) return { ok: false, path, why: `${dev}: el siguiente salto ${r.nh} no responde` };
-      dev = e.b; inIf = e.ib.name;
+      used.push(dev + '|' + e.ia.name); dev = e.b; inIf = e.ib.name;
     }
     return { ok: false, path, why: 'Bucle de enrutamiento (TTL agotado)' };
   }
@@ -780,7 +783,7 @@ function build(lab, texts) {
   function pingIp(a, ip) {
     const go = forward(a, ip, 'echo');
     if (!go.ok) return { ok: false, go, why: go.why };
-    if (!lab.hosts[go.to]) return { ok: true, go, back: { ok: true, path: go.path.slice().reverse() } }; // responde un router: vuelta por el mismo camino
+    if (!lab.hosts[go.to]) return { ok: true, go, back: { ok: true, path: go.path.slice().reverse(), used: go.used } }; // responde un router: vuelta por el mismo camino
     const back = forward(go.to, go.src, 'echo-reply', ip);
     return { ok: back.ok, go, back, why: back.ok ? '' : 'Falla la respuesta: ' + back.why };
   }
@@ -1217,6 +1220,59 @@ const LABS = {
       return out;
     }
   }),
+  // OSPF 2: cuadrado de 4 routers en el área 0; lados Gi (coste 10 con referencia 10000) y diagonales serie en cruz (6476 por defecto)
+  ospf2: {
+    devices: {
+      R1: { type: 'router', x: 200, y: 130, base: `hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.14.1 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.13.1 255.255.255.252\n clock rate 64000\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown` },
+      R2: { type: 'router', x: 820, y: 130, base: `hostname R2\ninterface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.24.1 255.255.255.252\n clock rate 64000\n no shutdown` },
+      R3: { type: 'router', x: 820, y: 520, base: `hostname R3\ninterface gi0/0\n ip address 10.0.34.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.2 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.13.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.3.1 255.255.255.0\n no shutdown` },
+      R4: { type: 'router', x: 200, y: 520, base: `hostname R4\ninterface gi0/0\n ip address 10.0.34.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.14.2 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.24.2 255.255.255.252\n no shutdown` }
+    },
+    hosts: {
+      PC1: { x: 40, y: 10, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] },
+      PC3: { x: 980, y: 640, ip: '192.168.3.10', gw: '192.168.3.1', at: ['R3', 'Gi0/2'] }
+    },
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/1'], ['R3', 'Gi0/0', 'R4', 'Gi0/0'], ['R4', 'Gi0/1', 'R1', 'Gi0/1'],
+      ['R1', 'Se0/0/0', 'R3', 'Se0/0/0'], ['R2', 'Se0/0/0', 'R4', 'Se0/0/0']],
+    labels: [[510, 112, 'Gi · 10.0.12.0/30'], [930, 330, 'Gi · 10.0.23.0/30'], [510, 556, 'Gi · 10.0.34.0/30'], [90, 330, 'Gi · 10.0.14.0/30'],
+      [510, 220, 'Serie R1–R3 · 10.0.13.0/30'], [510, 445, 'Serie R2–R4 · 10.0.24.0/30']],
+    traces: [['PC1', 'PC3'], ['PC3', 'PC1']],
+    sol: Object.fromEntries([['R1', ['12', '14', '13'], 1], ['R2', ['12', '23', '24']], ['R3', ['23', '34', '13'], 3], ['R4', ['34', '14', '24']]].map(([r, nets, lan]) => {
+      const n = r.slice(1);
+      return [r, `interface s0/0/0\n ip ospf cost 15\nrouter ospf 1\n router-id ${n}.${n}.${n}.${n}\n auto-cost reference-bandwidth 10000\n`
+        + nets.map(x => ` network 10.0.${x}.0 0.0.0.3 area 0\n`).join('') + (lan ? ` network 192.168.${lan}.0 0.0.0.255 area 0\n passive-interface gi0/2` : '').trimEnd()];
+    })),
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'Los cuatro routers empiezan vacíos: hostname y, en cada interfaz (también el serie), la IP de la topología y no shutdown. En R1 y R2 el serie es el DCE: clock rate 64000.', hint: 'hostname R1\ninterface s0/0/0\n ip address 10.0.13.1 255.255.255.252\n clock rate 64000\n no shutdown' },
+      { t: 'OSPF en el área 0 con referencia 10000', m: /^(R\d: (proceso|router-id|auto-cost|anuncia|Gi0\/2)|Los router-id)/, d: 'Proceso OSPF 1, router-id distinto, auto-cost reference-bandwidth 10000 (Gi = 10, serie = 6476), todas las redes en el área 0 y la LAN pasiva.', hint: 'router ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 10000\n network 10.0.12.0 0.0.0.3 area 0\n passive-interface gi0/2' },
+      { t: 'Vecinos y rutas', m: /^R\d: (\d vecinos|aprende)/, d: 'Cada router tiene 3 vecinos (dos Gi y un serie). Haz ping PC1 → PC3: con el serie a 6476 va por los lados Gi (10 + 10), por R2 o por R4 (dos caminos de igual coste).', hint: 'show ip ospf neighbor\nshow ip route ospf\nshow ip ospf interface brief' },
+      { t: 'Coste manual del serie', m: /^R\d: Se0\/0\/0/, d: 'Baja el coste de los cuatro serie con ip ospf cost. Propuesta: 15 (igual o más que un Gi, menos que dos Gi), y el tráfico pasa por la diagonal. Prueba también 20 (empate con los Gi) y 25 (vuelve a los lados Gi) y mira el recorrido del ping.', hint: 'interface s0/0/0\n ip ospf cost 15\ndo show ip ospf interface brief\ndo show ip route ospf' },
+      { t: 'Recorrido del ping por la diagonal', m: /^(Ping|OSPF)/, d: 'Lanza el ping PC1 → PC3 desde el panel de arriba: la animación muestra la ida y la vuelta.', hint: '! O 192.168.3.0/24 [110/25] via 10.0.13.2, Serial0/0/0\nshow ip route ospf' }
+    ],
+    checks(net) {
+      const out = [], rids = [];
+      for (const r of ['R1', 'R2', 'R3', 'R4']) {
+        const o = net.D[r].cfg.ospf, n = r.slice(1), lan = r === 'R1' || r === 'R3', l3 = net.D[r].l3;
+        out.push([!!o, `${r}: proceso OSPF (router ospf 1)`]);
+        out.push([!!o && !!o.rid, `${r}: router-id fijado (p. ej. ${n}.${n}.${n}.${n})`]);
+        if (o && o.rid) rids.push(o.rid);
+        out.push([!!o && o.ref === 10000, `${r}: auto-cost reference-bandwidth 10000 (Gi = 10, serie = 6476)`]);
+        out.push([l3.length === (lan ? 4 : 3) && l3.every(i => { const x = net.ospfOn(i); return x && x.area === '0'; }), `${r}: anuncia sus ${lan ? 4 : 3} redes en el área 0`]);
+        if (lan) out.push([!!o && o.passive.has('Gi0/2'), `${r}: Gi0/2 (LAN) como passive-interface`]);
+        out.push([net.neighbors(r).length === 3, `${r}: 3 vecinos OSPF (show ip ospf neighbor)`]);
+        const want = { R1: ['3'], R2: ['1', '3'], R3: ['1'], R4: ['1', '3'] }[r];
+        out.push([want.every(x => has(net, r, 'O', `192.168.${x}.0`)), `${r}: aprende por OSPF ${want.map(x => `192.168.${x}.0`).join(' y ')}`]);
+        const c = (net.D[r].cfg.ifs['Se0/0/0'] || {}).cost;
+        out.push([c >= 10 && c < 20, `${r}: Se0/0/0 con ip ospf cost entre 10 y 19 (propuesto 15; por defecto 6476)`]);
+      }
+      out.push([rids.length === 4 && new Set(rids).size === 4, 'Los router-id son distintos']);
+      const p = net.ping('PC1', 'PC3');
+      out.push([p.ok, 'Ping PC1 → PC3' + (p.ok ? '' : ': ' + p.why)]);
+      out.push([p.ok && pathTxt(p.go.path) === 'PC1 → R1 → R3 → PC3' && pathTxt(p.back.path) === 'PC3 → R3 → R1 → PC1',
+        'OSPF lleva PC1 → PC3 por la diagonal serie R1 → R3 (15 + 10 = 25 < 10 + 10 + 10 = 30), ida y vuelta']);
+      return out;
+    }
+  },
   multicapa: {
     devices: {
       MLS: { type: 'mls', x: 330, y: 140, base: `hostname MLS\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20` },
@@ -1397,13 +1453,13 @@ function mount(el, id) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { saved = {}; }
   const ST = Object.fromEntries(devs.map(d => [d, { text: saved[d] || '', mode: 'user', out: [], hist: [], hi: 0 }]));
-  let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null;
+  let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null, last = null;
   const kind = d => ({ router: 'router', mls: 'switch multicapa' }[lab.devices[d].type]);
   const hasSe = lab.links.some(l => l[1].startsWith('Se'));
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
-        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Camino del ping</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
+        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
       <section class="lr-card"><h3>Enviar un ping</h3>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
@@ -1454,7 +1510,14 @@ function mount(el, id) {
     if (!prevDone) { if (k >= 0) OPEN.add(k); } else if (done.some((d, i) => d && !prevDone[i])) { done.forEach((d, i) => d && OPEN.delete(i)); if (k >= 0) OPEN.add(k); }
     prevDone = done;
     const w = $('.warnings'); w.hidden = !warns.length; w.textContent = 'Líneas guardadas que el simulador no reconoce: ' + warns.join(' · ');
+    if (last) showPing();
     drawMissions(); drawTopo($('.lab-topo'), lab, path);
+  }
+  // el último ping se repite al cambiar la configuración: así se ve cómo cambia el recorrido (por ejemplo, con ip ospf cost)
+  function showPing() {
+    const [a, b] = last, q = path = net.ping(a, b);
+    $('.lr-pout').innerHTML = `${a}> ping ${lab.hosts[b].ip}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
+      : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
   }
   function drawMissions() {
     const n = ms.filter(m => m.done).length, k = ms.findIndex(m => !m.done);
@@ -1488,10 +1551,7 @@ function mount(el, id) {
   screen.onclick = () => input.focus();
   el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); input.focus(); });
   $('[data-a=ping]').onclick = () => {
-    const a = selA.value, b = selB.value, q = net.ping(a, b);
-    path = q.go.path; drawTopo($('.lab-topo'), lab, path);
-    $('.lr-pout').innerHTML = `${a}> ping ${lab.hosts[b].ip}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
-      : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
+    last = [selA.value, selB.value]; showPing(); drawTopo($('.lab-topo'), lab, path);
   };
   $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Solución completa' : 'Ocultar solución'; };
   $('[data-a=apply]').onclick = () => {
@@ -1501,7 +1561,7 @@ function mount(el, id) {
   $('[data-a=clear]').onclick = () => {
     if (!confirm('¿Borrar todo lo que has configurado en este laboratorio?')) return;
     devs.forEach(d => { Object.assign(ST[d], { text: '', mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
-    path = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); prevDone = null;
+    path = last = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); prevDone = null;
     save(); refresh(); renderTerm();
   };
   $('.lab-topo').dataset.k = 'lab-red-textos:' + id;
@@ -1518,17 +1578,22 @@ function mount(el, id) {
   later();
 }
 
-/* topología estática (SVG claro) con el camino del primer ping resaltado */
-function drawTopo(box, lab, path) {
+/* topología (SVG claro) con el recorrido del último ping: ida en verde, vuelta en naranja si va por otro camino, y un paquete animado */
+function drawTopo(box, lab, q) {
   const NSs = 'http://www.w3.org/2000/svg';
   const mk = (tag, a, p, txt) => { const e = document.createElementNS(NSs, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; p.appendChild(e); return e; };
   box.innerHTML = '';
+  const go = q ? q.go.path : null, back = q && q.ok ? q.back.path : null;
+  const backOwn = !!back && pathTxt(back) !== pathTxt(go.slice().reverse());
   const pos = n => lab.devices[n] || lab.hosts[n];
   const P = Object.values(lab.devices).concat(Object.values(lab.hosts)).map(d => [d.x, d.y]).concat((lab.labels || []).map(([x, y]) => [x, y]));
-  const X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X) - 150, y0 = Math.min(...Y) - (path ? 70 : 45);
+  const X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X) - 150, y0 = Math.min(...Y) - (q ? (backOwn ? 100 : 70) : 45);
   const svg = mk('svg', { viewBox: `${x0} ${y0} ${Math.max(...X) + 150 - x0} ${Math.max(...Y) + 80 - y0}`, class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
-  const onPath = (a, b) => path && path.some((x, k) => (x === a && path[k + 1] === b) || (x === b && path[k + 1] === a));
-  const edges = lab.links.map(([a, pa, b, , bend]) => [a, b, pa.slice(0, 2), bend || 0]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], 'LAN', 0]));
+  // el enlace a–b está en el recorrido seq; si hay dos enlaces entre los mismos equipos, vale el que anotó el reenvío
+  const twin = (a, b) => lab.links.filter(l => (l[0] === a && l[2] === b) || (l[0] === b && l[2] === a)).length > 1;
+  const onSeq = (seq, used, a, pa, b, pb) => !!seq && seq.some((x, k) => (x === a && seq[k + 1] === b) || (x === b && seq[k + 1] === a))
+    && (!pa || !twin(a, b) || (used || []).some(u => u === a + '|' + pa || u === b + '|' + pb));
+  const edges = lab.links.map(([a, pa, b, pb, bend]) => [a, b, pa.slice(0, 2), bend || 0, pa, pb]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], 'LAN', 0]));
   const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'] };
   // lo que ya ocupa sitio (cajas de equipos, PCs y textos; puntos de las líneas), para buscar huecos a los textos
   const boxes = [], pts = [], W = Math.max(...X) + 150 - x0, H = Math.max(...Y) + 80 - y0;
@@ -1537,10 +1602,11 @@ function drawTopo(box, lab, path) {
     const C = { x: (A.x + B.x) / 2 + nx * bend * 2, y: (A.y + B.y) / 2 + ny * bend * 2 };
     return { len, nx, ny, C, at: t => ({ x: (1 - t) ** 2 * A.x + 2 * (1 - t) * t * C.x + t * t * B.x, y: (1 - t) ** 2 * A.y + 2 * (1 - t) * t * C.y + t * t * B.y }) };
   };
-  for (const [a, b, t, bend] of edges) {
-    const A = pos(a), B = pos(b), hl = onPath(a, b) && !bend, [col, w, dash] = STY[t] || STY.Gi, k = curve(A, B, bend);
+  for (const [a, b, t, bend, pa, pb] of edges) {
+    const A = pos(a), B = pos(b), [col, w, dash] = STY[t] || STY.Gi, k = curve(A, B, bend);
+    const hl = onSeq(go, q && q.go.used, a, pa, b, pb), hb = !hl && !!back && onSeq(back, q.back.used, a, pa, b, pb);
     // enlace paralelo (bend): curva para que no tape al otro enlace entre los mismos equipos
-    mk('path', { d: `M${A.x},${A.y} Q${k.C.x},${k.C.y} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : col, 'stroke-width': hl ? 7 : w, 'stroke-dasharray': hl ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
+    mk('path', { d: `M${A.x},${A.y} Q${k.C.x},${k.C.y} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : hb ? '#d9700a' : col, 'stroke-width': hl ? 7 : hb ? 6 : w, 'stroke-dasharray': hl || hb ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
     for (let i = 0, n = Math.ceil(k.len / 12); i <= n; i++) { const p = k.at(i / n); pts.push([p.x, p.y]); }
   }
   for (const [n, d] of Object.entries(lab.devices)) {
@@ -1552,7 +1618,7 @@ function drawTopo(box, lab, path) {
     if (d.type === 'mls') mk('text', { y: 21, 'text-anchor': 'middle', class: 'xs', style: 'fill:#cfe6f5' }, g, 'switch multicapa');
   }
   for (const [n, h] of Object.entries(lab.hosts)) {
-    boxes.push([h.x - 72, h.y - 20, h.x + 72, h.y + 68]);
+    boxes.push([h.x - 72, h.y - 20, h.x + 72, h.y + 76]);
     const g = mk('g', { transform: `translate(${h.x},${h.y})` }, svg);
     mk('rect', { x: -22, y: -16, width: 44, height: 30, rx: 4, fill: '#fff', stroke: '#0b2742', 'stroke-width': 2 }, g);
     mk('text', { y: 40, 'text-anchor': 'middle', class: 't sm' }, g, n);
@@ -1596,7 +1662,7 @@ function drawTopo(box, lab, path) {
     const L = near.length ? near[0][1] : null;
     const side = bend ? Math.sign(bend) : L ? -Math.sign(nx * (L[0] - M.x) + ny * (L[1] - M.y)) || 1 : ny > 0 ? -1 : 1;
     const gap = d => (lab.devices[d] && lab.devices[d].type === 'mls' ? 135 : 92);
-    const along = (d, rev) => [0, 30, 60, 95].map(e => Math.min(0.45, (gap(d) + e) / cv.len)).map(t => rev ? 1 - t : t);
+    const along = (d, rev) => [0, 30, 60, 95, 140, 190].map(e => Math.min(0.45, (gap(d) + e) / cv.len)).map(t => rev ? 1 - t : t);
     const put = (dev, port, ts) => {
       const i = ifOf(dev, port); if (!i || !i.ip) return null;
       place(`${dev}.${port}`, cv, ts, side, [[port, 't ep', 17], [i.ip, 'tm ep mono', 17]]);
@@ -1613,7 +1679,29 @@ function drawTopo(box, lab, path) {
     mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, g, 'SVI · puertas de enlace');
     svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, g, t));
   }
-  if (path) mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
+  if (q) {
+    mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:' + (q.ok ? '#0b8763' : '#c62828') }, svg, (back && !backOwn ? 'Ida y vuelta: ' : 'Ida: ') + pathTxt(go) + (q.ok ? '' : '  ✗ falla'));
+    if (backOwn) mk('text', { x: x0 + 14, y: y0 + 60, class: 't sm', style: 'fill:#d9700a' }, svg, 'Vuelta: ' + pathTxt(back));
+    if (!q.ok) { const P = pos(go[go.length - 1]); mk('text', { x: P.x + 26, y: P.y - 26, class: 't', style: 'fill:#c62828' }, svg, '✗'); }
+  }
+  // el paquete recorre el camino: ida en verde, vuelta en naranja; si falla, se queda (en rojo) donde se pierde
+  const seg = (seq, used) => {
+    let d = '', len = 0;
+    seq.forEach((x, k) => {
+      const P = pos(x); if (!k) { d = `M${P.x},${P.y}`; return; }
+      const Q = pos(seq[k - 1]), e = edges.find(([a, b, , , pa, pb]) => onSeq([seq[k - 1], x], used, a, pa, b, pb));
+      const C = e ? curve(pos(e[0]), pos(e[1]), e[3]).C : P;
+      d += ` Q${C.x},${C.y} ${P.x},${P.y}`; len += Math.hypot(P.x - Q.x, P.y - Q.y);
+    });
+    return [d, len];
+  };
+  if (q && !(root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    const [dg, lg] = seg(go, q.go.used), [db, lb] = back ? seg(back, q.back.used) : ['', 0];
+    const dur = Math.max(2, (lg + lb) / 300).toFixed(1) + 's';
+    const dot = mk('circle', { r: 13, fill: q.ok ? '#0b8763' : '#c62828', stroke: '#fff', 'stroke-width': 4 }, svg);
+    mk('animateMotion', { dur, repeatCount: 4, fill: 'freeze', path: dg + db.replace(/^M\S+/, '') }, dot);
+    if (back) mk('animate', { attributeName: 'fill', values: '#0b8763;#d9700a', keyTimes: `0;${(lg / (lg + lb)).toFixed(3)}`, calcMode: 'discrete', dur, repeatCount: 4, fill: 'freeze' }, dot);
+  }
   if (box._mv) return;
   // arrastre (una sola vez por contenedor): mover un texto no amplía la topología
   box._mv = true;

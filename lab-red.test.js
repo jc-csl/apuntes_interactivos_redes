@@ -70,4 +70,53 @@ assert.ok(build(LABS.multicapa2, allowed).ping('PC2', 'PC1').ok);
 
 // redistribute y default-information se aceptan sin aviso en RIP y OSPF
 { const c = parse('router rip\n redistribute static\n default-information originate\nrouter ospf 1\n redistribute static subnets\n default-information originate'); assert.deepStrictEqual(c.warn, []); }
+// comandos IOS habituales, abreviados y con prompt: ninguno debe quedar como "no reconocido"
+{ const c = parse([
+  'R1>en', 'R1#conf t', 'ho R1', 'no ip domain-lo', 'enable secret cisco', 'banner motd #hola#', 'line con 0', ' pass cisco', ' login', ' logg sync', ' exec-t 0 0', 'exit',
+  'int g0/0', ' desc hacia R2', ' ip add 10.0.12.1 255.255.255.252', ' no sh', ' dup auto', ' spe auto', ' ip os hello-interval 10', ' bandw 100000', ' no bandw', ' ip os co 5', ' no ip os co',
+  'int s0/0/0', ' clock rate 64000', ' encap ppp', ' ip add 10.0.31.1 255.255.255.252', ' no shut',
+  'router rip', ' ver 2', ' no au', ' net 10.0.0.0', ' pass default', ' no pass g0/0', ' redis static', ' default-information originate', ' no net 10.0.0.0',
+  'router ospf 1', ' router-id 1.1.1.1', ' auto ref 1000', ' net 10.0.12.0 0.0.0.3 a 0', ' pass g0/2', ' no pass g0/2', ' no net 10.0.12.0 0.0.0.3 area 0', ' log-adjacency-changes',
+  'ip route 0.0.0.0 0.0.0.0 10.0.12.2', 'ip route 192.168.9.0 255.255.255.0 s0/0/0', 'ip route 192.168.8.0 255.255.255.0 gi0/0 10.0.12.2 130', 'no ip route 192.168.9.0 255.255.255.0 s0/0/0',
+  'do sh ip ro', 'end', 'sh ip int br', 'show ip protocols', 'sh run', 'wr', 'copy run start', 'ping 10.0.12.2', 'traceroute 10.0.12.2'].join('\n'));
+  assert.deepStrictEqual(c.warn, []);
+  assert.strictEqual(c.ifs['Gi0/0'].bw, null); assert.strictEqual(c.ifs['Gi0/0'].cost, null);
+  assert.ok(c.rip.passive.has('Gi0/2') && !c.rip.passive.has('Gi0/0')); // passive-interface default con excepción
+  assert.deepStrictEqual(c.rip.nets, []);
+  assert.strictEqual(c.ospf.ref, 1000); assert.strictEqual(c.ospf.nets.length, 0); assert.ok(!c.ospf.passive.has('Gi0/2'));
+  assert.deepStrictEqual(c.statics.map(s => [s.len, s.ad, s.out, s.nh]), [[0, 1, null, '10.0.12.2'], [24, 130, 'Gi0/0', '10.0.12.2']]);
+  assert.deepStrictEqual(c.shows, ['sh ip ro', 'sh ip int br', 'show ip protocols', 'sh run']);
+}
+// switch: abreviaturas de VLAN y troncal, allowed remove, no switchport access
+{ const c = parse('vl 10\n na VENTAS\nint ran f0/1 - 2\n sw mo acc\n sw acc vl 10\n no sw acc vl\nint g0/1\n sw tr enc dot\n sw mo tr\n sw tr all vl remove 20\n sw tr nat vl 99\n sw nonego\n spanning-tree portfast');
+  assert.deepStrictEqual(c.warn, []);
+  assert.strictEqual(c.vlanNames[10], 'VENTAS'); assert.strictEqual(c.ifs['Fa0/1'].vlan, 1);
+  assert.ok(c.ifs['Gi0/1'].encap && c.ifs['Gi0/1'].mode === 'trunk' && !c.ifs['Gi0/1'].allowed.has(20) && c.ifs['Gi0/1'].allowed.has(10));
+}
+// estática flotante (DA 130) no gana a OSPF (110); sin OSPF sí se usa
+{ const flo = 'ip route 192.168.3.0 255.255.255.0 10.0.13.2 130';
+  const n1 = build(LABS.ospf, Object.assign({}, LABS.ospf.sol, { R1: LABS.ospf.sol.R1 + '\n' + flo }));
+  assert.ok(n1.routes.R1.some(r => r.t === 'O' && r.len === 24 && r.net === 0xC0A80300));
+  const n2 = build(LABS.ospf, { R1: flo });
+  const r = n2.routes.R1.find(r => r.net === 0xC0A80300);
+  assert.ok(r && r.t === 'S' && r.ad === 130);
+  assert.ok(showRoute(n2, 'R1').includes('S       192.168.3.0/24 [130/0] via 10.0.13.2'));
+}
+// salidas de show
+{ const { runShow } = require('./lab-red.js');
+  const n = build(LABS.ospf, LABS.ospf.sol), L = LABS.ospf;
+  assert.ok(runShow(n, L, 'R1', 'sh ip ro os', '').includes('[110/3]'));
+  assert.ok(!runShow(n, L, 'R1', 'sh ip ro os', '').includes('C       '));
+  assert.ok(runShow(n, L, 'R1', 'sh ip int br', '').includes('GigabitEthernet0/0     10.0.12.1'));
+  assert.ok(runShow(n, L, 'R1', 'sh ip prot', '').includes('Router ID 1.1.1.1'));
+  assert.ok(runShow(n, L, 'R1', 'sh ip os nei', '').includes('2.2.2.2'));
+  assert.ok(runShow(n, L, 'R1', 'sh ip os int br', '').includes('Se0/0/0'));
+  assert.ok(runShow(n, L, 'R1', 'sh cdp nei', '').startsWith('% El simulador no muestra'));
+  const m = build(LABS.multicapa2, LABS.multicapa2.sol), M = LABS.multicapa2;
+  assert.ok(/^10\s+VENTAS\s+active\s+Fa0\/1/m.test(runShow(m, M, 'MLS2', 'sh vl br', '')));
+  assert.ok(runShow(m, M, 'MLS1', 'sh int tr', '').includes('trunking'));
+  assert.ok(runShow(m, M, 'MLS1', 'sh run', LABS.multicapa2.sol.MLS1).includes('ip routing'));
+  const r = build(LABS.rip, LABS.rip.sol);
+  assert.ok(runShow(r, LABS.rip, 'R1', 'sh ip rip data', '').includes('[1] via'));
+}
 console.log('lab-red: OK');

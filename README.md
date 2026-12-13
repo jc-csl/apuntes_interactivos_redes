@@ -35,7 +35,7 @@ Autocomprobación del laboratorio VLAN: abre `laboratorio.html#selftest` y mira 
 - `escenas-red.js`: animaciones de multicapa, RIP, OSPF y comparativa.
 - `tabs.js`: pestañas de apartado (las secciones con `data-tab` se muestran de una en una; `#id` en la URL abre la suya). Los enlaces a CSS y JS llevan `?v=N`: súbelo al cambiarlos para que el navegador no use la copia antigua.
 - `quiz.js`: tests finales de todos los temas (un banco de preguntas por tema, elegido con `data-quiz` en el formulario); opciones barajadas, botón *Solución* por pregunta, *Corregir* y *Reiniciar*.
-- `lab-red.js`: analizador IOS, cálculo de rutas y laboratorios de los temas nuevos.
+- `lab-red.js`: analizador IOS (abreviaturas, formas `no`, `passive-interface default`, estáticas flotantes, comandos de consola y vty aceptados sin efecto), cálculo de rutas, salida de los `show` que escribe el alumno y laboratorios de los temas nuevos.
 - `style.css`: piezas propias de los apuntes de VLAN (avisos, test, terminal), encima de `temas.css`.
 
 ## Licencia

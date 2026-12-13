@@ -184,7 +184,7 @@ let S, PCS, DONE, CHAL;
 const mkPort = () => ({ mode: 'dynamic auto', access: 1, native: 1, allowed: null, nonego: false, shut: false, desc: '' });
 function mkSwitch(name) {
   const ports = {}; PORT_ORDER.forEach(p => ports[p] = mkPort());
-  return { name, type: 'sw', hostname: name, vlans: { 1: 'default' }, ports };
+  return { name, type: 'sw', hostname: name, vlans: { 1: 'default' }, ports, svis: {}, gw: null };
 }
 function mkRouter() {
   return { name: 'R1', type: 'rtr', hostname: 'R1',
@@ -422,13 +422,14 @@ function newSes(name) { return { name, mode: 'user', ctx: null, hist: [], hi: 0,
 function P(ses, t, c) { ses.out.push({ t, c: c || '' }); if (ses.out.length > 700) ses.out.shift(); }
 function promptOf(ses) {
   const h = S[ses.name].hostname;
-  const m = { user: '>', priv: '#', cfg: '(config)#', cfgvlan: '(config-vlan)#', cfgsub: '(config-subif)#' }[ses.mode];
+  const m = { user: '>', priv: '#', cfg: '(config)#', cfgvlan: '(config-vlan)#', cfgsub: '(config-subif)#', cfgline: '(config-line)#' }[ses.mode];
   if (m) return h + m;
   return h + (ses.ctx && ses.ctx.ports && ses.ctx.ports.length > 1 ? '(config-if-range)#' : '(config-if)#');
 }
 const CMDS = [];
+const run = (x, line) => { const r = matchCmd(x.D.type, x.mode === 'user' ? 'user' : 'priv', line.split(' ')); if (r.d) r.d.fn(x); };
 function C(modes, pat, fn, dev) { CMDS.push({ modes: modes.split(' '), toks: pat.split(' '), fn, dev: dev || '*' }); }
-const GC = 'cfg cfgif cfgvlan cfgsub';
+const GC = 'cfg cfgif cfgvlan cfgsub cfgsvi cfgline';
 const kwMatch = (kw, inp) => kw.startsWith(inp.toLowerCase());
 function tryDef(d, toks) {
   const p = d.toks; let k = 0, score = 0; const args = {};
@@ -440,7 +441,7 @@ function tryDef(d, toks) {
     }
     if (i >= toks.length) break;
     if (pt.startsWith('<')) { args[pt.slice(1, -1)] = toks[i]; k++; }
-    else if (kwMatch(pt, toks[i])) { k++; if (pt === toks[i].toLowerCase()) score++; }
+    else if (kwMatch(pt, toks[i])) { k++; score += pt === toks[i].toLowerCase() ? 1 : 0.5; } // una palabra clave abreviada gana a un parámetro libre
     else break;
   }
   return { d, full: k === toks.length && k === p.length, prefix: k === toks.length && k < p.length, k, score, args };
@@ -466,6 +467,12 @@ function exec(name, line, sesIn) {
     if (!toks.length) { P(ses, '% Incomplete command.', 'err'); return; }
   }
   const r = matchCmd(D.type, mode, toks);
+  // show válido en IOS pero no simulado: se explica en vez de dar error
+  if (r.err && r.err !== 'amb' && toks.length > 1 && toks[0].length >= 2 && kwMatch('show', toks[0])) {
+    const av = [...new Set(CMDS.filter(d => d.modes.includes(mode === 'user' ? 'user' : 'priv') && (d.dev === '*' || d.dev === D.type) && d.toks[0] === 'show').map(d => d.toks.filter(t => !t.endsWith('...>')).join(' ')))];
+    P(ses, '% Este comando existe en IOS, pero el simulador no lo muestra.', 'log');
+    P(ses, '  Disponibles: ' + av.join(' · '), 'log'); return;
+  }
   if (r.err === 'amb') { P(ses, `% Ambiguous command:  "${line}"`, 'err'); return; }
   if (r.err === 'inc') { P(ses, '% Incomplete command.', 'err'); return; }
   if (r.err === 'inv') {
@@ -509,7 +516,7 @@ C('priv', 'disable', x => { x.ses.mode = 'user'; });
 C('priv', 'configure terminal', x => { x.P('Enter configuration commands, one per line.  End with CNTL/Z.', 'info'); x.ses.mode = 'cfg'; });
 C('user priv', 'exit', x => { x.ses.mode = 'user'; });
 C('cfg', 'exit', x => { x.ses.mode = 'priv'; });
-C('cfgif cfgvlan cfgsub', 'exit', x => { x.ses.mode = 'cfg'; x.ses.ctx = null; });
+C('cfgif cfgvlan cfgsub cfgsvi cfgline', 'exit', x => { x.ses.mode = 'cfg'; x.ses.ctx = null; });
 C(GC, 'end', x => { x.ses.mode = 'priv'; x.ses.ctx = null; });
 C(GC, 'hostname <n>', x => { x.D.hostname = x.a.n; });
 const saveCfg = x => { x.P('Destination filename [startup-config]?', 'info'); x.P('Building configuration...', 'info'); x.P('[OK]', 'info'); };
@@ -626,7 +633,9 @@ C('user priv', 'show interfaces status', x => {
   });
 }, 'sw');
 C('user priv', 'show ip interface brief', x => {
-  x.P('Interface              IP-Address      OK? Method Status                Protocol'); x.P(pad('Vlan1', 23) + pad('unassigned', 16) + 'YES unset  administratively down down');
+  x.P('Interface              IP-Address      OK? Method Status                Protocol');
+  const sv = Object.assign({ 1: { ip: null, shut: true } }, x.D.svis || {});
+  Object.keys(sv).map(Number).sort((a, b) => a - b).forEach(v => { const o = sv[v], up = !o.shut && !!x.D.vlans[v]; x.P(pad('Vlan' + v, 23) + pad(o.ip || 'unassigned', 16) + 'YES ' + (o.ip ? 'manual' : 'unset ') + ' ' + pad(o.shut ? 'administratively down' : up ? 'up' : 'down', 22) + (up ? 'up' : 'down')); });
   PORT_ORDER.forEach(pn => { const u = eff(x.name, pn), sh = x.D.ports[pn].shut; x.P(pad(ifFull(pn), 23) + pad('unassigned', 16) + 'YES unset  ' + pad(sh ? 'administratively down' : u.kind === 'down' ? 'down' : 'up', 22) + (u.kind === 'down' ? 'down' : 'up')); });
 }, 'sw');
 C('priv', 'show running-config', x => {
@@ -634,8 +643,45 @@ C('priv', 'show running-config', x => {
   Object.keys(x.D.vlans).map(Number).sort((a, b) => a - b).filter(v => v !== 1).forEach(v => { L.push('vlan ' + v); if (x.D.vlans[v] !== defName(v)) L.push(' name ' + x.D.vlans[v]); });
   L.push('!');
   PORT_ORDER.forEach(pn => { const l = ifLines(x.name, pn); if (l.length) { L.push('interface ' + ifFull(pn)); l.forEach(s => L.push(' ' + s)); L.push('!'); } });
+  Object.entries(x.D.svis || {}).forEach(([v, o]) => { L.push('interface Vlan' + v); if (o.desc) L.push(' description ' + o.desc); L.push(o.ip ? ` ip address ${o.ip} ${o.mask}` : ' no ip address'); if (o.shut) L.push(' shutdown'); L.push('!'); });
+  if (x.D.gw) L.push('ip default-gateway ' + x.D.gw, '!');
   L.push('! (se omiten las interfaces con valores por defecto)', 'end'); L.forEach(s => x.P(s));
 }, 'sw');
+
+/* ---- comandos IOS aceptados sin efecto en el simulador (como en un equipo real, no dan error) ---- */
+const noop = () => {};
+['spanning-tree <x...>', 'no spanning-tree <x...>', 'no ip domain-lookup', 'ip domain-name <x...>', 'ip domain-lookup', 'enable secret <x...>', 'enable password <x...>',
+ 'banner <x...>', 'service <x...>', 'no service <x...>', 'username <x...>', 'cdp run', 'no cdp run', 'lldp run', 'clock timezone <x...>', 'logging <x...>', 'ip ssh <x...>', 'crypto <x...>', 'vtp <x...>']
+  .forEach(p => C(GC, p, noop));
+['duplex <x...>', 'speed <x...>', 'mdix auto', 'cdp enable', 'no cdp enable', 'switchport port-security <x...>', 'no switchport port-security <x...>', 'switchport voice vlan <x...>', 'storm-control <x...>']
+  .forEach(p => C('cfgif', p, noop, 'sw'));
+['duplex <x...>', 'speed <x...>', 'cdp enable', 'no cdp enable']
+  .forEach(p => C('cfgif', p, noop, 'rtr'));
+C(GC, 'line <x...>', x => { x.ses.mode = 'cfgline'; x.ses.ctx = null; });
+['password <x...>', 'login', 'login local', 'no login', 'logging synchronous', 'exec-timeout <x...>', 'transport input <x...>', 'history size <x...>']
+  .forEach(p => C('cfgline', p, noop));
+C('priv', 'clock set <x...>', noop);
+C('user priv', 'show clock', x => x.P('*' + new Date().toTimeString().slice(0, 8) + '.000 UTC ' + new Date().toDateString()));
+C('user priv', 'show version', x => x.P(x.D.type === 'sw' ? 'Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4 · simulador' : 'Cisco IOS Software, C1900 Software (C1900-UNIVERSALK9-M), Version 15.1(4)M4 · simulador'));
+
+/* ---- switch: SVI de gestión e ip default-gateway ---- */
+C(GC, 'interface vlan <id>', x => {
+  const v = vlanNum(x, x.a.id); if (v === null) return;
+  x.D.svis = x.D.svis || {};
+  if (!x.D.svis[v]) x.D.svis[v] = { ip: null, mask: null, shut: true, desc: '' };
+  x.ses.mode = 'cfgsvi'; x.ses.ctx = { svi: v };
+}, 'sw');
+const svi = x => x.D.svis[x.ses.ctx.svi];
+C('cfgsvi', 'ip address <ip> <mask>', x => { if (!ip2n(x.a.ip) || !validMask(x.a.mask)) { x.P("% Invalid input detected at '^' marker.", 'err'); return; } Object.assign(svi(x), { ip: x.a.ip, mask: x.a.mask }); }, 'sw');
+C('cfgsvi', 'no ip address', x => Object.assign(svi(x), { ip: null, mask: null }), 'sw');
+C('cfgsvi', 'shutdown', x => { svi(x).shut = true; }, 'sw');
+C('cfgsvi', 'no shutdown', x => { svi(x).shut = false; x.P(`%LINK-5-CHANGED: Interface Vlan${x.ses.ctx.svi}, changed state to up`, 'log'); }, 'sw');
+C('cfgsvi', 'description <t...>', x => { svi(x).desc = x.a.t; }, 'sw');
+C(GC, 'ip default-gateway <ip>', x => { if (!ip2n(x.a.ip)) { x.P("% Invalid input detected at '^' marker.", 'err'); return; } x.D.gw = x.a.ip; }, 'sw');
+C(GC, 'no ip default-gateway', x => { x.D.gw = null; }, 'sw');
+C('user priv', 'show vlan', x => run(x, 'show vlan brief'), 'sw');
+C('user priv', 'ping <ip>', x => { x.P('% En este laboratorio el ping se lanza desde R1 o desde los PC (botón Probar conectividad).', 'log'); }, 'sw');
+C('user priv', 'traceroute <ip>', x => { x.P('% En este laboratorio el traceroute se lanza desde R1.', 'log'); }, 'sw');
 
 /* ---- router ---- */
 C('cfg cfgif cfgsub', 'interface <i...>', x => {
@@ -693,6 +739,13 @@ C('priv', 'show running-config', x => {
   L.push(g.ip ? ` ip address ${g.ip} ${g.mask}` : ' no ip address', ' duplex auto', ' speed auto'); if (g.shut) L.push(' shutdown'); L.push('!');
   Object.keys(x.D.subs).forEach(n => { const s = x.D.subs[n]; L.push('interface ' + rFull(n)); if (s.desc) L.push(' description ' + s.desc); if (s.vid != null) L.push(` encapsulation dot1Q ${s.vid}${s.native ? ' native' : ''}`); L.push(s.ip ? ` ip address ${s.ip} ${s.mask}` : ' no ip address'); if (s.shut) L.push(' shutdown'); L.push('!'); });
   L.push('end'); L.forEach(s => x.P(s));
+}, 'rtr');
+C('user priv', 'show ip route <f...>', x => run(x, 'show ip route'), 'rtr');
+C('user priv', 'traceroute <ip>', x => {
+  const R = simRtr(x.a.ip);
+  x.P('Type escape sequence to abort.'); x.P(`Tracing the route to ${x.a.ip}`); x.P('');
+  x.P(R.ok ? `  1 ${x.a.ip} 1 msec 1 msec 1 msec` : '  1  *  *  *');
+  if (!R.ok && R.why) x.P('[Lab] ' + R.why, 'log');
 }, 'rtr');
 C('user priv', 'ping <ip>', x => {
   const R = simRtr(x.a.ip);

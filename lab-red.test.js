@@ -93,6 +93,9 @@ assert.ok(build(LABS.multicapa2, allowed).ping('PC2', 'PC1').ok);
   assert.strictEqual(c.vlanNames[10], 'VENTAS'); assert.strictEqual(c.ifs['Fa0/1'].vlan, 1);
   assert.ok(c.ifs['Gi0/1'].encap && c.ifs['Gi0/1'].mode === 'trunk' && !c.ifs['Gi0/1'].allowed.has(20) && c.ifs['Gi0/1'].allowed.has(10));
 }
+// lista de VLAN mal escrita: aviso, no lista vacía silenciosa
+for (const l of ['10.20', '20-10', 'abc', '10,,20', '5000']) assert.strictEqual(parse('int g0/1\n sw tr all vl ' + l).warn.length, 1, l);
+assert.deepStrictEqual([...parse('int g0/1\n sw tr all vl 10,20-22').ifs['Gi0/1'].allowed], [10, 20, 21, 22]);
 // estática flotante (DA 130) no gana a OSPF (110); sin OSPF sí se usa
 { const flo = 'ip route 192.168.3.0 255.255.255.0 10.0.13.2 130';
   const n1 = build(LABS.ospf, Object.assign({}, LABS.ospf.sol, { R1: LABS.ospf.sol.R1 + '\n' + flo }));

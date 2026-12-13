@@ -1210,6 +1210,10 @@ function selfTest() {
   ok(!ping2('PC2', 'PC4'), 'reto: PC2↔PC4 debería fallar');
   applyMission(MISSIONS.length - 2);
   ok(DONE.size === MISSIONS.length, `tras aplicar la solución: ${DONE.size}/${MISSIONS.length} misiones`);
+  // comandos abreviados (como los escribe el alumno): ninguno debe dar error
+  const abbr = { S1: ['conf t', 'vl 30', 'na PRUEBA', 'int ran fa0/5 - 6', 'sw mo acc', 'sw acc vl 30', 'do sh vl br', 'end', 'sh run', 'sh int tr'],
+    R1: ['conf t', 'int g0/0.30', 'enc dot 30', 'ip add 192.168.30.1 255.255.255.0', 'end', 'sh ip int br', 'sh ip ro'] };
+  for (const d in abbr) { const e = runScript(d, abbr[d]).out.filter(o => o.c === 'err'); ok(!e.length, `${d}: abreviaturas con error: ${e.map(o => o.t).join(' / ')}`); }
   resetAll();
   console[fails.length ? 'error' : 'log']('selftest:', fails.length ? fails.join(' | ') : 'OK');
   return fails;

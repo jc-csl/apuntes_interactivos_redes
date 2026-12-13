@@ -139,9 +139,10 @@ function parse(text) {
     if (t[0] === 'no' && is(t[1], 'router', 3) && is(t[2], 'ospf', 2)) { cfg.ospf = null; ctx = 'g'; return true; }
     return false;
   }
-  function vlanList(txt, base) {
-    const vs = txt.split(',').flatMap(x => { const [a, b] = x.split('-').map(Number); return Array.from({ length: (b || a) - a + 1 }, (_, k) => a + k); });
-    return vs.every(v => v >= 1 && v <= 4094) ? vs : null;
+  function vlanList(txt) {
+    const parts = txt.split(',').map(x => x.match(/^(\d+)(?:-(\d+))?$/));
+    if (parts.some(m => !m || +m[1] < 1 || +(m[2] || m[1]) > 4094 || +(m[2] || m[1]) < +m[1])) return null;
+    return parts.flatMap(([, a, b]) => Array.from({ length: +(b || a) - +a + 1 }, (_, k) => +a + k));
   }
   function ifCmd(t) {
     const all = f => { cur.forEach(f); return true; };

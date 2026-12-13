@@ -13,7 +13,7 @@
 </header>
 <main class="wrap">
 
-<section class="slide" id="concepto">
+<section class="slide" id="concepto" data-tab="Conceptos">
   <div class="kicker">Tema 2 · Conceptos</div>
   <h1>Switch multicapa (multilayer)</h1>
   <p class="lead">Un switch que también es router: <b>conmuta</b> por MAC dentro de cada VLAN (capa 2) y <b>enruta</b> por IP entre VLAN y hacia otras redes (capa 3), sin router aparte.</p>
@@ -25,14 +25,14 @@
   <div class="eq"><span class="pill">Subinterfaz <code>g0/0.10</code> del router</span>→<span class="pill">SVI <code>interface vlan 10</code></span><span class="pill">Interfaz de router</span>→<span class="pill">puerto <code>no switchport</code></span></div>
 </section>
 
-<section class="slide" id="animacion">
+<section class="slide" id="animacion" data-tab="Animación 1">
   <div class="kicker">Animación</div>
   <h2>Del router-on-a-stick al switch multicapa</h2>
   <p class="lead">Mismo esquema de red: el router con subinterfaces se integra en el switch, y la salida a Internet se mantiene como puerto enrutado.</p>
   <div data-scene="mls"></div>
 </section>
 
-<section class="slide" id="comandos">
+<section class="slide" id="comandos" data-tab="Comandos">
   <div class="kicker">Comandos Cisco IOS</div>
   <h2>Resumen de configuración</h2>
   <p>Los comandos <b>nuevos</b> respecto a VLAN son <code>ip routing</code>, <code>interface vlan N</code> (SVI) y <code>no switchport</code>.</p>
@@ -83,7 +83,7 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
   <div class="callout warn"><b>Errores típicos:</b> olvidar <code>ip routing</code> (no hay ping entre VLAN), SVI sin <code>no shutdown</code> o sin ningún puerto activo en su VLAN (queda <i>down</i>), y PCs con la puerta de enlace mal puesta.</div>
 </section>
 
-<section class="slide" id="lab">
+<section class="slide" id="lab" data-tab="Laboratorio 1">
   <div class="kicker">Laboratorio</div>
   <h2>Configura el switch multicapa</h2>
   <p class="lead">R1 ya está configurado (IP y rutas de vuelta). Escribe la configuración del <b>MLS</b> y pulsa <i>Comprobar</i>.</p>
@@ -122,14 +122,14 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
   </details>
 </section>
 
-<section class="slide" id="animacion2">
+<section class="slide" id="animacion2" data-tab="Animación 2">
   <div class="kicker">Animación 2</div>
   <h2>Con dos switches: el router entra en uno de ellos</h2>
   <p class="lead">El mismo cambio con dos switches unidos por troncal: el router se integra en SW1, que pasa a ser MLS1; SW2 sigue en capa 2 y la salida a Internet pasa a un puerto <code>no switchport</code>. Es la red del laboratorio 2.</p>
   <div data-scene="mls2"></div>
 </section>
 
-<section class="slide" id="lab2">
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
   <div class="kicker">Laboratorio 2</div>
   <h2>Dos switches multicapa unidos por troncal</h2>
   <p class="lead"><b>MLS1</b> hace de núcleo: enruta las VLAN 10, 20 y 99 y sale a Internet por un puerto <code>no switchport</code> hacia R1. <b>MLS2</b> solo conmuta las VLAN 10 y 20 y llega a sus puertas de enlace por el <b>troncal</b>. R1 ya está configurado.</p>
@@ -204,5 +204,6 @@ interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
 <script src="engine.js"></script>
 <script src="escenas-red.js"></script>
 <script src="lab-red.js"></script>
+<script src="tabs.js"></script>
 </body>
 </html>

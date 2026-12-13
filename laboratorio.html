@@ -4,41 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratorio VLAN · Simulador interactivo</title>
+<link rel="stylesheet" href="temas.css?v=8">
 <style>
-:root{--bg:#0b1220;--card:#131c2e;--card2:#1b2740;--ink:#e6edf7;--mute:#a9bad0;--line:#344661;--v10:#3b82f6;--v20:#22c55e;--v30:#f59e0b;--v99:#a855f7;--bad:#ef4444;--ok:#22c55e;--warn:#fbbf24}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,sans-serif}
-a{color:#7cb2ff}
-code,.mono{font-family:Consolas,"Courier New",monospace}
-code{background:#0d1626;border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:13px;color:#9fe3b4}
-header.hero{padding:10px 18px;background:linear-gradient(180deg,#101d32,#0b1220);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between}
-header.hero h1{margin:0;font-size:clamp(1.15rem,2vw,1.55rem);letter-spacing:-.03em;line-height:1.2}
-header.hero p{margin:2px 0 0;color:var(--mute);font-size:.85rem}
-.back-link{white-space:nowrap;display:inline-block}
-.hbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#fullscreen-status{color:#ffd69b;font-size:.8rem}
+/* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
+.labbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
+.labbar h1{margin:0;font-size:clamp(1.1rem,2vw,1.4rem)}
+.labbar p{margin:0;color:var(--muted);font-size:.85rem}
+.hbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+#fullscreen-status{color:var(--warn);font-size:.8rem}
 #fullscreen-status:empty{display:none}
 html:fullscreen{background:var(--bg)}
 html:fullscreen main{max-width:none}
 button,select,input[type=text],input[type=number]{font:inherit;color:var(--ink)}
-button{background:#22304f;border:1px solid #3a4c74;border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:600;font-size:.85rem}
-button:hover:not(:disabled){background:#2d4068}
-button.primary{background:#2563b8;border-color:#4c91e6;color:#fff}
-button.danger{background:#5b1f27;border-color:#8b2c38}
-.home-btn{background:#22304f;border:1px solid #3a4c74;border-radius:8px;padding:7px 12px;font-weight:600;font-size:.85rem;color:var(--ink);text-decoration:none}
-.home-btn:hover{background:#2d4068}
-:focus-visible{outline:3px solid #7dd3fc;outline-offset:3px}
-select,input[type=text],input[type=number]{background:#0d1626;border:1px solid #3a4c74;border-radius:6px;padding:4px 8px;font-size:.9rem}
+button{background:var(--surface);color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:600;font-size:.85rem}
+button:hover:not(:disabled){background:var(--surface-2)}
+button.primary{background:var(--accent);color:var(--on-accent)}
+button.primary:hover:not(:disabled){background:var(--accent-dk)}
+button.danger{color:var(--bad);border-color:var(--bad)}
+button.danger:hover:not(:disabled){background:var(--bad-soft)}
+select,input[type=text],input[type=number]{background:var(--surface);border:1px solid #9cc7e4;border-radius:6px;padding:4px 8px;font-size:.9rem}
 select:disabled,input:disabled{opacity:.45}
 main{max-width:1800px;margin:0 auto;padding:10px 14px 28px}
 .workspace{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);align-items:stretch;margin-bottom:10px}
-.card{background:linear-gradient(145deg,#17243a,var(--card));border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
-.card h2{margin:0 0 6px;font-size:1.25rem;line-height:1.3;letter-spacing:-.02em}
-.card h3{margin:12px 0 6px;font-size:.98rem}
-.lead{color:var(--mute);margin:0 0 8px;font-size:.88rem}
-.svgwrap{background:#0a1020;border-radius:10px;border:1px solid var(--line);display:flex;justify-content:center;min-height:0}
+main .card{padding:12px;min-width:0}
+main .card h2{margin:0 0 6px;font-size:1.2rem}
+main .card h3{margin:12px 0 6px;font-size:.98rem}
+main .lead{color:var(--muted);margin:0 0 8px;font-size:.88rem}
+.svgwrap{background:var(--stage);border-radius:8px;display:flex;justify-content:center;min-height:0}
 svg.svg{width:100%;height:auto;display:block}
-svg text{font-family:"Segoe UI",system-ui,sans-serif;fill:#e6edf7;font-size:12px}
+svg text{font-family:var(--f-body);fill:#e6edf7;font-size:12px}
 svg .dev{fill:#1b2740;stroke:#64748b;stroke-width:2}
 svg .b rect{stroke:#0a1020;stroke-width:1.5}
 svg .b text{fill:#0a1020;font-weight:800;font-size:10.5px;pointer-events:none}
@@ -48,39 +42,45 @@ svg .halo{paint-order:stroke;stroke:#0a1020;stroke-width:4px;stroke-linejoin:rou
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pcs{display:grid;grid-template-columns:auto repeat(3,minmax(110px,1fr));gap:6px 8px;align-items:center;font-size:.85rem;margin:8px 0;overflow-x:auto;padding-bottom:4px}
 .pcs input{width:100%;font-size:.82rem;padding:3px 6px}
-.pcs .h{color:var(--mute);font-size:.75rem}
+.pcs .h{color:var(--muted);font-size:.75rem}
 pre{margin:0}
-.out{background:#05080f;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:12.5px/1.4 Consolas,"Courier New",monospace;white-space:pre-wrap;min-height:70px;max-height:230px;overflow:auto;color:#b6c2d6}
+.out{background:var(--code-bg);border-radius:6px;padding:8px 10px;font:12.5px/1.4 var(--f-mono);white-space:pre-wrap;min-height:70px;max-height:230px;overflow:auto;color:#d7e3ef}
 .out .diag{color:#fbbf24}.out .okk{color:#4ade80}.out .badd{color:#f87171}
-.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.8rem;color:var(--mute);margin:12px 0 0}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.8rem;color:var(--muted);margin:12px 0 0}
 .legend i{display:inline-block;width:22px;height:5px;border-radius:3px;vertical-align:middle;margin-right:4px}
 /* misiones */
 #mhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.bar{height:8px;background:#0d1626;border-radius:6px;overflow:hidden;margin:6px 0 10px;border:1px solid var(--line)}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--v10),var(--ok));width:0;transition:width .5s}
-.ms{border:1px solid var(--line);border-radius:10px;margin-bottom:7px;background:#0f1828}
-.ms.done{border-color:#1f6b3a}
-.ms .mh{display:flex;gap:8px;align-items:center;width:100%;padding:10px;text-align:left;background:transparent;border:0;border-radius:10px;cursor:pointer;font-weight:600;font-size:.9rem}
-.ms .mh .n{width:22px;height:22px;border-radius:50%;background:#22304f;display:grid;place-items:center;font-size:.75rem;flex:none}
-.ms.done .mh .n{background:var(--ok);color:#04210f}
-.ms .mb{padding:0 10px 9px 40px;font-size:.84rem;color:#cfd9ea}
+.bar{height:8px;background:var(--surface-2);border-radius:6px;overflow:hidden;margin:6px 0 10px;border:1px solid var(--line)}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--ok));width:0;transition:width .5s}
+.ms{border:1px solid var(--line);border-radius:6px;margin-bottom:7px;background:var(--surface)}
+.ms.done{border-color:var(--ok);background:var(--ok-soft)}
+.ms .mh{display:flex;gap:8px;align-items:center;width:100%;padding:10px;text-align:left;background:transparent;border:0;border-radius:6px;cursor:pointer;font-weight:600;font-size:.9rem;color:var(--ink)}
+.ms .mh:hover:not(:disabled){background:var(--surface-2)}
+.ms .mh .n{width:22px;height:22px;border-radius:50%;background:var(--surface-2);color:var(--accent);display:grid;place-items:center;font-size:.75rem;flex:none}
+.ms.done .mh .n{background:var(--ok);color:#fff}
+.ms .mb{padding:0 10px 9px 40px;font-size:.84rem}
 .ms .mb ul{list-style:none;margin:5px 0;padding:0}
 .ms .mb li{padding:1px 0}
-.ms .mb li.ok{color:#86efac}.ms .mb li.ko{color:#fca5a5}
-.ms pre.sol{background:#05080f;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:12px/1.4 Consolas,monospace;color:#cfe8d8;margin:6px 0;overflow:auto}
-.tag{font-size:.7rem;padding:1px 7px;border-radius:999px;background:#22304f;color:var(--mute);margin-left:auto}
-.ms.done .tag{background:#14532d;color:#bbf7d0}
-#toast{position:fixed;right:16px;bottom:16px;background:#14532d;color:#dcfce7;border:1px solid #22c55e;border-radius:10px;padding:10px 16px;font-weight:600;opacity:0;transform:translateY(12px);transition:.4s;pointer-events:none;z-index:50;max-width:340px}
+.ms .mb li.ok{color:var(--ok)}.ms .mb li.ko{color:var(--bad)}
+.ms .hint{margin-top:5px;color:var(--warn)}
+.ms pre.sol{background:var(--code-bg);border-radius:6px;padding:7px 9px;font:12px/1.4 var(--f-mono);color:var(--code-ink);margin:6px 0;overflow:auto}
+.tag{font-size:.7rem;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--muted);margin-left:auto}
+.ms.done .tag{background:var(--ok);color:#fff}
+#toast{position:fixed;right:16px;bottom:16px;background:var(--ok);color:#fff;border-radius:8px;padding:10px 16px;font-weight:600;opacity:0;transform:translateY(12px);transition:.4s;pointer-events:none;z-index:50;max-width:340px}
 #toast.on{opacity:1;transform:none}
 /* terminal */
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.tabs button.act{background:var(--v30);border-color:var(--v30);color:#1a1200}
-#term{background:#05080f;border:1px solid var(--line);border-radius:8px 8px 0 0;padding:8px 10px;height:300px;overflow:auto;font:clamp(15px,2.4vw,26px)/1.3 Consolas,"Courier New",monospace;color:#d7e0ee;white-space:pre-wrap;word-break:break-word}
-#term .echo{color:#f1f5f9}#term .pr{color:#7dd3fc}#term .err{color:#f87171}#term .log{color:#fbbf24}#term .lab{color:#4ade80}#term .info{color:#93a4bd}
-.inl{display:flex;gap:6px;background:#05080f;border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;padding:6px 10px;align-items:center;font:clamp(15px,2.4vw,26px) Consolas,monospace}
+.tabs button.act{background:var(--accent);color:var(--on-accent)}
+#term{background:var(--code-bg);border-radius:6px 6px 0 0;padding:8px 10px;height:300px;overflow:auto;font:clamp(15px,2.4vw,26px)/1.3 var(--f-mono);color:#d7e0ee;white-space:pre-wrap;word-break:break-word}
+#term .echo{color:#fff}#term .pr{color:#7dd3fc}#term .err{color:#f87171}#term .log{color:#fbbf24}#term .lab{color:#4ade80}#term .info{color:#9fbad0}
+.inl{display:flex;gap:6px;background:var(--code-bg);border-top:1px solid #1d4566;border-radius:0 0 6px 6px;padding:6px 10px;align-items:center;font:clamp(15px,2.4vw,26px) var(--f-mono)}
 .inl #prompt{color:#7dd3fc;white-space:nowrap}
-.inl input{flex:1;min-width:0;background:transparent;border:0;color:#f1f5f9;font:inherit;padding:2px}
-#curm{margin-top:8px;font-size:.85rem;background:#0f1828;border:1px dashed #3a4c74;border-radius:8px;padding:6px 10px;color:#cfd9ea}
+.inl input{flex:1;min-width:0;background:transparent;border:0;color:#fff;font:inherit;padding:2px}
+.inl input:focus-visible{outline:none}
+.inl:focus-within{outline:3px solid #7dd3fc;outline-offset:2px}
+#curm{margin-top:8px;font-size:.85rem;background:var(--surface-2);border:1px dashed #9cc7e4;border-radius:6px;padding:6px 10px}
+#curm .falta{color:var(--bad)}
+#solution-status{font-size:.85rem;color:var(--ok);margin-bottom:4px}
 @media(min-width:1000px){
  .workspace.network-row{grid-template-columns:minmax(0,2fr) minmax(300px,1fr)}
  .workspace.work-row{grid-template-columns:minmax(300px,1fr) minmax(0,2fr)}
@@ -96,25 +96,28 @@ pre{margin:0}
  .terminal-card{display:flex;flex-direction:column}
  #term{height:auto;flex:1;min-height:70px}
 }
-@media(max-width:600px){header.hero{padding:10px 12px}.card{padding:12px}main{padding:10px 10px 28px}.row label{max-width:100%}.tabs button{flex:0 1 auto}}
+@media(max-width:600px){main .card{padding:12px}main{padding:10px 10px 28px}.row label{max-width:100%}.tabs button{flex:0 1 auto}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
-<header class="hero">
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Temas"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="vlan.html" aria-current="page">VLAN</a><a class="btn" href="multicapa.html">Switch multicapa</a><a class="btn" href="rip.html">RIP</a><a class="btn" href="ospf.html">OSPF</a><a class="btn" href="rip-vs-ospf.html">RIP vs OSPF</a></nav>
+</header>
+<div class="labbar">
   <div>
-    <h1>🧪 Laboratorio VLAN · simulador interactivo</h1>
-    <p>Configura la red en la <b>terminal IOS</b> y comprueba la conectividad. <a class="back-link" href="vlan.html">← Volver a los apuntes</a></p>
+    <h1>Laboratorio VLAN · simulador interactivo</h1>
+    <p>Configura la red en la <b>terminal IOS</b> y comprueba la conectividad. <a href="vlan.html">← Volver a los apuntes</a></p>
   </div>
   <div class="hbtns">
-    <a class="home-btn" href="index.html">⌂ Inicio</a>
-    <label style="font-size:.82rem;color:var(--mute)">Velocidad animación
+    <label>Velocidad animación
       <select id="spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
     <button id="fullscreen-toggle" type="button" aria-pressed="false">⛶ Pantalla completa</button>
     <button id="reset" class="danger">↺ Reiniciar laboratorio</button>
     <span id="fullscreen-status" role="status"></span>
   </div>
-</header>
+</div>
 <main>
   <div class="workspace network-row">
     <section class="card topology">
@@ -1114,11 +1117,11 @@ function drawMissions() {
     const done = DONE.has(i), open = OPEN.has(i);
     const body = open ? `<div class="mb">${esc(m.d)}<ul>${m._c.map(c => `<li class="${c[1] ? 'ok' : 'ko'}">${c[1] ? '✔' : '✘'} ${esc(c[0])}</li>`).join('')}</ul>
       ${m.chal && !CHAL ? '<button class="primary" data-act="chal">Cargar escenario averiado</button> ' : ''}${m.chal && CHAL ? '<button data-act="chal">↺ Volver a cargar el escenario</button> ' : ''}
-      <button data-sol="${i}">${SOL.has(i) ? 'Ocultar' : 'Pista / solución'}</button>${SOL.has(i) ? `<div style="margin-top:5px;color:#fbbf24">💡 ${esc(m.hint)}</div><pre class="sol">${esc(m.sol)}</pre><p>Aplicar también corrige los requisitos anteriores y, desde la misión 3, restablece las direcciones de los PC.${i >= 5 ? ' Puede quitar IP en conflicto o desactivar otras subinterfaces del router.' : ''}${m.chal && !CHAL ? ' También da por iniciado el reto y aplica su reparación.' : ''} Los comandos ejecutados aparecen en la terminal de cada equipo.</p><button class="primary" data-apply="${i}">Aplicar comandos</button>` : ''}</div>` : '';
+      <button data-sol="${i}">${SOL.has(i) ? 'Ocultar' : 'Pista / solución'}</button>${SOL.has(i) ? `<div class="hint">💡 ${esc(m.hint)}</div><pre class="sol">${esc(m.sol)}</pre><p>Aplicar también corrige los requisitos anteriores y, desde la misión 3, restablece las direcciones de los PC.${i >= 5 ? ' Puede quitar IP en conflicto o desactivar otras subinterfaces del router.' : ''}${m.chal && !CHAL ? ' También da por iniciado el reto y aplica su reparación.' : ''} Los comandos ejecutados aparecen en la terminal de cada equipo.</p><button class="primary" data-apply="${i}">Aplicar comandos</button>` : ''}</div>` : '';
     return `<div class="ms${done ? ' done' : ''}"><button type="button" class="mh" data-m="${i}" aria-expanded="${open}"><span class="n">${done ? '✔' : i + 1}</span>${esc(m.t)}<span class="tag">${done ? 'completada' : m._c.filter(c => c[1]).length + '/' + m._c.length}</span></button>${body}</div>`;
   }).join('');
   const k = MISSIONS.findIndex((m, i) => !DONE.has(i));
-  $('#curm').innerHTML = k < 0 ? '🎉 <b>¡Has completado todas las misiones!</b>' : `<b>Misión ${k + 1}:</b> ${esc(MISSIONS[k].t)} — falta: <span style="color:#fca5a5">${esc((MISSIONS[k]._c.find(c => !c[1]) || ['—'])[0])}</span>`;
+  $('#curm').innerHTML = k < 0 ? '🎉 <b>¡Has completado todas las misiones!</b>' : `<b>Misión ${k + 1}:</b> ${esc(MISSIONS[k].t)} — falta: <span class="falta">${esc((MISSIONS[k]._c.find(c => !c[1]) || ['—'])[0])}</span>`;
 }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200); }

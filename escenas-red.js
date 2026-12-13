@@ -21,6 +21,43 @@ function line(p, a, b, col, w, dash) {
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const empty = g => { while (g.firstChild) g.firstChild.remove(); };
 
+/* ---- transformación «2 equipos → 1 solo» (compartida por mls y mls2) ---- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const scaleAt = (cx, cy, sc) => `translate(${cx},${cy}) scale(${Math.max(sc, .001)}) translate(${-cx},${-cy})`;
+const backOut = q => 1 + 2.7 * (q - 1) ** 3 + 1.7 * (q - 1) ** 2; // aparece con un pequeño rebote
+// fases de st.p: el router baja y se funde (0-.45) · desaparece el switch de capa 2 (.45-.65) · aparece el MLS (.65-1)
+const morphPhases = p => [clamp01(p / .45), clamp01((p - .45) / .2), clamp01((p - .65) / .35), p > .65];
+function morphKit(gT, mx, my, cx, cy) {
+  const gMsg = S('g', {}, gT);
+  const m1 = S('text', { x: mx, y: my, 'text-anchor': 'middle', class: 't halo', style: 'font-size:30px;font-weight:800' }, gMsg);
+  const m2 = txt(gMsg, mx, my + 28, '', 't lg halo');
+  return {
+    gMsg,
+    msg(a, b, col) { m1.textContent = a; m2.textContent = b; m1.style.fill = col; },
+    async burst(A) {
+      const r = S('circle', { cx, cy, r: 40, fill: 'none', stroke: C2.ok, 'stroke-width': 6 }, gT);
+      await A.tween(0, 1, 1000, v => { r.setAttribute('r', 40 + 240 * v); r.style.opacity = 1 - v; });
+      r.remove();
+    }
+  };
+}
+// los 2 equipos (router + switch de capa 2) se rodean de naranja; lo nuevo será verde
+function markPair(r, rect, on) {
+  r.g.querySelector('circle.halo').style.stroke = C2.fa; r.hl(on);
+  rect.style.stroke = on ? C2.fa : ''; rect.style.strokeWidth = on ? 4 : '';
+}
+async function morphStep(c, A, before, after) {
+  c.clear(); c.panel(0); c.st.p = 0; c.render();
+  c.msg('2 equipos', before, C2.fa); c.mark(true);
+  await A.fade(c.gMsg, 1, 500); await A.sleep(1400);
+  c.mark(false);
+  await A.tween(0, .65, 3200, v => { c.st.p = v; c.render(); });
+  await A.fade(c.gMsg, 0, 300);
+  c.msg('1 solo equipo', after, C2.ok);
+  await Promise.all([A.tween(.65, 1, 1600, v => { c.st.p = v; c.render(); }), c.burst(A), A.fade(c.gMsg, 1, 900)]);
+  c.glow();
+}
+
 /* ================= Switch multicapa: router-on-a-stick → MLS ================= */
 SCENES.mls = {
   steps: [
@@ -60,17 +97,7 @@ SCENES.mls = {
     {
       t: 'Transformación: de 2 equipos a 1 solo',
       h: 'El router <b>R1</b> y el switch <b>SW1</b> (<b>2 equipos</b>) se convierten en <b>1 solo</b>: el <b>switch multicapa</b>, que conmuta y además enruta. Desaparece el troncal. Las IP de las subinterfaces <code>Gi0/0.10</code> y <code>Gi0/0.20</code> pasan <b>tal cual</b> a las <b>SVI</b> <code>Vlan10</code> y <code>Vlan20</code>: siguen siendo el gateway de cada VLAN. La salida a Internet se mantiene en un puerto del propio switch.',
-      async run(c, A) {
-        c.clear(); c.panel(0); c.st.p = 0; c.render();
-        c.msg('2 equipos', 'router R1 + switch SW1', C2.fa); c.mark(true);
-        await A.fade(c.gMsg, 1, 500); await A.sleep(1400);
-        c.mark(false);
-        await A.tween(0, .65, 3200, v => { c.st.p = v; c.render(); });
-        await A.fade(c.gMsg, 0, 300);
-        c.msg('1 solo equipo', 'switch multicapa: conmuta y enruta', C2.ok);
-        await Promise.all([A.tween(.65, 1, 1600, v => { c.st.p = v; c.render(); }), c.burst(A), A.fade(c.gMsg, 1, 900)]);
-        c.n10.style.fontWeight = c.n20.style.fontWeight = 800;
-      }
+      run: (c, A) => morphStep(c, A, 'router R1 + switch SW1', 'switch multicapa: conmuta y enruta')
     },
     {
       t: 'Equivalencia de comandos',
@@ -134,9 +161,7 @@ SCENES.mls = {
     const n20 = txt(gN, 636, 342, 'SVI Vlan20 · 192.168.20.1', 't lg mono halo', 'start'); n20.style.fill = C2.ok;
     txt(gN, 636, 358, 'antes Gi0/0.20 · misma IP', 't xs tm halo', 'start');
     const ispLbl = txt(gT, 512, 130, '', 't sm mono halo', 'start');
-    const gMsg = S('g', {}, gT);
-    const m1 = S('text', { x: 190, y: 236, 'text-anchor': 'middle', class: 't halo', style: 'font-size:30px;font-weight:800' }, gMsg);
-    const m2 = txt(gMsg, 190, 264, '', 't lg halo');
+    const kit = morphKit(gT, 190, 236, 500, 340);
     const gM = S('g', { transform: 'translate(20,110)' }, gT);
     S('rect', { width: 360, height: 196, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
     [['Router-on-a-stick', 'Switch multicapa', 't sm'],
@@ -150,19 +175,17 @@ SCENES.mls = {
       txt(gM, 196, 30 + i * 30, '→', 't sm').style.fill = C2.ok;
       txt(gM, 346, 30 + i * 30, b, cls, 'end').style.fill = i ? C2.ok : '';
     });
-    const cl = v => Math.max(0, Math.min(1, v)), around = sc => `translate(500,340) scale(${Math.max(sc, .001)}) translate(-500,-340)`;
     const ctx = {
-      P, ispLbl, gMsg, n10, n20, st: { p: 0 },
+      P, ispLbl, ...kit, st: { p: 0 },
       render() {
-        // fases: R1 baja y se funde (0-.45) · desaparece SW1 (.45-.65) · aparece el MLS con rebote (.65-1)
-        const p = this.st.p, q1 = cl(p / .45), q2 = cl((p - .45) / .2), q3 = cl((p - .65) / .35), big = p > .65;
+        const [q1, q2, q3, big] = morphPhases(this.st.p);
         r1.g.setAttribute('transform', `translate(500,${190 + 150 * q1}) scale(${1 - .6 * q1})`);
         r1.g.style.opacity = 1 - q1;
         trunk.style.opacity = trunkLbl.style.opacity = 1 - q1;
         gO.setAttribute('transform', `translate(${96 * q1},${124 * q1})`);
         gO.style.opacity = 1 - q2;
-        swOld.setAttribute('transform', around(1 - .7 * q2)); swOld.style.opacity = 1 - q2;
-        mls.setAttribute('transform', around(1 + 2.7 * (q3 - 1) ** 3 + 1.7 * (q3 - 1) ** 2));
+        swOld.setAttribute('transform', scaleAt(500, 340, 1 - .7 * q2)); swOld.style.opacity = 1 - q2;
+        mls.setAttribute('transform', scaleAt(500, 340, backOut(q3)));
         mls.style.opacity = gN.style.opacity = q3;
         ispLink.setAttribute('y2', lerp(166, 308, q1));
         ispLbl.setAttribute('y', lerp(130, 205, q1));
@@ -172,16 +195,11 @@ SCENES.mls = {
         // en modo MLS el paquete no sube a R1: el punto de enrutamiento es el propio switch
         P.r1 = big ? P.sw : [500, 190];
       },
-      msg(a, b, col) { m1.textContent = a; m2.textContent = b; m1.style.fill = col; },
-      mark(on) { r1.hl(on); swRect.style.stroke = on ? C2.fa : ''; swRect.style.strokeWidth = on ? 4 : ''; },
-      async burst(A) {
-        const r = S('circle', { cx: 500, cy: 340, r: 40, fill: 'none', stroke: C2.ok, 'stroke-width': 6 }, gT);
-        await A.tween(0, 1, 1000, v => { r.setAttribute('r', 40 + 240 * v); r.style.opacity = 1 - v; });
-        r.remove();
-      },
+      mark(on) { markPair(r1, swRect, on); },
+      glow() { n10.style.fontWeight = n20.style.fontWeight = 800; },
       async panel(on, A) { if (A) await A.fade(gM, on, 500); else gM.style.opacity = on; },
       pkt(col) { const k = packet(gP, col); k.pos(...P.p10); return k; },
-      clear() { empty(gP); gMsg.style.opacity = 0; this.mark(false); ispLbl.style.fontWeight = o10.style.fontWeight = o20.style.fontWeight = n10.style.fontWeight = n20.style.fontWeight = ''; }
+      clear() { empty(gP); kit.gMsg.style.opacity = 0; this.mark(false); ispLbl.style.fontWeight = o10.style.fontWeight = o20.style.fontWeight = n10.style.fontWeight = n20.style.fontWeight = ''; }
     };
     ctx.render(); gM.style.opacity = 0;
     return ctx;
@@ -227,9 +245,9 @@ SCENES.mls2 = {
       }
     },
     {
-      t: 'Transformación: el router entra en SW1',
-      h: 'SW1 pasa a ser <b>MLS1</b>: las subinterfaces se convierten en <b>SVI</b> y desaparece el troncal hacia el router. <b>SW2 no cambia</b>: sigue en capa 2 y llega a las puertas de enlace por el troncal. La salida a Internet se mantiene en un puerto <code>no switchport</code> de MLS1.',
-      async run(c, A) { c.clear(); c.panel(0); await A.tween(c.st.p, 1, 1800, v => { c.st.p = v; c.render(); }); }
+      t: 'Transformación: R1 + SW1 → MLS1 (de 2 equipos a 1 solo)',
+      h: 'El router <b>R1</b> y el switch <b>SW1</b> (<b>2 equipos</b>) se convierten en <b>1 solo</b>: <b>MLS1</b>, que conmuta y además enruta. Desaparece el troncal hacia el router. Las IP de las subinterfaces <code>.10</code>, <code>.20</code> y <code>.99</code> pasan <b>tal cual</b> a las <b>SVI</b> <code>Vlan10</code>, <code>Vlan20</code> y <code>Vlan99</code>. <b>SW2 no cambia</b>: sigue en capa 2 y llega a las puertas de enlace por el troncal. La salida a Internet se mantiene en un puerto <code>no switchport</code> de MLS1.',
+      run: (c, A) => morphStep(c, A, 'router R1 + switch SW1', 'MLS1: conmuta y enruta')
     },
     {
       t: 'Equivalencia de comandos',
@@ -281,8 +299,15 @@ SCENES.mls2 = {
       txt(gL, (a[0] + b[0]) / 2 + (right ? 10 : -10), 398, t, 't xs halo', right ? 'start' : 'end').style.fill = col;
     });
     router(gD, 380, 50, 'Router de Internet', 'r');
-    const sw1Rect = S('rect', { x: 280, y: 295, width: 200, height: 50, rx: 8, class: 'dev' }, gD);
-    const sw1Lbl = txt(gD, 380, 325, '', 't sm');
+    // antes: SW1 de capa 2 (gris) · después: MLS1 (verde = lo nuevo)
+    const swOld = S('g', {}, gD);
+    const sw1Rect = S('rect', { x: 280, y: 295, width: 200, height: 50, rx: 8, class: 'dev' }, swOld);
+    txt(swOld, 380, 325, 'SW1 · capa 2', 't sm');
+    const mls = S('g', {}, gD);
+    S('rect', { x: 265, y: 288, width: 230, height: 64, rx: 10, fill: '#0f3b2e', stroke: C2.ok, 'stroke-width': 3 }, mls);
+    txt(mls, 380, 326, 'MLS1 · switch multicapa', 't lg').style.fill = C2.ok;
+    S('rect', { x: 332, y: 358, width: 96, height: 20, rx: 10, fill: C2.ok }, mls);
+    txt(mls, 380, 372, 'ip routing', 't xs').style.fill = '#071a2c';
     S('rect', { x: 660, y: 295, width: 200, height: 50, rx: 8, class: 'dev' }, gD);
     const sw2Lbl = txt(gD, 760, 325, '', 't sm');
     const r1 = router(gD, 380, 170, 'R1', 'l');
@@ -290,12 +315,16 @@ SCENES.mls2 = {
     pc(gD, 470, 470, 'SRV99', '192.168.99.10', COL.v99);
     pc(gD, 670, 470, 'PC2', '192.168.10.12', COL.v10);
     pc(gD, 850, 470, 'PC3', '192.168.20.12', COL.v20);
-    const gS = S('g', {}, gT), V = [[10, COL.v10], [20, COL.v20], [99, COL.v99]];
-    const s = V.map((_, i) => txt(gS, 420, 150 + i * 22, '', 't lg mono halo', 'start'));
+    // IP de gateway: subinterfaces de R1 → SVI de MLS1 (misma IP)
+    const V = [[10, COL.v10], [20, COL.v20], [99, COL.v99]], gO = S('g', {}, gT), gN = S('g', {}, gT);
+    const o = V.map(([v, col], i) => { const t = txt(gO, 420, 150 + i * 22, `Gi0/0.${v} · 192.168.${v}.1`, 't lg mono halo', 'start'); t.style.fill = col; return t; });
+    const n = V.map(([v], i) => {
+      const t = txt(gN, 560, 175 + i * 38, `SVI Vlan${v} · 192.168.${v}.1`, 't lg mono halo', 'start'); t.style.fill = C2.ok;
+      txt(gN, 560, 191 + i * 38, `antes Gi0/0.${v} · misma IP`, 't xs tm halo', 'start');
+      return t;
+    });
     const ispLbl = txt(gT, 392, 112, '', 't sm mono halo', 'start');
-    const badge = S('g', {}, gT);
-    S('rect', { x: 332, y: 352, width: 96, height: 20, rx: 10, fill: C2.ok }, badge);
-    txt(badge, 380, 366, 'ip routing', 't xs').style.fill = '#071a2c';
+    const kit = morphKit(gT, 150, 200, 380, 320);
     const gM = S('g', { transform: 'translate(20,96)' }, gT);
     S('rect', { width: 330, height: 178, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
     [['R1 + SW1', 'MLS1', 't sm'], ['int g0/0.10 .20 .99', 'interface vlan N', 't xs mono'], ['encapsulation dot1Q', '(no hace falta)', 't xs mono'],
@@ -306,29 +335,31 @@ SCENES.mls2 = {
       txt(gM, 318, 26 + i * 28, b, cls, 'end').style.fill = i ? C2.ok : '';
     });
     const ctx = {
-      P, s, ispLbl, st: { p: 0 },
+      P, ispLbl, ...kit, st: { p: 0 },
       render() {
-        const p = this.st.p, big = p > .5;
-        r1.g.setAttribute('transform', `translate(380,${170 + 150 * p}) scale(${1 - .5 * p})`);
-        r1.g.style.opacity = 1 - p;
-        trunkR.style.opacity = trunkRLbl.style.opacity = 1 - p;
-        ispLink.setAttribute('y2', lerp(146, 295, p));
-        ispLbl.setAttribute('y', lerp(112, 200, p));
+        const [q1, q2, q3, big] = morphPhases(this.st.p);
+        r1.g.setAttribute('transform', `translate(380,${170 + 150 * q1}) scale(${1 - .6 * q1})`);
+        r1.g.style.opacity = 1 - q1;
+        trunkR.style.opacity = trunkRLbl.style.opacity = 1 - q1;
+        gO.setAttribute('transform', `translate(${140 * q1},${25 * q1})`);
+        gO.style.opacity = 1 - q2;
+        swOld.setAttribute('transform', scaleAt(380, 320, 1 - .7 * q2)); swOld.style.opacity = 1 - q2;
+        mls.setAttribute('transform', scaleAt(380, 320, backOut(q3)));
+        mls.style.opacity = gN.style.opacity = q3;
+        ispLink.setAttribute('y2', lerp(146, 288, q1));
+        ispLbl.setAttribute('y', lerp(112, 140, q1));
         ispLbl.textContent = big ? 'Gi0/2 · no switchport · 10.0.0.1/30' : 'Gi0/1 · 10.0.0.1/30';
-        gS.setAttribute('transform', `translate(${110 * p},${85 * p})`);
-        // verde = texto nuevo del switch multicapa
-        V.forEach(([v, col], i) => { s[i].textContent = big ? `SVI Vlan${v} · 192.168.${v}.1` : `Gi0/0.${v} · 192.168.${v}.1`; s[i].style.fill = big ? C2.ok : col; });
-        ispLbl.style.fill = sw1Lbl.style.fill = big ? C2.ok : '';
-        sw1Lbl.textContent = big ? 'MLS1 · switch multicapa' : 'SW1 · capa 2';
+        ispLbl.style.fill = big ? C2.ok : '';
         sw2Lbl.textContent = big ? 'MLS2 · solo capa 2' : 'SW2 · capa 2';
-        sw1Rect.style.stroke = big ? C2.ok : '';
-        badge.style.opacity = p;
+        this.s = big ? n : o;
         // en modo MLS el paquete no sube a R1: el punto de enrutamiento es MLS1
         P.r1 = big ? P.sw1 : [380, 170];
       },
+      mark(on) { markPair(r1, sw1Rect, on); },
+      glow() { n.forEach(t => { t.style.fontWeight = 800; }); },
       async panel(on, A) { if (A) await A.fade(gM, on, 500); else gM.style.opacity = on; },
       pkt(col, at) { const k = packet(gP, col); k.pos(...at); return k; },
-      clear() { empty(gP); ispLbl.style.fontWeight = ''; s.forEach(t => { t.style.fontWeight = ''; }); }
+      clear() { empty(gP); kit.gMsg.style.opacity = 0; this.mark(false); [ispLbl, ...o, ...n].forEach(t => { t.style.fontWeight = ''; }); }
     };
     ctx.render(); gM.style.opacity = 0;
     return ctx;

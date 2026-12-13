@@ -763,6 +763,26 @@ C('priv', 'show running-config', x => {
   L.push(...extraLines(x.D), 'end'); L.forEach(s => x.P(s));
 }, 'rtr');
 C('user priv', 'show ip route <f...>', x => run(x, 'show ip route'), 'rtr');
+// show interfaces [g0/0 | g0/1 | g0/0.N]: estado, IP y, en las subinterfaces, la VLAN de su encapsulation dot1Q
+function showRIf(x, n) {
+  const sub = n.includes('.'), o = sub ? x.D.subs[n] : x.D.ifs[n], [st, pr] = n === 'G0/1' ? (o.shut ? ['administratively down', 'down'] : ['down', 'down']) : rStatus();
+  const [s, p] = o.shut ? ['administratively down', 'down'] : [st, pr], bits = m => ip2n(m).toString(2).replace(/0/g, '').length;
+  x.P(`${rFull(n)} is ${s}, line protocol is ${p}`);
+  x.P('  Hardware is CN Gigabit Ethernet, address is 0060.3e5a.1c0' + (n === 'G0/1' ? '2' : '1'));
+  if (o.desc) x.P('  Description: ' + o.desc);
+  if (o.ip) x.P(`  Internet address is ${o.ip}/${bits(o.mask)}`);
+  x.P('  MTU 1500 bytes, BW 1000000 Kbit/sec, DLY 10 usec,'); x.P('     reliability 255/255, txload 1/255, rxload 1/255');
+  if (sub) x.P(o.vid == null ? '  Encapsulation 802.1Q Virtual LAN, Vlan ID not set (falta encapsulation dot1Q N)' : `  Encapsulation 802.1Q Virtual LAN, Vlan ID  ${o.vid}.`);
+  else x.P(n === 'G0/0' && Object.keys(x.D.subs).length ? '  Encapsulation 802.1Q Virtual LAN, Vlan ID  1., loopback not set' : '  Encapsulation ARPA, loopback not set');
+  x.P('  ARP type: ARPA, ARP Timeout 04:00:00');
+  if (!sub) x.P('  Full-duplex, 1000Mb/s, media type is RJ45');
+}
+C('user priv', 'show interfaces', x => ['G0/0', ...Object.keys(x.D.subs).sort((a, b) => a.split('.')[1] - b.split('.')[1]), 'G0/1'].forEach(n => showRIf(x, n)), 'rtr');
+C('user priv', 'show interfaces <i...>', x => {
+  const r = normRIf(x.a.i); if (!r) { x.P("% Invalid input detected at '^' marker.", 'err'); return; }
+  if (r.sub && !x.D.subs[r.sub]) { x.P(`% La subinterfaz ${rFull(r.sub)} no existe (créala con interface ${r.sub.toLowerCase()})`, 'err'); return; }
+  showRIf(x, r.sub || r.base);
+}, 'rtr');
 C('user priv', 'traceroute <ip>', x => {
   const R = simRtr(x.a.ip);
   x.P('Type escape sequence to abort.'); x.P(`Tracing the route to ${x.a.ip}`); x.P('');

@@ -292,4 +292,8 @@ console.log('show run, pistas y hostname: OK');
   const ro = X.runScript('R1', ['conf t', 'ho R1', 'int g0/0', 'no sh', 'int g0/0.10', 'enc dot 10', 'ip add 192.168.10.1 255.255.255.0', 'int g0/0.99', 'enc dot 99 nat',
     'ex', 'do sh ip int br', 'end', 'sh ip int br', 'sh ip ro', 'sh ip ro con', 'sh run', 'wr', 'copy run start', 'disa', 'en']).out;
   assert.ok(!ro.some(o => /Invalid|Incomplete|Ambiguous|^% /.test(o.t)), ro.map(o => o.t).join('\n'));
+  // show interfaces de una subinterfaz: IP y VLAN de su encapsulation dot1Q
+  const si = X.runScript('R1', ['sh int g0/0.10', 'show interfaces GigabitEthernet0/0.99', 'sh int g0/0.30']).out.map(o => o.t).join('\n');
+  assert.ok(si.includes('GigabitEthernet0/0.10 is up, line protocol is up') && si.includes('Internet address is 192.168.10.1/24') && si.includes('Vlan ID  10.'), si);
+  assert.ok(si.includes('Vlan ID  99.') && si.includes('GigabitEthernet0/0.30 no existe'), si);
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VLAN · Apuntes interactivos de redes</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header class="hero" id="inicio">
@@ -17,7 +17,7 @@
     <p><b>Declaración de uso de IA.</b> Estos apuntes sobre VLAN se basan en materiales del profesorado. Se ha utilizado inteligencia artificial como apoyo en la maquetación, las pruebas y la generación de animaciones. El contenido ha sido revisado y validado por el profesorado.</p>
   </div>
 </header>
-<nav aria-label="Contenido de los apuntes">
+<nav aria-label="Contenido de los apuntes" data-tabs>
   <a href="index.html"><b>⌂ Inicio</b></a>
   <a href="#que">1 · Qué es</a>
   <a href="#desdoble">2 · 1 cable → 3 VLAN</a>
@@ -29,7 +29,7 @@
   <a href="#comandos">8 · Comandos</a>
   <a href="#extras">9 · DTP y VTP</a>
   <a href="#resumen">10 · Resumen</a>
-  <a href="laboratorio.html"><b>🧪 Laboratorio</b></a>
+  <a href="#lab" class="nav-lab"><b>🧪 11 · Laboratorio</b></a>
   <a href="#test">12 · Test final</a>
 </nav>
 <div class="presentation-tools" aria-label="Controles de presentación">
@@ -218,11 +218,12 @@ S2# show vtp status</pre></div>
 </section>
 </main>
 <footer>Apuntes VLAN · Redes CCNA</footer>
-<script src="engine.js"></script>
+<script src="engine.js?v=3"></script>
 <script src="scenes1.js"></script>
 <script src="scenes2.js"></script>
 <script src="scenes3.js"></script>
 <script src="presentation.js"></script>
 <script src="quiz.js"></script>
+<script src="tabs.js?v=3"></script>
 </body>
 </html>

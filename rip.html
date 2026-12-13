@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RIP · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=4">
+<link rel="stylesheet" href="temas.css?v=5">
 </head>
 <body>
 <header class="topbar">
@@ -88,11 +88,26 @@ router rip
   </details>
 </section>
 
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de RIP</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="rip">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
 <footer><a href="multicapa.html">← Switch multicapa</a><a href="ospf.html">Siguiente: OSPF →</a></footer>
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=4"></script>
 <script src="lab-red.js?v=4"></script>
+<script src="quiz.js?v=5"></script>
 <script src="tabs.js?v=4"></script>
 </body>
 </html>

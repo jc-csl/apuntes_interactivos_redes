@@ -25,13 +25,6 @@
   <div class="eq"><span class="pill">Subinterfaz <code>g0/0.10</code> del router</span>→<span class="pill">SVI <code>interface vlan 10</code></span><span class="pill">Interfaz de router</span>→<span class="pill">puerto <code>no switchport</code></span></div>
 </section>
 
-<section class="slide" id="animacion" data-tab="Animación 1">
-  <div class="kicker">Animación</div>
-  <h2>Del router-on-a-stick al switch multicapa</h2>
-  <p class="lead">Mismo esquema de red: el router con subinterfaces se integra en el switch, y la salida a Internet se mantiene como puerto enrutado.</p>
-  <div data-scene="mls"></div>
-</section>
-
 <section class="slide" id="comandos" data-tab="Comandos">
   <div class="kicker">Comandos Cisco IOS</div>
   <h2>Resumen de configuración</h2>
@@ -83,6 +76,20 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
   <div class="callout warn"><b>Errores típicos:</b> olvidar <code>ip routing</code> (no hay ping entre VLAN), SVI sin <code>no shutdown</code> o sin ningún puerto activo en su VLAN (queda <i>down</i>), y PCs con la puerta de enlace mal puesta.</div>
 </section>
 
+<section class="slide" id="animacion" data-tab="Animación 1">
+  <div class="kicker">Animación</div>
+  <h2>Del router-on-a-stick al switch multicapa</h2>
+  <p class="lead">Mismo esquema de red: el router con subinterfaces se integra en el switch, y la salida a Internet se mantiene como puerto enrutado.</p>
+  <div data-scene="mls"></div>
+</section>
+
+<section class="slide" id="animacion2" data-tab="Animación 2">
+  <div class="kicker">Animación 2</div>
+  <h2>Con dos switches: el router entra en uno de ellos</h2>
+  <p class="lead">El mismo cambio con dos switches unidos por troncal: el router se integra en SW1, que pasa a ser MLS1; SW2 sigue en capa 2 y la salida a Internet pasa a un puerto <code>no switchport</code>. Es la red del laboratorio 2.</p>
+  <div data-scene="mls2"></div>
+</section>
+
 <section class="slide" id="lab" data-tab="Laboratorio 1">
   <div class="kicker">Laboratorio</div>
   <h2>Configura el switch multicapa</h2>
@@ -121,13 +128,6 @@ interface gi0/1
 ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
   <p>Comprueba: <code>show ip route</code> en el MLS muestra <code>C</code> para 192.168.10.0, 192.168.20.0 y 10.0.0.0/30 y <code>S*</code> para 0.0.0.0/0.</p>
   </details>
-</section>
-
-<section class="slide" id="animacion2" data-tab="Animación 2">
-  <div class="kicker">Animación 2</div>
-  <h2>Con dos switches: el router entra en uno de ellos</h2>
-  <p class="lead">El mismo cambio con dos switches unidos por troncal: el router se integra en SW1, que pasa a ser MLS1; SW2 sigue en capa 2 y la salida a Internet pasa a un puerto <code>no switchport</code>. Es la red del laboratorio 2.</p>
-  <div data-scene="mls2"></div>
 </section>
 
 <section class="slide" id="lab2" data-tab="Laboratorio 2">

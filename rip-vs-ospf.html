@@ -13,25 +13,25 @@
 </header>
 <main class="wrap">
 
-<section class="slide">
+<section class="slide" id="intro" data-tab="Introducción">
   <div class="kicker">Tema 5 · Comparativa</div>
   <h1>RIP vs OSPF: la misma red, dos caminos</h1>
   <p class="lead">Seis routers y tres rutas posibles de A a B. Los enlaces <b>Fa</b> (100 Mb/s) son discontinuos y los <b>Gi</b> (1 Gb/s), gruesos. OSPF usa <code>auto-cost reference-bandwidth 1000</code>: <b>Gi = 1</b>, <b>Fa = 10</b>.</p>
 </section>
 
-<section class="slide" id="rip">
+<section class="slide" id="rip" data-tab="1 · Cálculo RIP">
   <div class="kicker">1 · Cálculo RIP</div>
   <h2>RIP suma 1 por cada salto</h2>
   <div data-scene="cmp-rip"></div>
 </section>
 
-<section class="slide" id="ospf">
+<section class="slide" id="ospf" data-tab="2 · Cálculo OSPF">
   <div class="kicker">2 · Cálculo OSPF</div>
   <h2>OSPF suma el coste de cada enlace</h2>
   <div data-scene="cmp-ospf"></div>
 </section>
 
-<section class="slide" id="resumen">
+<section class="slide" id="resumen" data-tab="Resultado">
   <div class="kicker">Resultado</div>
   <div class="tw"><table>
     <tr><th>Ruta</th><th>Routers</th><th>RIP (saltos)</th><th>OSPF (coste)</th></tr>
@@ -41,13 +41,13 @@
   </table></div>
 </section>
 
-<section class="slide" id="mensaje">
+<section class="slide" id="mensaje" data-tab="3 · Paso a paso">
   <div class="kicker">3 · Paso a paso</div>
   <h2>Un mensaje de A a B: por dónde va cada protocolo</h2>
   <div data-scene="cmp-msg"></div>
 </section>
 
-<section class="slide">
+<section class="slide" id="tabla" data-tab="Resumen">
   <h2>Resumen</h2>
   <div class="tw"><table>
     <tr><th></th><th>RIP</th><th>OSPF</th></tr>
@@ -66,5 +66,6 @@
 </main>
 <script src="engine.js"></script>
 <script src="escenas-red.js"></script>
+<script src="tabs.js"></script>
 </body>
 </html>

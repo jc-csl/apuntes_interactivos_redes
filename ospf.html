@@ -13,7 +13,7 @@
 </header>
 <main class="wrap">
 
-<section class="slide" id="concepto">
+<section class="slide" id="concepto" data-tab="Conceptos">
   <div class="kicker">Tema 4 · Conceptos</div>
   <h1>Enrutamiento dinámico OSPF</h1>
   <p class="lead"><b>OSPF</b> (Open Shortest Path First) es un protocolo de <b>estado de enlace</b>: cada router conoce el mapa completo de la red y calcula con el algoritmo <b>SPF (Dijkstra)</b> el camino de <b>menor coste</b>, aunque atraviese más routers.</p>
@@ -25,13 +25,13 @@
   </div>
 </section>
 
-<section class="slide" id="animacion">
+<section class="slide" id="animacion" data-tab="Animación">
   <div class="kicker">Animación</div>
   <h2>Vecinos, costes y SPF</h2>
   <div data-scene="ospf-le"></div>
 </section>
 
-<section class="slide" id="costes">
+<section class="slide" id="costes" data-tab="Costes">
   <div class="kicker">Costes</div>
   <h2>Coste de cada enlace</h2>
   <div class="eq"><span class="pill">coste = ancho de banda de referencia / ancho de banda de la interfaz</span><span class="pill">mínimo 1, sin decimales</span></div>
@@ -53,7 +53,7 @@ interface s0/0/1
   </div>
 </section>
 
-<section class="slide" id="comandos">
+<section class="slide" id="comandos" data-tab="Comandos">
   <div class="kicker">Comandos Cisco IOS</div>
   <h2>Resumen de configuración</h2>
   <div class="cols">
@@ -93,7 +93,7 @@ clear ip ospf process           <span class="c">! (privilegiado) aplicar un rout
   </div>
 </section>
 
-<section class="slide" id="show">
+<section class="slide" id="show" data-tab="Verificación">
   <div class="kicker">Verificación</div>
   <h2>Dónde analizar OSPF y los costes</h2>
   <div class="cols">
@@ -123,7 +123,7 @@ O  192.168.3.0/24 [110/3] via 10.0.12.2, Gi0/0
   </div>
 </section>
 
-<section class="slide" id="lab">
+<section class="slide" id="lab" data-tab="Laboratorio">
   <div class="kicker">Laboratorio</div>
   <h2>Configura OSPF en el triángulo</h2>
   <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Las interfaces ya tienen IP.</p>
@@ -160,5 +160,6 @@ router ospf 1
 <script src="engine.js"></script>
 <script src="escenas-red.js"></script>
 <script src="lab-red.js"></script>
+<script src="tabs.js"></script>
 </body>
 </html>

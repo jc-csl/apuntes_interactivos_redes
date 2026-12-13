@@ -74,11 +74,13 @@ pre .p{color:#7acef4}
 .logo img{height:72px;width:auto;display:block}
 .aviso{border-left:4px solid var(--accent);background:var(--surface-2);padding:.75rem 1rem;font-size:.92rem;line-height:1.6;margin:1em 0 0;display:flex;gap:14px;align-items:flex-start;grid-column:1/-1}
 .aviso img{width:28px;height:auto;flex:none}
-.temas{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:26px}
-.tema{border:1px solid var(--line);border-radius:8px;padding:20px;display:flex;flex-direction:column}
-.tema .num{font:700 2rem/1 var(--f-body);color:var(--accent);margin-bottom:.3em}
-.tema ul{margin:.2em 0 1em;padding-left:1.1em;color:var(--muted)}
-.tema .btns{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap}
+.temas{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:22px}
+.tema{border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column}
+.tema h2{font-size:1.15rem;margin:0 0 .25em}
+.tema p{font-size:.92rem;color:var(--muted);margin:0 0 .8em}
+.tema .num{font:700 1.4rem/1 var(--f-body);color:var(--accent);margin-bottom:.25em}
+.tema .btns{margin-top:auto;display:flex;gap:6px;flex-wrap:wrap}
+.tema .btns .btn{font-size:.85rem;padding:.3em .7em}
 .tema.dest{background:linear-gradient(135deg,var(--surface) 55%,var(--surface-2))}
 footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:.9rem;margin-top:26px;padding-top:14px;border-top:1px solid var(--line)}
 

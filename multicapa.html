@@ -86,17 +86,17 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
 <section class="slide" id="lab" data-tab="Laboratorio 1">
   <div class="kicker">Laboratorio</div>
   <h2>Configura el switch multicapa</h2>
-  <p class="lead">R1 ya está configurado (IP y rutas de vuelta). Escribe la configuración del <b>MLS</b> y pulsa <i>Comprobar</i>.</p>
+  <p class="lead">R1 ya está configurado (IP y rutas de vuelta). El <b>MLS</b> trae cargada la parte de capa 2 (<i>Configuración de partida</i>): VLAN 10 (VENTAS) y 20 (ADMIN), <code>Fa0/1</code> access VLAN 10 y <code>Fa0/2</code> access VLAN 20. Escribe lo que falta y pulsa <i>Comprobar</i>.</p>
   <ol>
-    <li>Crea la VLAN 10 (VENTAS) y la VLAN 20 (ADMIN).</li>
-    <li><code>Fa0/1</code> access en VLAN 10 (PC10) y <code>Fa0/2</code> access en VLAN 20 (PC20).</li>
     <li>Activa el enrutamiento y crea las SVI: <code>192.168.10.1/24</code> y <code>192.168.20.1/24</code>.</li>
     <li><code>Gi0/1</code> como puerto enrutado con <code>10.0.0.1/30</code>.</li>
     <li>Ruta por defecto hacia R1 (<code>10.0.0.2</code>) para llegar al servidor <code>172.16.0.10</code>.</li>
   </ol>
   <div data-lab="multicapa"></div>
   <details class="sol"><summary>Solución comentada</summary>
-<pre>vlan 10
+<pre><span class="c">! ---- configuración de partida (ya cargada) ----</span>
+hostname MLS
+vlan 10
  name VENTAS
 vlan 20
  name ADMIN
@@ -106,6 +106,7 @@ interface fa0/1
 interface fa0/2
  switchport mode access
  switchport access vlan 20
+<span class="c">! ---- lo que configuras tú ----</span>
 ip routing                       <span class="c">! sin esto, no hay ping PC10 → PC20</span>
 interface vlan 10
  ip address 192.168.10.1 255.255.255.0
@@ -132,10 +133,8 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
 <section class="slide" id="lab2" data-tab="Laboratorio 2">
   <div class="kicker">Laboratorio 2</div>
   <h2>Dos switches multicapa unidos por troncal</h2>
-  <p class="lead"><b>MLS1</b> hace de núcleo: enruta las VLAN 10, 20 y 99 y sale a Internet por un puerto <code>no switchport</code> hacia R1. <b>MLS2</b> solo conmuta las VLAN 10 y 20 y llega a sus puertas de enlace por el <b>troncal</b>. R1 ya está configurado.</p>
+  <p class="lead"><b>MLS1</b> hace de núcleo: enruta las VLAN 10, 20 y 99 y sale a Internet por un puerto <code>no switchport</code> hacia R1. <b>MLS2</b> solo conmuta las VLAN 10 y 20 y llega a sus puertas de enlace por el <b>troncal</b>. R1 ya está configurado. Los switches traen cargada la parte de capa 2 (<i>Configuración de partida</i>): MLS1 con VLAN 10, 20 y 99, <code>Fa0/1</code> → VLAN 10 y <code>Fa0/3</code> → VLAN 99; MLS2 con VLAN 10 y 20, <code>Fa0/1</code> → VLAN 10 y <code>Fa0/2</code> → VLAN 20.</p>
   <ol>
-    <li>MLS1: VLAN 10 (VENTAS), 20 (ADMIN) y 99 (SERVIDORES). MLS2: VLAN 10 y 20.</li>
-    <li>Puertos access: MLS1 <code>Fa0/1</code> → VLAN 10 y <code>Fa0/3</code> → VLAN 99; MLS2 <code>Fa0/1</code> → VLAN 10 y <code>Fa0/2</code> → VLAN 20.</li>
     <li><code>Gi0/1</code> troncal en los dos. En un 3560: <code>switchport trunk encapsulation dot1q</code> <b>antes</b> de <code>switchport mode trunk</code>.</li>
     <li>MLS1: <code>ip routing</code> y SVI <code>192.168.10.1</code>, <code>192.168.20.1</code> y <code>192.168.99.1</code> (/24).</li>
     <li>MLS1: <code>Gi0/2</code> con <code>no switchport</code> e IP <code>10.0.0.1/30</code>, y ruta por defecto hacia R1 (<code>10.0.0.2</code>).</li>
@@ -145,6 +144,8 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
   <details class="sol"><summary>Solución comentada</summary>
   <div class="cols">
 <pre><span class="p">MLS1</span>  <span class="c">! núcleo: enruta y sale a Internet</span>
+<span class="c">! ---- configuración de partida (ya cargada) ----</span>
+hostname MLS1
 vlan 10
  name VENTAS
 vlan 20
@@ -157,6 +158,7 @@ interface fa0/1
 interface fa0/3
  switchport mode access
  switchport access vlan 99
+<span class="c">! ---- lo que configuras tú ----</span>
 interface gi0/1                   <span class="c">! troncal hacia MLS2</span>
  switchport trunk encapsulation dot1q
  switchport mode trunk
@@ -176,6 +178,8 @@ interface gi0/2                   <span class="c">! salida hacia R1</span>
  no shutdown
 ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
 <pre><span class="p">MLS2</span>  <span class="c">! solo capa 2</span>
+<span class="c">! ---- configuración de partida (ya cargada) ----</span>
+hostname MLS2
 vlan 10
  name VENTAS
 vlan 20
@@ -186,6 +190,7 @@ interface fa0/1
 interface fa0/2
  switchport mode access
  switchport access vlan 20
+<span class="c">! ---- lo que configuras tú ----</span>
 interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
  switchport trunk encapsulation dot1q
  switchport mode trunk

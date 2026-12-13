@@ -386,9 +386,9 @@ function showOspfNb(net, dev) {
 
 /* ---------- laboratorios ---------- */
 const BASE_TRI = {
-  R1: `interface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface fa0/1\n ip address 10.0.13.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown`,
-  R2: `interface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.2.1 255.255.255.0\n no shutdown`,
-  R3: `interface fa0/1\n ip address 10.0.13.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.3.1 255.255.255.0\n no shutdown`
+  R1: `hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface fa0/1\n ip address 10.0.13.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown`,
+  R2: `hostname R2\ninterface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.2.1 255.255.255.0\n no shutdown`,
+  R3: `hostname R3\ninterface fa0/1\n ip address 10.0.13.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.3.1 255.255.255.0\n no shutdown`
 };
 const TRI = {
   devices: {
@@ -476,8 +476,8 @@ const LABS = {
   }),
   multicapa: {
     devices: {
-      MLS: { type: 'mls', x: 330, y: 140 },
-      R1: { type: 'router', x: 700, y: 140, base: `interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 172.16.0.1 255.255.255.0\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1\nip route 192.168.20.0 255.255.255.0 10.0.0.1` }
+      MLS: { type: 'mls', x: 330, y: 140, base: `hostname MLS\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20` },
+      R1: { type: 'router', x: 700, y: 140, base: `hostname R1\ninterface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 172.16.0.1 255.255.255.0\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1\nip route 192.168.20.0 255.255.255.0 10.0.0.1` }
     },
     hosts: {
       PC10: { x: 200, y: 300, ip: '192.168.10.10', gw: '192.168.10.1', at: ['MLS', 'Fa0/1'] },
@@ -488,16 +488,13 @@ const LABS = {
     labels: [[515, 125, 'Gi0/1 ↔ Gi0/0 · 10.0.0.0/30'], [790, 125, '172.16.0.0/24'], [185, 215, 'Fa0/1 · VLAN 10'], [480, 215, 'Fa0/2 · VLAN 20']],
     traces: [['PC10', 'PC20'], ['PC10', 'SRV'], ['PC20', 'SRV']],
     sol: {
-      MLS: `vlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`
+      MLS: `ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`
     },
     checks(net) {
       const c = net.D.MLS.cfg, i = n => c.ifs[n] || {};
       const svi = (v, ip) => i('Vlan' + v).ip === ip && i('Vlan' + v).len === 24 && i('Vlan' + v).shut === false;
       const p1 = net.ping('PC10', 'PC20'), p2 = net.ping('PC10', 'SRV');
       return [
-        [c.vlans.has(10) && c.vlans.has(20), 'VLAN 10 y VLAN 20 creadas'],
-        [i('Fa0/1').mode === 'access' && i('Fa0/1').vlan === 10, 'Fa0/1: switchport mode access · access vlan 10'],
-        [i('Fa0/2').mode === 'access' && i('Fa0/2').vlan === 20, 'Fa0/2: switchport mode access · access vlan 20'],
         [c.ipRouting, 'Enrutamiento activado (ip routing)'],
         [svi(10, '192.168.10.1'), 'SVI interface vlan 10 · 192.168.10.1/24 · no shutdown'],
         [svi(20, '192.168.20.1'), 'SVI interface vlan 20 · 192.168.20.1/24 · no shutdown'],
@@ -511,9 +508,9 @@ const LABS = {
   // dos switches multicapa unidos por troncal: MLS1 enruta (SVI 10, 20, 99) y sale a R1; MLS2 solo conmuta VLAN 10 y 20
   multicapa2: {
     devices: {
-      MLS1: { type: 'mls', x: 380, y: 100 },
-      MLS2: { type: 'mls', x: 380, y: 290 },
-      R1: { type: 'router', x: 720, y: 100, base: `interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 172.16.0.1 255.255.255.0\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1\nip route 192.168.20.0 255.255.255.0 10.0.0.1\nip route 192.168.99.0 255.255.255.0 10.0.0.1` }
+      MLS1: { type: 'mls', x: 380, y: 100, base: `hostname MLS1\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\nvlan 99\n name SERVIDORES\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/3\n switchport mode access\n switchport access vlan 99` },
+      MLS2: { type: 'mls', x: 380, y: 290, base: `hostname MLS2\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20` },
+      R1: { type: 'router', x: 720, y: 100, base: `hostname R1\ninterface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 172.16.0.1 255.255.255.0\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1\nip route 192.168.20.0 255.255.255.0 10.0.0.1\nip route 192.168.99.0 255.255.255.0 10.0.0.1` }
     },
     hosts: {
       PC1: { x: 150, y: 70, ip: '192.168.10.11', gw: '192.168.10.1', at: ['MLS1', 'Fa0/1'] },
@@ -527,22 +524,17 @@ const LABS = {
       [255, 62, 'Fa0/1 · VLAN 10'], [290, 165, 'Fa0/3 · VLAN 99'], [250, 335, 'Fa0/1 · VLAN 10'], [520, 335, 'Fa0/2 · VLAN 20']],
     traces: [['PC3', 'PC1'], ['PC2', 'PC1'], ['PC3', 'SRV99'], ['PC2', 'INET']],
     sol: {
-      MLS1: `vlan 10\n name VENTAS\nvlan 20\n name ADMIN\nvlan 99\n name SERVIDORES\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/3\n switchport mode access\n switchport access vlan 99\ninterface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`,
-      MLS2: `vlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20\ninterface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk`
+      MLS1: `interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`,
+      MLS2: `interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk`
     },
     checks(net) {
       const c1 = net.D.MLS1.cfg, c2 = net.D.MLS2.cfg;
       const i1 = n => c1.ifs[n] || {}, i2 = n => c2.ifs[n] || {};
-      const acc = (i, v) => i.mode === 'access' && i.vlan === v;
       const trunk = i => i.encap && i.mode === 'trunk' && !i.noSw;
       const svi = (v, ip) => i1('Vlan' + v).ip === ip && i1('Vlan' + v).len === 24 && i1('Vlan' + v).shut === false;
       const pings = [['PC2', 'PC1', 'misma VLAN 10 a través del troncal'], ['PC3', 'PC1', 'VLAN 20 → VLAN 10, enrutado en MLS1'],
         ['PC3', 'SRV99', 'VLAN 20 → VLAN 99'], ['PC2', 'INET', 'sale a Internet por el puerto enrutado de MLS1']];
       return [
-        [[10, 20, 99].every(v => c1.vlans.has(v)), 'MLS1: VLAN 10, 20 y 99 creadas'],
-        [[10, 20].every(v => c2.vlans.has(v)), 'MLS2: VLAN 10 y 20 creadas'],
-        [acc(i1('Fa0/1'), 10) && acc(i1('Fa0/3'), 99), 'MLS1: Fa0/1 access VLAN 10 · Fa0/3 access VLAN 99'],
-        [acc(i2('Fa0/1'), 10) && acc(i2('Fa0/2'), 20), 'MLS2: Fa0/1 access VLAN 10 · Fa0/2 access VLAN 20'],
         [trunk(i1('Gi0/1')) && trunk(i2('Gi0/1')), 'Gi0/1 troncal en los dos: switchport trunk encapsulation dot1q + switchport mode trunk'],
         [c1.ipRouting, 'MLS1: ip routing'],
         [svi(10, '192.168.10.1') && svi(20, '192.168.20.1') && svi(99, '192.168.99.1'), 'MLS1: SVI vlan 10, 20 y 99 (.1/24) con no shutdown'],
@@ -565,7 +557,7 @@ function mount(el, id) {
   el.innerHTML = `<div class="lab-topo"></div>
     <div class="lab-tabs" role="tablist">${devs.map((d, k) => `<button type="button" role="tab" aria-selected="${k === 0}" data-d="${d}">${d}</button>`).join('')}</div>
     ${devs.map((d, k) => `<div class="lab-dev" data-d="${d}" ${k ? 'hidden' : ''}>
-      ${lab.devices[d].base ? `<details class="base"><summary>Configuración de partida de ${d} (ya cargada)</summary><pre>${esc(lab.devices[d].base)}</pre></details>` : ''}
+      ${lab.devices[d].base ? `<details class="base" open><summary>Configuración de partida de ${d} (ya cargada: no hace falta escribirla)</summary><pre>${esc(lab.devices[d].base)}</pre></details>` : ''}
       <label>Comandos de <b>${d}</b> (modo configuración, se admiten abreviaturas y el prompt pegado)
       <textarea spellcheck="false" autocapitalize="off" data-d="${d}" placeholder="${d}(config)# ..."></textarea></label></div>`).join('')}
     <div class="lab-actions">

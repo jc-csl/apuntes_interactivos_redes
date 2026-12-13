@@ -1273,6 +1273,57 @@ const LABS = {
       return out;
     }
   },
+  // OSPF 3: triángulo MLS–R1–R2 (todo Gi) con 2 VLAN en el MLS y un servidor detrás de R2; OSPF por defecto, sin tocar costes
+  ospf3: {
+    devices: {
+      MLS: { type: 'mls', x: 250, y: 330, base: `hostname MLS\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20` },
+      R1: { type: 'router', x: 550, y: 110, base: `hostname R1\ninterface gi0/0\n ip address 10.0.1.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.12.1 255.255.255.252\n no shutdown` },
+      R2: { type: 'router', x: 850, y: 330, base: `hostname R2\ninterface gi0/0\n ip address 10.0.2.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 172.16.0.1 255.255.255.0\n no shutdown` }
+    },
+    hosts: {
+      PC10: { x: 130, y: 520, ip: '192.168.10.10', gw: '192.168.10.1', at: ['MLS', 'Fa0/1'] },
+      PC20: { x: 370, y: 520, ip: '192.168.20.10', gw: '192.168.20.1', at: ['MLS', 'Fa0/2'] },
+      SRV: { x: 1080, y: 330, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R2', 'Gi0/2'] }
+    },
+    links: [['MLS', 'Gi0/1', 'R1', 'Gi0/0'], ['MLS', 'Gi0/2', 'R2', 'Gi0/0'], ['R1', 'Gi0/1', 'R2', 'Gi0/1']],
+    labels: [[340, 195, 'Gi · 10.0.1.0/30'], [770, 195, 'Gi · 10.0.12.0/30'], [550, 365, 'Gi · 10.0.2.0/30'],
+      [95, 425, 'Fa0/1 · VLAN 10'], [405, 425, 'Fa0/2 · VLAN 20']],
+    traces: [['PC10', 'SRV'], ['PC10', 'PC20'], ['PC20', 'SRV']],
+    sol: {
+      MLS: `ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.1.1 255.255.255.252\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.2.1 255.255.255.252\n no shutdown\nrouter ospf 1\n network 192.168.10.0 0.0.0.255 area 0\n network 192.168.20.0 0.0.0.255 area 0\n network 10.0.1.0 0.0.0.3 area 0\n network 10.0.2.0 0.0.0.3 area 0\n passive-interface vlan 10\n passive-interface vlan 20`,
+      R1: `router ospf 1\n network 10.0.1.0 0.0.0.3 area 0\n network 10.0.12.0 0.0.0.3 area 0`,
+      R2: `router ospf 1\n network 10.0.2.0 0.0.0.3 area 0\n network 10.0.12.0 0.0.0.3 area 0\n network 172.16.0.0 0.0.0.255 area 0\n passive-interface gi0/2`
+    },
+    missions: [
+      { t: 'Capa 2 del MLS: VLAN y puertos', m: /^MLS: (hostname|VLAN|puertos)/, d: 'Pon el nombre (hostname MLS), crea las VLAN 10 (VENTAS) y 20 (ADMIN) y pon Fa0/1 en la 10 y Fa0/2 en la 20.', hint: 'vlan 10\n name VENTAS\ninterface fa0/1\n switchport mode access\n switchport access vlan 10' },
+      { t: 'Routers: nombre e IP', m: /^R\d: (hostname|IP y no shutdown)/, d: 'En R1 y R2: hostname y la IP de cada interfaz (está en la topología) con no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.1.2 255.255.255.252\n no shutdown' },
+      { t: 'El MLS enruta: SVI y puertos enrutados', m: /^MLS: (ip routing|SVI|Gi0\/\d)/, d: 'Activa ip routing, crea una SVI por VLAN (puertas de enlace) y convierte Gi0/1 y Gi0/2 en puertos enrutados hacia R1 y R2.', hint: 'ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.1.1 255.255.255.252' },
+      { t: 'OSPF en el área 0', m: /^(MLS|R\d): (OSPF|interfa|\d vecinos|aprende)/, d: 'En los tres equipos: router ospf 1 y un network por cada red suya en el área 0. Las SVI del MLS y la LAN del servidor en R2, pasivas.', hint: 'router ospf 1\n network 192.168.10.0 0.0.0.255 area 0\n network 10.0.1.0 0.0.0.3 area 0\n passive-interface vlan 10' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'Prueba entre VLAN y hacia el servidor desde el panel de arriba y mira el recorrido.', hint: 'show ip ospf neighbor\nshow ip route ospf\n! Si falla, lee el motivo que da el ping' }
+    ],
+    checks(net) {
+      const c = net.D.MLS.cfg, i = n => c.ifs[n] || {}, out = [];
+      const svi = (v, ip) => i('Vlan' + v).ip === ip && i('Vlan' + v).len === 24 && i('Vlan' + v).shut === false;
+      out.push([c.ipRouting, 'MLS: ip routing (enrutamiento activado)']);
+      out.push([svi(10, '192.168.10.1') && svi(20, '192.168.20.1'), 'MLS: SVI vlan 10 · 192.168.10.1/24 y vlan 20 · 192.168.20.1/24 con no shutdown']);
+      for (const [p, ip, r] of [['Gi0/1', '10.0.1.1', 'R1'], ['Gi0/2', '10.0.2.1', 'R2']])
+        out.push([i(p).noSw && i(p).ip === ip && i(p).shut === false, `MLS: ${p} no switchport · ${ip}/30 hacia ${r}`]);
+      const nets = { MLS: 4, R1: 2, R2: 3 }, learn = { MLS: ['172.16.0.0'], R1: ['192.168.10.0', '192.168.20.0', '172.16.0.0'], R2: ['192.168.10.0', '192.168.20.0'] };
+      for (const d of ['MLS', 'R1', 'R2']) {
+        const l3 = net.D[d].l3;
+        out.push([!!net.D[d].cfg.ospf && l3.length === nets[d] && l3.every(x => { const n = net.ospfOn(x); return n && n.area === '0'; }), `${d}: OSPF 1 anuncia sus ${nets[d]} redes en el área 0`]);
+        out.push([net.neighbors(d).length === 2, `${d}: 2 vecinos OSPF (show ip ospf neighbor)`]);
+        out.push([learn[d].every(x => has(net, d, 'O', x)), `${d}: aprende por OSPF ${learn[d].join(', ')}`]);
+      }
+      const pas = (d, n) => !!net.D[d].cfg.ospf && net.D[d].cfg.ospf.passive.has(n);
+      out.push([pas('MLS', 'Vlan10') && pas('MLS', 'Vlan20'), 'MLS: interfaces pasivas vlan 10 y vlan 20 (detrás solo hay PC)']);
+      out.push([pas('R2', 'Gi0/2'), 'R2: interfaz pasiva Gi0/2 (LAN del servidor)']);
+      for (const [a, b, t] of [['PC10', 'PC20', 'entre VLAN, dentro del MLS'], ['PC10', 'SRV', 'servidor remoto'], ['PC20', 'SRV', 'servidor remoto']]) {
+        const p = net.ping(a, b); out.push([p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]);
+      }
+      return out;
+    }
+  },
   multicapa: {
     devices: {
       MLS: { type: 'mls', x: 330, y: 140, base: `hostname MLS\nvlan 10\n name VENTAS\nvlan 20\n name ADMIN\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20` },

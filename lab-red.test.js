@@ -64,11 +64,17 @@ assert.deepStrictEqual(build(LABS.ospf, noRef).ping('PCA', 'PCC').go.used, ['R1|
   assert.match(showOspfIf(def, 'R1'), /Se0\/0\/0 .* 6476 /);
   assert.strictEqual(def.routes.R1.filter(r => r.t === 'O' && r.len === 24).length, 2, 'dos caminos Gi de igual coste (30)');
   assert.ok(L.checks(def).some(c => !c[0] && /^OSPF lleva/.test(c[1])), 'sin coste manual no aprueba el camino por la diagonal');
-  for (const d in L.sol) { // la solución escrita línea a línea en la terminal no da errores
-    const st = { text: '', mode: 'priv' };
-    for (const l of ['conf t', ...L.sol[d].split('\n'), 'end']) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), d + ': ' + l);
-    assert.deepStrictEqual(parse(st.text).warn, []);
-  }
+}
+// la solución de los laboratorios OSPF 2 y 3 escrita línea a línea en la terminal no da errores (OSPF en el MLS incluido)
+for (const id of ['ospf2', 'ospf3']) for (const d in LABS[id].sol) {
+  const L = LABS[id], st = { text: '', mode: 'priv' };
+  for (const l of ['conf t', ...L.sol[d].split('\n'), 'end']) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), id + ' ' + d + ': ' + l);
+  assert.deepStrictEqual(parse(st.text).warn, []);
+}
+// OSPF 3: sin ip routing el MLS no enruta, y sin el network del servidor en R2 no hay ruta hacia él
+{ const L = LABS.ospf3;
+  assert.ok(!build(L, { ...L.sol, MLS: L.sol.MLS.replace('ip routing\n', '') }).ping('PC10', 'SRV').ok);
+  assert.ok(!build(L, { ...L.sol, R2: L.sol.R2.replace(/ network 172.*\n/, '') }).ping('PC10', 'SRV').ok);
 }
 assert.ok(allOk('ospf', sinCoste).some(t => /ip ospf cost 20/.test(t)));
 assert.deepStrictEqual(ospf.neighbors('R1').length, 3);

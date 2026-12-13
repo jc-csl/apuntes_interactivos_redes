@@ -243,6 +243,46 @@ router ospf 1
   </details>
 </section>
 
+<section class="slide" id="lab3" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>VLAN, switch multicapa y dos routers con OSPF</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Un triángulo de enlaces <b>Gi</b>: el switch multicapa (MLS) con dos VLAN, R1 y R2. El servidor remoto está detrás de R2. Aquí no se tocan costes: OSPF con sus valores por defecto. Los equipos empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>MLS: <code>hostname</code>, VLAN 10 (VENTAS) y 20 (ADMIN), Fa0/1 en la 10 y Fa0/2 en la 20.</li>
+    <li>R1 y R2: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología).</li>
+    <li>MLS: <code>ip routing</code>, una SVI por VLAN (<code>192.168.10.1</code> y <code>192.168.20.1</code>) y Gi0/1 y Gi0/2 como puertos enrutados (<code>no switchport</code>) hacia R1 y R2.</li>
+    <li>En los tres equipos: <code>router ospf 1</code> y un <code>network</code> por cada red suya en el área 0. Las SVI del MLS y la LAN del servidor en R2 deben ser pasivas.</li>
+    <li>Haz ping entre VLAN y hacia el servidor, y mira el recorrido: el MLS va directo a R2.</li>
+  </ol>
+  </details>
+  <div data-lab="ospf3"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">MLS</span>  (además de las VLAN y los puertos access)
+ip routing                              <span class="c">! el switch enruta</span>
+interface vlan 10
+ ip address 192.168.10.1 255.255.255.0  <span class="c">! puerta de enlace de VENTAS</span>
+ no shutdown
+interface vlan 20
+ ip address 192.168.20.1 255.255.255.0
+ no shutdown
+interface gi0/1
+ no switchport                          <span class="c">! puerto enrutado hacia R1</span>
+ ip address 10.0.1.1 255.255.255.252
+interface gi0/2
+ no switchport                          <span class="c">! puerto enrutado hacia R2</span>
+ ip address 10.0.2.1 255.255.255.252
+router ospf 1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 10.0.1.0 0.0.0.3 area 0
+ network 10.0.2.0 0.0.0.3 area 0
+ passive-interface vlan 10              <span class="c">! detrás solo hay PC</span>
+ passive-interface vlan 20
+<span class="p">R1</span>  router ospf 1 · network 10.0.1.0 0.0.0.3 area 0 · network 10.0.12.0 0.0.0.3 area 0
+<span class="p">R2</span>  router ospf 1 · redes 10.0.2.0/30, 10.0.12.0/30 y 172.16.0.0/24 · passive-interface gi0/2</pre>
+  <p>Resultado en el MLS: <code>O 172.16.0.0/24 [110/2] via 10.0.2.2, GigabitEthernet0/2</code>. Los tres enlaces son Gi y cuestan 1, así que va directo a R2 (1 + 1) y no por R1 (1 + 1 + 1). Si el enlace MLS–R2 cae (<code>shutdown</code> en Gi0/2), OSPF recalcula y el tráfico pasa por R1.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de OSPF</h2>
@@ -261,7 +301,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=17"></script>
+<script src="lab-red.js?v=18"></script>
 <script src="zoom.js?v=3"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>

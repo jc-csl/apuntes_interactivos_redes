@@ -13,7 +13,7 @@ Abre `index.html` en el navegador (no necesita servidor ni dependencias). Versi�
 | `vlan.html` + `laboratorio.html` | VLAN (contenido original): 802.1Q, troncal, nativa, router-on-a-stick, DTP/VTP, laboratorio IOS y test final |
 | `multicapa.html` | Switch multicapa: animaciones router-on-a-stick → MLS con uno y con dos switches por troncal (SVI, `ip routing`, `no switchport`), comandos y dos laboratorios (un MLS; dos MLS unidos por troncal con VLAN 10, 20 y 99 y salida `no switchport` a un router) |
 | `rip.html` | RIP: animación de vector distancia (actualizaciones, saltos, métrica 16), comandos y laboratorio |
-| `ospf.html` | OSPF: animación de vecinos, costes y SPF; costes (Gi, Fa, serie y serie con `ip ospf cost 20`), wildcard, router-id, interfaz pasiva, `show` para analizar costes y dos laboratorios: el triángulo, y cuatro routers en el área 0 con lados Gi y diagonales serie en cruz, donde `ip ospf cost` decide si el tráfico va por la diagonal |
+| `ospf.html` | OSPF: animación de vecinos, costes y SPF; costes (Gi, Fa, serie y serie con `ip ospf cost 20`), wildcard, router-id, interfaz pasiva, `show` para analizar costes y tres laboratorios: el triángulo; cuatro routers en el área 0 con lados Gi y diagonales serie en cruz, donde `ip ospf cost` decide si el tráfico va por la diagonal; y un triángulo MLS (2 VLAN) + R1 + R2 con un servidor remoto, OSPF sin tocar costes |
 | `rip-vs-ospf.html` | Misma topología: cálculo de saltos (RIP) y de costes (OSPF, referencia 1000: Gi = 1, Fa = 10) ruta a ruta y un mensaje de A a B router a router |
 
 ## Laboratorios de los temas nuevos

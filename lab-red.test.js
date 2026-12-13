@@ -1,0 +1,53 @@
+'use strict';
+/* Autocomprobación del simulador: node lab-red.test.js */
+const assert = require('assert');
+const { build, LABS, showRoute, parse, normIf } = require('./lab-red.js');
+
+const allOk = (id, texts) => LABS[id].checks(build(LABS[id], texts)).filter(c => !c[0]).map(c => c[1]);
+
+// abreviaturas y prompt pegado
+assert.strictEqual(normIf('g0/1'), 'Gi0/1');
+assert.strictEqual(normIf('FastEthernet0/1'), 'Fa0/1');
+assert.strictEqual(normIf('vlan 10'), 'Vlan10');
+const c = parse('R1(config)#int g0/0\nR1(config-if)#ip add 10.0.0.1 255.255.255.252\nno shut\nexit\nrouter rip\nver 2\nno auto\nnet 10.0.0.0');
+assert.strictEqual(c.ifs['Gi0/0'].ip, '10.0.0.1');
+assert.strictEqual(c.ifs['Gi0/0'].shut, false);
+assert.deepStrictEqual([c.rip.version, c.rip.auto, c.rip.nets[0]], [2, false, '10.0.0.0']);
+assert.deepStrictEqual(c.warn, []);
+const sw = parse('int range f0/1 - 2\n sw mode acc\n sw acc vlan 10\nint g0/1\n no sw');
+assert.deepStrictEqual([sw.ifs['Fa0/2'].mode, sw.ifs['Fa0/2'].vlan, sw.ifs['Gi0/1'].noSw, sw.warn.length], ['access', 10, true, 0]);
+
+for (const id of Object.keys(LABS)) {
+  assert.deepStrictEqual(allOk(id, LABS[id].sol), [], id + ': la solución debe superar todas las comprobaciones');
+  assert.ok(allOk(id, {}).length > 0, id + ': vacío no debe aprobar');
+}
+
+// RIP por saltos (enlace Fa directo), OSPF por coste (Gi por R2)
+const rip = build(LABS.rip, LABS.rip.sol), ospf = build(LABS.ospf, LABS.ospf.sol);
+assert.deepStrictEqual(rip.ping('PCA', 'PCC').go.path, ['PCA', 'R1', 'R3', 'PCC']);
+assert.deepStrictEqual(ospf.ping('PCA', 'PCC').go.path, ['PCA', 'R1', 'R2', 'R3', 'PCC']);
+assert.match(showRoute(ospf, 'R1'), /O       192\.168\.3\.0\/24 \[110\/3\] via 10\.0\.12\.2/);
+assert.match(showRoute(rip, 'R1'), /R       192\.168\.3\.0\/24 \[120\/1\] via 10\.0\.13\.2/);
+
+// sin referencia 1000, Fa y Gi cuestan 1: OSPF vuelve al enlace directo
+const noRef = Object.fromEntries(Object.entries(LABS.ospf.sol).map(([k, v]) => [k, v.replace(/.*auto-cost.*\n/, '')]));
+assert.deepStrictEqual(build(LABS.ospf, noRef).ping('PCA', 'PCC').go.path, ['PCA', 'R1', 'R3', 'PCC']);
+
+// switch multicapa sin ip routing: no hay ping entre VLAN
+const sinRouting = { MLS: LABS.multicapa.sol.MLS.replace('ip routing\n', '') };
+const m = build(LABS.multicapa, sinRouting).ping('PC10', 'PC20');
+assert.ok(!m.ok && /ip routing/.test(m.why));
+// SVI sin no shutdown
+assert.ok(!build(LABS.multicapa, { MLS: LABS.multicapa.sol.MLS.replace(/(vlan 20\n ip address [^\n]+\n) no shutdown/, '$1') }).ping('PC10', 'PC20').ok);
+
+// costes en show ip ospf interface brief y router-id
+const { showOspfIf } = require('./lab-red.js');
+assert.match(showOspfIf(ospf, 'R1'), /Fa0\/1 +1 +0 +10\.0\.13\.1\/30 +10 /);
+assert.match(showOspfIf(ospf, 'R1'), /Gi0\/0 +1 +0 +10\.0\.12\.1\/30 +1 /);
+assert.strictEqual(ospf.rid('R2'), '2.2.2.2');
+const sinRid = { R1: LABS.ospf.sol.R1.replace(/ router-id.*\n/, ''), R2: LABS.ospf.sol.R2, R3: LABS.ospf.sol.R3 };
+assert.strictEqual(build(LABS.ospf, sinRid).rid('R1'), '192.168.1.1');
+// enlace serie: 1544 kb/s → coste 647 con referencia 1000
+assert.match(showOspfIf(build(LABS.ospf, { R1: 'interface s0/0/0\n ip address 10.9.9.1 255.255.255.252\n no shutdown\n' + LABS.ospf.sol.R1 + '\n network 10.9.9.0 0.0.0.3 area 0' }), 'R1'), /Se0\/0\/0 .* 647 /);
+
+console.log('lab-red: OK');

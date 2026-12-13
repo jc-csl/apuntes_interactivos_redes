@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIP · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Temas"><a class="btn" href="vlan.html">VLAN</a><a class="btn" href="multicapa.html">Switch multicapa</a><a class="btn" href="rip.html" aria-current="page">RIP</a><a class="btn" href="ospf.html">OSPF</a><a class="btn" href="rip-vs-ospf.html">RIP vs OSPF</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto">
+  <div class="kicker">Tema 3 · Conceptos</div>
+  <h1>Enrutamiento dinámico RIP</h1>
+  <p class="lead"><b>RIP</b> (Routing Information Protocol) es un protocolo de <b>vector distancia</b>: cada router comparte su tabla con los vecinos y elige la ruta con <b>menos saltos</b>. Es antiguo y muy fácil de configurar.</p>
+  <div class="cards">
+    <div class="card tint"><h2>Métrica: saltos</h2>+1 por router atravesado. Máximo <b>15</b>; <b>16 = inalcanzable</b>. No mira la velocidad del enlace.</div>
+    <div class="card tint"><h2>Cada 30 s</h2>Envía la tabla completa a los vecinos, aunque no haya cambios: más tráfico y convergencia lenta.</div>
+    <div class="card tint"><h2>v1 / v2</h2>v1 sin máscaras (con clase). <b>v2</b> envía la máscara (VLSM), multicast <code>224.0.0.9</code> y autenticación.</div>
+    <div class="card tint"><h2>Distancia administrativa</h2><b>120</b>. Si la misma red llega por OSPF (110), gana OSPF.</div>
+  </div>
+</section>
+
+<section class="slide" id="animacion">
+  <div class="kicker">Animación</div>
+  <h2>Cómo aprende RIP las rutas</h2>
+  <div data-scene="rip-vd"></div>
+</section>
+
+<section class="slide" id="comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<pre>router rip                      <span class="c">! entra en la configuración de RIP</span>
+ version 2                      <span class="c">! RIPv2: envía máscaras</span>
+ no auto-summary                <span class="c">! no resumir a la red con clase</span>
+ network 10.0.0.0               <span class="c">! redes conectadas (con clase)</span>
+ network 192.168.1.0
+ passive-interface gi0/2        <span class="c">! no enviar RIP hacia la LAN</span>
+ default-information originate  <span class="c">! anunciar la ruta por defecto</span>
+
+no router rip                   <span class="c">! (global) desactiva y borra RIP</span></pre>
+      <div class="callout"><b><code>network</code> en RIP</b> se escribe <b>con clase</b> y sin máscara: <code>10.0.12.0/30</code> y <code>10.0.13.0/30</code> entran con un solo <code>network 10.0.0.0</code>.</div>
+    </div>
+    <div>
+      <div class="tw"><table>
+        <tr><th>Verificación</th><th>Qué mirar</th></tr>
+        <tr><td><code>show ip route</code></td><td>Líneas <code>R</code>: <code>[120/2]</code> = distancia 120, <b>2 saltos</b></td></tr>
+        <tr><td><code>show ip route rip</code></td><td>Solo las rutas aprendidas por RIP</td></tr>
+        <tr><td><code>show ip protocols</code></td><td>Versión, redes anunciadas, interfaces pasivas, vecinos</td></tr>
+        <tr><td><code>show ip rip database</code></td><td>Todo lo que RIP conoce</td></tr>
+        <tr><td><code>show ip interface brief</code></td><td>Interfaces <i>up/up</i> con su IP</td></tr>
+        <tr><td><code>ping</code> · <code>traceroute</code></td><td>Conectividad y camino seguido</td></tr>
+      </table></div>
+      <div class="callout ok"><b>Interfaz pasiva:</b> la red se sigue anunciando, pero no se envían actualizaciones por esa interfaz (a los PCs no les sirven y es más seguro).</div>
+      <div class="callout"><b>Ruta por defecto:</b> el router con salida a Internet tiene <code>ip route 0.0.0.0 0.0.0.0 gi0/2</code> y con <code>default-information originate</code> la reparte al resto por RIP.</div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="lab">
+  <div class="kicker">Laboratorio</div>
+  <h2>Configura RIPv2 en el triángulo</h2>
+  <p class="lead">Las interfaces ya tienen IP (<i>Configuración de partida</i>). El enlace R1–R3 es <b>Fa</b> (100 Mb/s) y los demás <b>Gi</b>. En Packet Tracer se puede simular con <code>bandwidth 100000</code> en una interfaz Gi.</p>
+  <ol>
+    <li>En R1, R2 y R3: RIP versión 2 sin resumen automático.</li>
+    <li>Anuncia la red de enlaces <code>10.0.0.0</code> y la LAN de cada router (<code>192.168.N.0</code>).</li>
+    <li>Pon como pasiva la interfaz de la LAN (<code>Gi0/2</code>).</li>
+    <li>Comprueba el camino de PCA a PCC: ¿por qué enlace va?</li>
+  </ol>
+  <div data-lab="rip"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0          <span class="c">! 10.0.12.0/30 y 10.0.13.0/30</span>
+ network 192.168.1.0       <span class="c">! LAN de R1</span>
+ passive-interface gi0/2   <span class="c">! no enviar RIP a los PCs</span>
+<span class="p">R2</span>  igual con network 192.168.2.0
+<span class="p">R3</span>  igual con network 192.168.3.0</pre>
+  <p>Resultado: en R1, <code>R 192.168.3.0/24 [120/1] via 10.0.13.2, FastEthernet0/1</code>. RIP va <b>directo por el enlace Fa</b> (1 salto) aunque por R2 todo sea Gi. Compáralo con el <a href="ospf.html#lab">laboratorio de OSPF</a>.</p>
+  </details>
+</section>
+
+<footer><a href="multicapa.html">← Switch multicapa</a><a href="ospf.html">Siguiente: OSPF →</a></footer>
+</main>
+<script src="engine.js"></script>
+<script src="escenas-red.js"></script>
+<script src="lab-red.js"></script>
+</body>
+</html>

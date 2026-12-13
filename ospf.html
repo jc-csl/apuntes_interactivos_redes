@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSPF · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Temas"><a class="btn" href="vlan.html">VLAN</a><a class="btn" href="multicapa.html">Switch multicapa</a><a class="btn" href="rip.html">RIP</a><a class="btn" href="ospf.html" aria-current="page">OSPF</a><a class="btn" href="rip-vs-ospf.html">RIP vs OSPF</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto">
+  <div class="kicker">Tema 4 · Conceptos</div>
+  <h1>Enrutamiento dinámico OSPF</h1>
+  <p class="lead"><b>OSPF</b> (Open Shortest Path First) es un protocolo de <b>estado de enlace</b>: cada router conoce el mapa completo de la red y calcula con el algoritmo <b>SPF (Dijkstra)</b> el camino de <b>menor coste</b>, aunque atraviese más routers.</p>
+  <div class="cards">
+    <div class="card tint"><h2>Métrica: coste</h2>Suma de los costes de las interfaces de salida. Coste = referencia / ancho de banda.</div>
+    <div class="card tint"><h2>Solo si cambia algo</h2>Hello cada 10 s para mantener vecinos; las rutas solo se reenvían ante un cambio. Converge rápido.</div>
+    <div class="card tint"><h2>Áreas</h2>Grupos de routers; todo cuelga del <b>área 0</b> (backbone). Aquí, área única 0.</div>
+    <div class="card tint"><h2>Sin clase</h2>Admite VLSM y CIDR. Distancia administrativa <b>110</b>.</div>
+  </div>
+</section>
+
+<section class="slide" id="animacion">
+  <div class="kicker">Animación</div>
+  <h2>Vecinos, costes y SPF</h2>
+  <div data-scene="ospf-le"></div>
+</section>
+
+<section class="slide" id="costes">
+  <div class="kicker">Costes</div>
+  <h2>Coste de cada enlace</h2>
+  <div class="eq"><span class="pill">coste = ancho de banda de referencia / ancho de banda de la interfaz</span><span class="pill">mínimo 1, sin decimales</span></div>
+  <div class="tw"><table>
+    <tr><th>Interfaz</th><th>Ancho de banda</th><th>Referencia 100 (por defecto)</th><th>Referencia 1000</th></tr>
+    <tr><td>GigabitEthernet</td><td>1000 Mb/s</td><td>1</td><td><b>1</b></td></tr>
+    <tr><td>FastEthernet</td><td>100 Mb/s</td><td>1 ⚠ igual que Gi</td><td><b>10</b></td></tr>
+    <tr><td>Serie (por defecto)</td><td>1,544 Mb/s (T1)</td><td>64</td><td><b>647</b></td></tr>
+  </table></div>
+  <div class="cols">
+<pre>router ospf 1
+ auto-cost reference-bandwidth 1000 <span class="c">! en Mb/s, IGUAL en todos</span>
+interface gi0/1
+ ip ospf cost 50             <span class="c">! fija el coste a mano</span>
+interface s0/0/0
+ bandwidth 64                <span class="c">! en kb/s: cambia el coste calculado</span></pre>
+    <div class="callout warn"><b>Ojo:</b> con la referencia por defecto (100) un enlace Gi y uno Fa cuestan lo mismo (1). Por eso se sube la referencia a 1000 en <b>todos</b> los routers. <code>bandwidth</code> no cambia la velocidad real: solo lo que usa OSPF para calcular.</div>
+  </div>
+</section>
+
+<section class="slide" id="comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<pre>router ospf 1                   <span class="c">! proceso 1 (local, 1-65535)</span>
+ router-id 1.1.1.1              <span class="c">! IP que identifica al router</span>
+ auto-cost reference-bandwidth 1000
+ network 10.0.12.0 0.0.0.3 area 0    <span class="c">! red /30 + wildcard</span>
+ network 192.168.1.0 0.0.0.255 area 0 <span class="c">! LAN /24</span>
+ passive-interface gi0/2        <span class="c">! LAN: anunciar, sin Hello</span>
+ default-information originate  <span class="c">! repartir la ruta por defecto</span>
+
+clear ip ospf process           <span class="c">! (privilegiado) aplicar un router-id nuevo</span></pre>
+      <h3>Router-id</h3>
+      <p>Identifica al router en los vecinos y en el cálculo SPF. Se elige así: 1) <code>router-id</code> configurado; 2) la IP más alta de una <b>loopback</b>; 3) la IP más alta de una interfaz activa. Debe ser <b>único</b>.</p>
+      <h3>Interfaz pasiva</h3>
+      <p>Su red <b>se anuncia</b>, pero no envía Hello: no se forman vecinos por ella. Se usa en las LAN de usuarios: menos tráfico y nadie puede hacerse pasar por router OSPF.</p>
+    </div>
+    <div>
+      <h3>Máscara wildcard</h3>
+      <p>Es la inversa de la máscara: <b>255.255.255.255 − máscara</b>. Los 0 deben coincidir y los 1 dan igual. El <b>área</b> de una red debe ser la misma en los dos extremos.</p>
+      <div class="tw"><table>
+        <tr><th>CIDR</th><th>Máscara</th><th>Wildcard</th></tr>
+        <tr><td>/30</td><td>255.255.255.252</td><td><code>0.0.0.3</code></td></tr>
+        <tr><td>/29</td><td>255.255.255.248</td><td><code>0.0.0.7</code></td></tr>
+        <tr><td>/28</td><td>255.255.255.240</td><td><code>0.0.0.15</code></td></tr>
+        <tr><td>/27</td><td>255.255.255.224</td><td><code>0.0.0.31</code></td></tr>
+        <tr><td>/26</td><td>255.255.255.192</td><td><code>0.0.0.63</code></td></tr>
+        <tr><td>/25</td><td>255.255.255.128</td><td><code>0.0.0.127</code></td></tr>
+        <tr><td>/24</td><td>255.255.255.0</td><td><code>0.0.0.255</code></td></tr>
+        <tr><td>/23</td><td>255.255.254.0</td><td><code>0.0.1.255</code></td></tr>
+        <tr><td>/22</td><td>255.255.252.0</td><td><code>0.0.3.255</code></td></tr>
+        <tr><td>/16</td><td>255.255.0.0</td><td><code>0.0.255.255</code></td></tr>
+      </table></div>
+      <p>Truco: <code>network 10.0.12.1 0.0.0.0 area 0</code> activa OSPF solo en la interfaz con esa IP exacta.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="show">
+  <div class="kicker">Verificación</div>
+  <h2>Dónde analizar OSPF y los costes</h2>
+  <div class="cols">
+    <div>
+      <div class="tw"><table>
+        <tr><th>Comando</th><th>Qué mirar</th></tr>
+        <tr><td><code>show ip ospf interface brief</code></td><td><b>Coste</b> de cada interfaz y número de vecinos</td></tr>
+        <tr><td><code>show ip ospf neighbor</code></td><td>Router-id de los vecinos en estado <b>FULL</b></td></tr>
+        <tr><td><code>show ip route ospf</code></td><td>Rutas <code>O</code>: <code>[110/3]</code> = distancia 110, <b>coste total 3</b></td></tr>
+        <tr><td><code>show ip protocols</code></td><td>Router-id, redes anunciadas, interfaces pasivas</td></tr>
+        <tr><td><code>show ip ospf</code></td><td>Router-id, referencia de ancho de banda, veces que ha corrido SPF</td></tr>
+        <tr><td><code>traceroute</code></td><td>Por qué routers pasa realmente</td></tr>
+      </table></div>
+    </div>
+    <div>
+<pre><span class="p">R1# show ip ospf interface brief</span>
+Interface  PID  Area  IP Address/Mask   Cost  Nbrs F/C
+Gi0/0      1    0     10.0.12.1/30      1     1/1
+Fa0/1      1    0     10.0.13.1/30      10    1/1
+Gi0/2      1    0     192.168.1.1/24    1     0/0
+
+<span class="p">R1# show ip route ospf</span>
+O  192.168.3.0/24 [110/3] via 10.0.12.2, Gi0/0
+            <span class="c">! 1 (R1→R2) + 1 (R2→R3) + 1 (LAN de R3)</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="lab">
+  <div class="kicker">Laboratorio</div>
+  <h2>Configura OSPF en el triángulo</h2>
+  <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a>: el enlace R1–R3 es <b>Fa</b> y los demás <b>Gi</b>. Las interfaces ya tienen IP.</p>
+  <ol>
+    <li>En R1, R2 y R3: proceso OSPF 1 con router-id <code>1.1.1.1</code>, <code>2.2.2.2</code> y <code>3.3.3.3</code>.</li>
+    <li>Referencia de ancho de banda 1000 en los tres.</li>
+    <li>Anuncia las redes de cada router en el área 0 con su wildcard.</li>
+    <li>Interfaz de la LAN (<code>Gi0/2</code>) pasiva.</li>
+    <li>Comprueba el camino de PCA a PCC y los costes en <code>show ip ospf interface brief</code>.</li>
+  </ol>
+  <div data-lab="ospf"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+router ospf 1
+ router-id 1.1.1.1
+ auto-cost reference-bandwidth 1000   <span class="c">! Gi = 1, Fa = 10</span>
+ network 10.0.12.0 0.0.0.3 area 0     <span class="c">! enlace con R2</span>
+ network 10.0.13.0 0.0.0.3 area 0     <span class="c">! enlace con R3 (Fa)</span>
+ network 192.168.1.0 0.0.0.255 area 0 <span class="c">! LAN</span>
+ passive-interface gi0/2
+<span class="p">R2</span>  router-id 2.2.2.2 · redes 10.0.12.0/30, 10.0.23.0/30, 192.168.2.0/24
+<span class="p">R3</span>  router-id 3.3.3.3 · redes 10.0.13.0/30, 10.0.23.0/30, 192.168.3.0/24</pre>
+  <p>Resultado: <code>O 192.168.3.0/24 [110/3] via 10.0.12.2</code>. OSPF va <b>por R2</b> (1 + 1 + 1 = 3) y no por el Fa directo (10 + 1 = 11). Quita <code>auto-cost reference-bandwidth 1000</code> y vuelve a comprobar: con la referencia 100 el Fa cuesta 1 y OSPF vuelve al enlace directo.</p>
+  </details>
+</section>
+
+<footer><a href="rip.html">← RIP</a><a href="rip-vs-ospf.html">Siguiente: RIP vs OSPF →</a></footer>
+</main>
+<script src="engine.js"></script>
+<script src="escenas-red.js"></script>
+<script src="lab-red.js"></script>
+</body>
+</html>

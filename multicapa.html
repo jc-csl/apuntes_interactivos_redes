@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch multicapa · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Temas"><a class="btn" href="vlan.html">VLAN</a><a class="btn" href="multicapa.html" aria-current="page">Switch multicapa</a><a class="btn" href="rip.html">RIP</a><a class="btn" href="ospf.html">OSPF</a><a class="btn" href="rip-vs-ospf.html">RIP vs OSPF</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto">
+  <div class="kicker">Tema 2 · Conceptos</div>
+  <h1>Switch multicapa (multilayer)</h1>
+  <p class="lead">Un switch que también es router: <b>conmuta</b> por MAC dentro de cada VLAN (capa 2) y <b>enruta</b> por IP entre VLAN y hacia otras redes (capa 3), sin router aparte.</p>
+  <div class="cards">
+    <div class="card tint"><h2>Capa 2</h2>VLAN, puertos access y troncales, STP. Igual que un switch normal.</div>
+    <div class="card tint"><h2>Capa 3</h2>Enruta entre VLAN con <b>SVI</b>, admite rutas estáticas, RIP, OSPF y ACL.</div>
+    <div class="card tint"><h2>Ventaja</h2>Menos latencia y diseño más simple: el tráfico entre VLAN no sale del switch.</div>
+  </div>
+  <div class="eq"><span class="pill">Subinterfaz <code>g0/0.10</code> del router</span>→<span class="pill">SVI <code>interface vlan 10</code></span><span class="pill">Interfaz de router</span>→<span class="pill">puerto <code>no switchport</code></span></div>
+</section>
+
+<section class="slide" id="animacion">
+  <div class="kicker">Animación</div>
+  <h2>Del router-on-a-stick al switch multicapa</h2>
+  <p class="lead">Mismo esquema de red: el router con subinterfaces se integra en el switch, y la salida a Internet se mantiene como puerto enrutado.</p>
+  <div data-scene="mls"></div>
+</section>
+
+<section class="slide" id="comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <p>Los comandos <b>nuevos</b> respecto a VLAN son <code>ip routing</code>, <code>interface vlan N</code> (SVI) y <code>no switchport</code>.</p>
+  <div class="cols">
+    <div>
+      <h3>VLAN y puertos (igual que en VLAN)</h3>
+<pre>vlan 10                         <span class="c">! crear la VLAN</span>
+ name VENTAS                    <span class="c">! nombre descriptivo</span>
+vlan 20
+ name ADMIN
+interface range fa0/1 - 2       <span class="c">! varios puertos a la vez</span>
+ switchport mode access         <span class="c">! puerto de usuario</span>
+ switchport access vlan 10      <span class="c">! ...en la VLAN 10</span>
+interface range fa0/3 - 4
+ switchport mode access
+ switchport access vlan 20</pre>
+      <h3>Troncal hacia otro switch</h3>
+<pre>interface gi0/2
+ switchport trunk encapsulation dot1q <span class="c">! en 3560: antes del modo trunk</span>
+ switchport mode trunk</pre>
+    </div>
+    <div>
+      <h3>Capa 3 (lo nuevo)</h3>
+<pre>ip routing                      <span class="c">! activa el enrutamiento entre VLAN</span>
+interface vlan 10               <span class="c">! SVI = gateway de la VLAN 10</span>
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+interface vlan 20
+ ip address 192.168.20.1 255.255.255.0
+ no shutdown
+interface gi0/1                 <span class="c">! puerto hacia el router</span>
+ no switchport                  <span class="c">! deja de ser de switch: puerto de router</span>
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+ip route 0.0.0.0 0.0.0.0 10.0.0.2 <span class="c">! salida por defecto</span></pre>
+      <h3>Router de salida (vuelta a las VLAN)</h3>
+<pre>ip route 192.168.10.0 255.255.255.0 10.0.0.1
+ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
+    </div>
+  </div>
+  <div class="tw"><table>
+    <tr><th>Comando</th><th>Para qué</th></tr>
+    <tr><td><code>show ip interface brief</code></td><td>SVI y puertos enrutados <i>up/up</i> con su IP</td></tr>
+    <tr><td><code>show ip route</code></td><td>Redes conectadas (C) de cada SVI y rutas estáticas (S)</td></tr>
+    <tr><td><code>show vlan brief</code></td><td>Puertos en cada VLAN (un puerto <code>no switchport</code> ya no aparece)</td></tr>
+    <tr><td><code>ip helper-address 192.168.40.254</code></td><td>En la SVI: reenvía las peticiones DHCP de esa VLAN a un servidor de otra red</td></tr>
+  </table></div>
+  <div class="callout warn"><b>Errores típicos:</b> olvidar <code>ip routing</code> (no hay ping entre VLAN), SVI sin <code>no shutdown</code> o sin ningún puerto activo en su VLAN (queda <i>down</i>), y PCs con la puerta de enlace mal puesta.</div>
+</section>
+
+<section class="slide" id="lab">
+  <div class="kicker">Laboratorio</div>
+  <h2>Configura el switch multicapa</h2>
+  <p class="lead">R1 ya está configurado (IP y rutas de vuelta). Escribe la configuración del <b>MLS</b> y pulsa <i>Comprobar</i>.</p>
+  <ol>
+    <li>Crea la VLAN 10 (VENTAS) y la VLAN 20 (ADMIN).</li>
+    <li><code>Fa0/1</code> access en VLAN 10 (PC10) y <code>Fa0/2</code> access en VLAN 20 (PC20).</li>
+    <li>Activa el enrutamiento y crea las SVI: <code>192.168.10.1/24</code> y <code>192.168.20.1/24</code>.</li>
+    <li><code>Gi0/1</code> como puerto enrutado con <code>10.0.0.1/30</code>.</li>
+    <li>Ruta por defecto hacia R1 (<code>10.0.0.2</code>) para llegar al servidor <code>172.16.0.10</code>.</li>
+  </ol>
+  <div data-lab="multicapa"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre>vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+ip routing                       <span class="c">! sin esto, no hay ping PC10 → PC20</span>
+interface vlan 10
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+interface vlan 20
+ ip address 192.168.20.1 255.255.255.0
+ no shutdown
+interface gi0/1
+ no switchport                   <span class="c">! puerto de capa 3 hacia R1</span>
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
+  <p>Comprueba: <code>show ip route</code> en el MLS muestra <code>C</code> para 192.168.10.0, 192.168.20.0 y 10.0.0.0/30 y <code>S*</code> para 0.0.0.0/0.</p>
+  </details>
+</section>
+
+<footer><a href="index.html">← Inicio</a><a href="rip.html">Siguiente: RIP →</a></footer>
+</main>
+<script src="engine.js"></script>
+<script src="escenas-red.js"></script>
+<script src="lab-red.js"></script>
+</body>
+</html>

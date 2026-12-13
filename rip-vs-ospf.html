@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIP vs OSPF · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Temas"><a class="btn" href="vlan.html">VLAN</a><a class="btn" href="multicapa.html">Switch multicapa</a><a class="btn" href="rip.html">RIP</a><a class="btn" href="ospf.html">OSPF</a><a class="btn" href="rip-vs-ospf.html" aria-current="page">RIP vs OSPF</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide">
+  <div class="kicker">Tema 5 · Comparativa</div>
+  <h1>RIP vs OSPF: la misma red, dos caminos</h1>
+  <p class="lead">Seis routers y tres rutas posibles de A a B. Los enlaces <b>Fa</b> (100 Mb/s) son discontinuos y los <b>Gi</b> (1 Gb/s), gruesos. OSPF usa <code>auto-cost reference-bandwidth 1000</code>: <b>Gi = 1</b>, <b>Fa = 10</b>.</p>
+</section>
+
+<section class="slide" id="rip">
+  <div class="kicker">1 · Cálculo RIP</div>
+  <h2>RIP suma 1 por cada salto</h2>
+  <div data-scene="cmp-rip"></div>
+</section>
+
+<section class="slide" id="ospf">
+  <div class="kicker">2 · Cálculo OSPF</div>
+  <h2>OSPF suma el coste de cada enlace</h2>
+  <div data-scene="cmp-ospf"></div>
+</section>
+
+<section class="slide" id="resumen">
+  <div class="kicker">Resultado</div>
+  <div class="tw"><table>
+    <tr><th>Ruta</th><th>Routers</th><th>RIP (saltos)</th><th>OSPF (coste)</th></tr>
+    <tr><td>1</td><td>R1 → R2 → R4 (Fa, Fa)</td><td><b>2 ✓</b></td><td>10 + 10 = 20</td></tr>
+    <tr><td>2</td><td>R1 → R3 → R5 → R4 (Gi, Gi, Fa)</td><td>3</td><td>1 + 1 + 10 = 12</td></tr>
+    <tr><td>3</td><td>R1 → R3 → R5 → R6 → R4 (Gi ×4)</td><td>4</td><td><b>1 + 1 + 1 + 1 = 4 ✓</b></td></tr>
+  </table></div>
+</section>
+
+<section class="slide" id="mensaje">
+  <div class="kicker">3 · Paso a paso</div>
+  <h2>Un mensaje de A a B: por dónde va cada protocolo</h2>
+  <div data-scene="cmp-msg"></div>
+</section>
+
+<section class="slide">
+  <h2>Resumen</h2>
+  <div class="tw"><table>
+    <tr><th></th><th>RIP</th><th>OSPF</th></tr>
+    <tr><td>Tipo</td><td>Vector distancia</td><td>Estado de enlace</td></tr>
+    <tr><td>Métrica</td><td>Saltos (máx. 15)</td><td>Coste = referencia / ancho de banda</td></tr>
+    <tr><td>Actualizaciones</td><td>Tabla completa cada 30 s</td><td>Solo cuando hay cambios (Hello cada 10 s)</td></tr>
+    <tr><td>Conoce</td><td>Vecino y distancia</td><td>El mapa completo (SPF)</td></tr>
+    <tr><td>Convergencia</td><td>Lenta</td><td>Rápida</td></tr>
+    <tr><td>Tamaño de red</td><td>Pequeña</td><td>Pequeña y grande (áreas)</td></tr>
+    <tr><td>Distancia administrativa</td><td>120</td><td>110</td></tr>
+  </table></div>
+  <p>Practica las dos decisiones en la misma red con los laboratorios de <a href="rip.html#lab">RIP</a> y <a href="ospf.html#lab">OSPF</a>.</p>
+</section>
+
+<footer><a href="ospf.html">← OSPF</a><a href="index.html">Inicio</a></footer>
+</main>
+<script src="engine.js"></script>
+<script src="escenas-red.js"></script>
+</body>
+</html>

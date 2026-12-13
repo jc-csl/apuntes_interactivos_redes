@@ -1041,6 +1041,13 @@ const LABS = {
       R2: `router rip\n version 2\n no auto-summary\n network 10.0.0.0\n network 192.168.2.0\n passive-interface gi0/2`,
       R3: `router rip\n version 2\n no auto-summary\n network 10.0.0.0\n network 192.168.3.0\n passive-interface gi0/2`
     },
+    // misiones: cada comprobación va a la primera misión cuya m (regex) coincide con su texto
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: IP y no shutdown/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz, la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
+      { t: 'RIP versión 2 sin resumen automático', m: /^R\d: (RIP versión 2|sin resumen)/, d: 'Activa RIP en los tres routers: versión 2 (envía la máscara) y sin resumir a la clase.', hint: 'router rip\n version 2\n no auto-summary' },
+      { t: 'Redes anunciadas y LAN pasiva', m: /^R\d: (anuncia|Gi0\/2)/, d: 'Anuncia la red de enlaces y la LAN de cada router. Detrás de la LAN no hay routers: hazla pasiva.', hint: 'router rip\n network 10.0.0.0\n network 192.168.1.0\n passive-interface gi0/2' },
+      { t: 'Rutas y camino de los ping', m: /^(R\d: aprende|Ping|RIP elige)/, d: 'Cada router debe aprender las otras dos LAN. Prueba los ping arriba: ¿por qué enlace va PCA → PCC?', hint: 'show ip route rip\n! RIP cuenta saltos: el enlace directo R1–R3 es 1 salto' }
+    ],
     checks(net) {
       const out = [];
       for (const r of ['R1', 'R2', 'R3']) {
@@ -1074,6 +1081,12 @@ const LABS = {
       R2: `router ospf 1\n router-id 2.2.2.2\n auto-cost reference-bandwidth 1000\n network 10.0.12.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 192.168.2.0 0.0.0.255 area 0\n passive-interface gi0/2`,
       R3: `interface s0/0/0\n ip ospf cost 20\nrouter ospf 1\n router-id 3.3.3.3\n auto-cost reference-bandwidth 1000\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 10.0.31.0 0.0.0.3 area 0\n network 192.168.3.0 0.0.0.255 area 0\n passive-interface gi0/2`
     },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: IP y no shutdown/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz (también el serie), la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
+      { t: 'Proceso OSPF, router-id y referencia', m: /^(R\d: (proceso|router-id|auto-cost)|Los router-id)/, d: 'En cada router: proceso OSPF 1, router-id distinto y referencia 1000 para que Gi y Fa no cuesten lo mismo.', hint: 'router ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 1000' },
+      { t: 'Redes en el área 0, LAN pasiva y coste del serie', m: /^R\d: (Gi0\/2|enlace serie)/, d: 'Anuncia cada red con su wildcard en el área 0, pon la LAN pasiva y da al serie coste 20 en R1 y R3.', hint: 'router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n passive-interface gi0/2\ninterface s0/0/0\n ip ospf cost 20' },
+      { t: 'Vecinos, rutas y camino', m: /^(R\d: (\d vecinos|aprende)|Ping|OSPF elige)/, d: 'Comprueba los vecinos, las rutas O y el camino de PCA a PCC: OSPF suma costes.', hint: 'show ip ospf neighbor\nshow ip route ospf\nshow ip ospf interface brief' }
+    ],
     checks(net) {
       const out = [], rids = [];
       for (const r of ['R1', 'R2', 'R3']) {
@@ -1116,6 +1129,13 @@ const LABS = {
     sol: {
       MLS: `ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`
     },
+    missions: [
+      { t: 'Capa 2 del MLS: VLAN y puertos', m: /^MLS: (VLAN|puertos)/, d: 'Crea las VLAN 10 (VENTAS) y 20 (ADMIN) y pon Fa0/1 en la 10 y Fa0/2 en la 20.', hint: 'vlan 10\n name VENTAS\ninterface fa0/1\n switchport mode access\n switchport access vlan 10' },
+      { t: 'R1: IP y rutas de vuelta', m: /^R1:/, d: 'R1 da salida hacia el servidor. Ponle las IP y rutas estáticas hacia las dos VLAN por el MLS (10.0.0.1).', hint: 'interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1' },
+      { t: 'Enrutamiento y SVI', m: /^(Enrutamiento|SVI)/, d: 'Activa el enrutamiento en el MLS y crea una SVI por VLAN: serán las puertas de enlace.', hint: 'ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown' },
+      { t: 'Puerto enrutado y ruta por defecto', m: /^(Gi0\/1 puerto|Ruta por defecto)/, d: 'Gi0/1 deja de ser puerto de switch y lleva la IP hacia R1; la ruta por defecto apunta a R1.', hint: 'interface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\nip route 0.0.0.0 0.0.0.0 10.0.0.2' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'Prueba entre VLAN y hacia el servidor desde el panel de arriba.', hint: '! Si falla, lee el motivo que da el ping\nshow ip route\nshow ip interface brief' }
+    ],
     checks(net) {
       const c = net.D.MLS.cfg, i = n => c.ifs[n] || {};
       const svi = (v, ip) => i('Vlan' + v).ip === ip && i('Vlan' + v).len === 24 && i('Vlan' + v).shut === false;
@@ -1153,6 +1173,13 @@ const LABS = {
       MLS1: `interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`,
       MLS2: `interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk`
     },
+    missions: [
+      { t: 'Capa 2: VLAN y puertos access', m: /^MLS\d: (VLAN|puertos)/, d: 'MLS1: VLAN 10, 20 y 99, Fa0/1 → 10 y Fa0/3 → 99. MLS2: VLAN 10 y 20, Fa0/1 → 10 y Fa0/2 → 20.', hint: 'vlan 99\n name SERVIDORES\ninterface fa0/3\n switchport mode access\n switchport access vlan 99' },
+      { t: 'R1: IP y rutas de vuelta', m: /^R1:/, d: 'R1 da salida a Internet. Ponle las IP y rutas estáticas hacia las tres VLAN por MLS1 (10.0.0.1).', hint: 'interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\nip route 192.168.99.0 255.255.255.0 10.0.0.1' },
+      { t: 'Troncal entre MLS1 y MLS2', m: /^Gi0\/1 troncal/, d: 'Gi0/1 troncal en los dos switches. En un 3560, la encapsulación va antes del modo.', hint: 'interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk' },
+      { t: 'MLS1 enruta y sale hacia R1', m: /^MLS1: (ip routing|SVI|Gi0\/2|ruta)/, d: 'MLS1 activa el enrutamiento, crea las SVI de las tres VLAN y sale a R1 por un puerto enrutado con ruta por defecto.', hint: 'ip routing\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\nip route 0.0.0.0 0.0.0.0 10.0.0.2' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'Prueba la misma VLAN por el troncal, entre VLAN y hacia Internet desde el panel de arriba.', hint: '! Si falla, lee el motivo que da el ping\nshow interfaces trunk\nshow ip route' }
+    ],
     checks(net) {
       const c1 = net.D.MLS1.cfg, c2 = net.D.MLS2.cfg;
       const i1 = n => c1.ifs[n] || {}, i2 = n => c2.ifs[n] || {};
@@ -1174,6 +1201,12 @@ const LABS = {
 
 /* La configuración de partida (base) ya no viene cargada: la escribe el alumno. La solución es base + lo del tema,
    y las tareas de la base (IP, VLAN, puertos access, rutas estáticas) se generan a partir de ella. */
+// reparte las comprobaciones [ok, texto] en las misiones del laboratorio (la última recoge las que no encajan)
+function missionsOf(lab, res) {
+  const ms = lab.missions.map(m => ({ ...m, c: [] }));
+  for (const r of res) (ms.find(m => m.m.test(r[1])) || ms[ms.length - 1]).c.push(r);
+  return ms.filter(m => m.c.length).map(m => ({ ...m, done: m.c.every(c => c[0]) }));
+}
 function baseChecks(net, dev, base) {
   const b = parse(base), c = net.D[dev].cfg, out = [];
   const ips = Object.values(b.ifs).filter(i => i.ip);
@@ -1274,11 +1307,11 @@ function mount(el, id) {
         <table class="lr-hosts"><tr><th>Equipo</th><th>IP</th><th>Gateway</th></tr>${hosts.map(h => `<tr><th>${h}</th><td>${lab.hosts[h].ip}</td><td>${lab.hosts[h].gw}</td></tr>`).join('')}</table></section>
     </div>
     <div class="lr-row lr-bottom">
-      <section class="lr-card"><div class="lr-head"><h3>Tareas</h3><span class="lr-count"></span></div>
+      <section class="lr-card"><div class="lr-head"><h3>Misiones</h3><span class="lr-count"></span></div>
+        <p class="lr-lead">Abre una misión y escribe los comandos en la terminal: las comprobaciones se marcan solas.</p>
         <div class="lr-bar"><i></i></div>
-        <p class="lr-lead">Se marcan solas mientras configuras en la terminal.</p>
-        <ul class="checks"></ul><p class="warnings" hidden></p>
-        <div class="lab-actions"><button type="button" class="btn" data-a="sol">Pista / solución</button><button type="button" class="btn" data-a="clear">↺ Reiniciar</button></div>
+        <div class="lr-ms"></div><p class="warnings" hidden></p>
+        <div class="lab-actions"><button type="button" class="btn" data-a="sol">Solución completa</button><button type="button" class="btn" data-a="clear">↺ Reiniciar</button></div>
         <div class="lr-sol" hidden>${devs.filter(d => lab.sol[d]).map(d => `<p><b>${d}</b> (configuración completa, en modo configuración):</p><pre>${esc(lab.sol[d])}</pre>`).join('')}
           <button type="button" class="btn primary" data-a="apply">Aplicar la solución</button></div>
 </section>
@@ -1289,6 +1322,7 @@ function mount(el, id) {
         <p class="lr-next"></p></section>
     </div>`;
   const $ = s => el.querySelector(s), screen = $('.lr-screen'), input = $('.lr-in input');
+  const OPEN = new Set(), HINT = new Set(); let ms = [], prevDone = null;
   const [selA, selB] = [$('[data-p=a]'), $('[data-p=b]')];
   [selA.value, selB.value] = lab.traces[0];
   const print = (d, x, c) => { ST[d].out.push([x, c || '']); if (ST[d].out.length > 600) ST[d].out.shift(); };
@@ -1306,15 +1340,30 @@ function mount(el, id) {
   }
   function refresh() {
     net = build(lab, Object.fromEntries(devs.map(d => [d, ST[d].text])));
-    const res = lab.checks(net), okN = res.filter(r => r[0]).length, warns = devs.flatMap(d => net.D[d].cfg.warn.map(w => `${d}: ${w}`));
-    $('.lr-count').textContent = `${okN}/${res.length}`;
-    $('.lr-bar i').style.width = (100 * okN / res.length) + '%';
-    $('.checks').innerHTML = res.map(([ok, t]) => `<li class="${ok ? 'ok' : ''}">${esc(t)}</li>`).join('');
+    const warns = devs.flatMap(d => net.D[d].cfg.warn.map(w => `${d}: ${w}`));
+    ms = missionsOf(lab, lab.checks(net));
+    const done = ms.map(m => m.done), k = done.indexOf(false);
+    // al completar una misión se cierra y se abre la siguiente pendiente
+    if (!prevDone) { if (k >= 0) OPEN.add(k); } else if (done.some((d, i) => d && !prevDone[i])) { done.forEach((d, i) => d && OPEN.delete(i)); if (k >= 0) OPEN.add(k); }
+    prevDone = done;
     const w = $('.warnings'); w.hidden = !warns.length; w.textContent = 'Líneas guardadas que el simulador no reconoce: ' + warns.join(' · ');
-    const next = res.find(r => !r[0]);
-    $('.lr-next').innerHTML = next ? `<b>Siguiente tarea:</b> <span class="falta">${esc(next[1])}</span>` : '🎉 <b>¡Laboratorio superado!</b> Todas las tareas están hechas.';
-    drawTopo($('.lab-topo'), lab, path);
+    drawMissions(); drawTopo($('.lab-topo'), lab, path);
   }
+  function drawMissions() {
+    const n = ms.filter(m => m.done).length, k = ms.findIndex(m => !m.done);
+    $('.lr-count').textContent = `${n}/${ms.length}`;
+    $('.lr-bar i').style.width = (100 * n / ms.length) + '%';
+    $('.lr-ms').innerHTML = ms.map((m, i) => `<div class="ms${m.done ? ' done' : ''}"><button type="button" class="mh" data-m="${i}" aria-expanded="${OPEN.has(i)}"><span class="n">${m.done ? '✔' : i + 1}</span>${esc(m.t)}<span class="tag">${m.done ? 'completada' : m.c.filter(c => c[0]).length + '/' + m.c.length}</span></button>`
+      + (OPEN.has(i) ? `<div class="mb"><p>${esc(m.d)}</p><ul>${m.c.map(([ok, t]) => `<li class="${ok ? 'ok' : 'ko'}">${ok ? '✔' : '✘'} ${esc(t)}</li>`).join('')}</ul>`
+        + `<button type="button" class="btn" data-h="${i}">${HINT.has(i) ? 'Ocultar pista' : 'Pista'}</button>${HINT.has(i) ? `<pre class="lr-hint">${esc(m.hint)}</pre>` : ''}</div>` : '') + '</div>').join('');
+    $('.lr-next').innerHTML = k < 0 ? '🎉 <b>¡Laboratorio superado!</b> Todas las misiones están completadas.'
+      : `<b>Misión ${k + 1}:</b> ${esc(ms[k].t)} — falta: <span class="falta">${esc(ms[k].c.find(c => !c[0])[1])}</span>`;
+  }
+  $('.lr-ms').onclick = e => {
+    const b = e.target.closest('[data-m],[data-h]'); if (!b) return;
+    const [set, i] = b.dataset.m !== undefined ? [OPEN, +b.dataset.m] : [HINT, +b.dataset.h];
+    set.has(i) ? set.delete(i) : set.add(i); drawMissions();
+  };
   function exec(line) {
     const st = ST[cur], before = st.text;
     print(cur, promptOf(cur, st) + ' ' + line, 'echo');
@@ -1337,7 +1386,7 @@ function mount(el, id) {
     $('.lr-pout').innerHTML = `${a}> ping ${lab.hosts[b].ip}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
       : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
   };
-  $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Pista / solución' : 'Ocultar solución'; };
+  $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Solución completa' : 'Ocultar solución'; };
   $('[data-a=apply]').onclick = () => {
     devs.filter(d => lab.sol[d]).forEach(d => { ST[d].text = lab.sol[d]; ST[d].mode = 'priv'; print(d, '! Solución aplicada: compruébala con show running-config', 'lab'); });
     save(); refresh(); renderTerm();
@@ -1385,7 +1434,7 @@ function drawTopo(box, lab, path) {
   if (path) mk('text', { x: 20, y: 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
 }
 
-const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, normIf, classful };
+const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else {
   root.LabRed = api;

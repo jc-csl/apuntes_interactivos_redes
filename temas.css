@@ -146,7 +146,7 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lr-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .5s}
 .lr-lead{font-size:.85rem;color:var(--muted);margin:0 0 6px}
 .lr-card .checks{font-size:.86rem}
-.lr-sol pre,.lr-card .base pre{font-size:.85rem;max-height:14em;overflow:auto}
+.lr-sol pre{font-size:.85rem;max-height:14em;overflow:auto}
 .lab-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .lab-tabs button{font:600 .9rem var(--f-body);border:1px solid var(--accent);background:var(--surface);color:var(--accent);padding:.3em .9em;border-radius:6px;cursor:pointer}
 .lab-tabs button[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
@@ -159,6 +159,19 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lr-in:focus-within{outline:3px solid #7dd3fc;outline-offset:2px}
 .lr-next{margin:8px 0 0;font-size:.85rem;background:var(--surface-2);border:1px dashed #9cc7e4;border-radius:6px;padding:6px 10px}
 .lr-next .falta{color:var(--bad)}
+.lr-ms .ms{border:1px solid var(--line);border-radius:6px;margin-bottom:7px;background:var(--surface)}
+.lr-ms .ms.done{border-color:var(--ok);background:var(--ok-soft)}
+.lr-ms .mh{display:flex;gap:8px;align-items:center;width:100%;padding:10px;text-align:left;background:transparent;border:0;border-radius:6px;cursor:pointer;font:600 .9rem var(--f-body,inherit);color:var(--ink)}
+.lr-ms .mh:hover{background:var(--surface-2)}
+.lr-ms .n{width:22px;height:22px;border-radius:50%;background:var(--surface-2);color:var(--accent);display:grid;place-items:center;font-size:.75rem;flex:none}
+.lr-ms .done .n{background:var(--ok);color:#fff}
+.lr-ms .tag{font-size:.7rem;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--muted);margin-left:auto;font-weight:400}
+.lr-ms .done .tag{background:var(--ok);color:#fff}
+.lr-ms .mb{padding:0 10px 9px 40px;font-size:.84rem}
+.lr-ms .mb p{margin:0 0 4px}
+.lr-ms .mb ul{list-style:none;margin:5px 0 8px;padding:0}
+.lr-ms .mb li{padding:1px 0}.lr-ms .mb li.ok{color:var(--ok)}.lr-ms .mb li.ko{color:var(--bad)}
+.lr-hint{background:var(--code-bg);color:var(--code-ink,#d7e0ee);border-radius:6px;padding:7px 9px;font:.8rem/1.4 var(--f-mono);margin:6px 0 0;overflow:auto}
 @media(min-width:1000px){
  .lr-top{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}
  .lr-bottom{grid-template-columns:minmax(280px,1fr) minmax(0,2fr)}

@@ -1,7 +1,7 @@
 'use strict';
 /* Autocomprobación del simulador: node lab-red.test.js */
 const assert = require('assert');
-const { build, LABS, showRoute, parse, normIf, cliLine, promptOf, runShow } = require('./lab-red.js');
+const { build, LABS, showRoute, parse, normIf, cliLine, promptOf, runShow, missionsOf } = require('./lab-red.js');
 
 const allOk = (id, texts) => LABS[id].checks(build(LABS[id], texts)).filter(c => !c[0]).map(c => c[1]);
 
@@ -176,3 +176,13 @@ assert.deepStrictEqual([...parse('int g0/1\n sw tr all vl 10,20-22').ifs['Gi0/1'
   assert.ok(runShow(r, LABS.rip, 'R1', 'sh ip rip data', '').includes('[1] via'));
 }
 console.log('lab-red: OK');
+
+// misiones: toda comprobación encaja en una misión por su regex (vacío y solución) y la solución las completa
+for (const [id, L] of Object.entries(LABS)) for (const texts of [{}, L.sol]) {
+  const res = L.checks(build(L, texts));
+  for (const r of res) assert.ok(L.missions.some(m => m.m.test(r[1])), `${id}: «${r[1]}» sin misión`);
+  const ms = missionsOf(L, res);
+  assert.strictEqual(ms.length, L.missions.length, id + ': misión sin comprobaciones');
+  if (texts === L.sol) assert.ok(ms.every(m => m.done), id + ': la solución completa las misiones');
+}
+console.log('misiones: OK');

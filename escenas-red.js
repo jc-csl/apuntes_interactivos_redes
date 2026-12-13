@@ -552,7 +552,7 @@ function calcScene(kind) {
       {
         t: rip ? 'RIP: misma red, tres caminos de A a B' : 'OSPF: la misma red, ahora con costes',
         h: rip ? 'Para ir de la red de A a la de B, R1 tiene <b>tres rutas</b>. RIP solo cuenta <b>saltos</b>: <b>+1 por cada router</b> que atraviesa, sea el enlace Fa o Gi.'
-          : 'Mismas tres rutas. OSPF suma el <b>coste de cada enlace</b> con <code>auto-cost reference-bandwidth 1000</code>: <b>Gi = 1</b>, <b>Fa = 10</b>.',
+          : 'Mismas tres rutas. OSPF suma el <b>coste de cada enlace</b> con <code>auto-cost reference-bandwidth 1000</code>: <b>Gi = 1</b>, <b>Fa = 10</b> (cuadro de la derecha). Un enlace <b>serie</b> valdría 647 y saldría muy perjudicado: su coste se puede fijar a mano con <code>ip ospf cost 20</code>. Con la referencia por defecto (100) Gi y Fa valdrían 1 los dos.',
         run(c) { c.clear(); c.reset(); }
       },
       ...CROUTES.map((r, k) => ({
@@ -574,6 +574,20 @@ function calcScene(kind) {
       S('rect', { width: 360, height: 118, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gR);
       txt(gR, 14, 26, rip ? 'RIP · métrica = saltos' : 'OSPF · métrica = suma de costes', 't', 'start');
       const rows = CROUTES.map((r, k) => { const t = txt(gR, 14, 54 + k * 24, '', 't sm mono', 'start'); t.style.fill = RCOL[k]; return t; });
+      // cuadro de costes por tipo de enlace
+      const gC = S('g', { transform: 'translate(620,16)' }, svg);
+      S('rect', { width: 360, height: 118, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gC);
+      if (rip) {
+        txt(gC, 14, 26, 'Coste en RIP: 1 por salto', 't', 'start');
+        txt(gC, 14, 54, 'Gi (1 Gb/s)        → +1', 't sm mono', 'start').style.fill = C2.gi;
+        txt(gC, 14, 78, 'Fa (100 Mb/s)      → +1', 't sm mono', 'start').style.fill = C2.fa;
+        txt(gC, 14, 102, 'Serie (1,544 Mb/s) → +1  (no mira la velocidad)', 't sm mono', 'start').style.fill = C2.se;
+      } else {
+        txt(gC, 14, 26, 'Coste OSPF = 1000 / BW (referencia 1000)', 't', 'start');
+        txt(gC, 14, 54, 'Gi (1 Gb/s):   1000 / 1000 = 1', 't sm mono', 'start').style.fill = C2.gi;
+        txt(gC, 14, 78, 'Fa (100 Mb/s): 1000 / 100  = 10', 't sm mono', 'start').style.fill = C2.fa;
+        txt(gC, 14, 102, 'Serie: 647 → a mano: ip ospf cost 20', 't sm mono', 'start').style.fill = C2.se;
+      }
       const verdict = txt(svg, 500, 545, '', 't lg halo');
       const ctx = {
         reset() { rows.forEach((t, k) => { t.textContent = `Ruta ${k + 1}: ${CROUTES[k].join('-')} = ?`; t.style.fontWeight = ''; }); T.ov.forEach(o => { o.style.opacity = 0; }); verdict.textContent = ''; },

@@ -1122,17 +1122,17 @@ const BASE_TRI = {
 };
 const TRI = {
   devices: {
-    R1: { type: 'router', x: 230, y: 110, base: BASE_TRI.R1 },
-    R2: { type: 'router', x: 500, y: 270, base: BASE_TRI.R2 },
-    R3: { type: 'router', x: 770, y: 110, base: BASE_TRI.R3 }
+    R1: { type: 'router', x: 210, y: 110, base: BASE_TRI.R1 },
+    R2: { type: 'router', x: 500, y: 330, base: BASE_TRI.R2 },
+    R3: { type: 'router', x: 790, y: 110, base: BASE_TRI.R3 }
   },
   hosts: {
-    PCA: { x: 80, y: 250, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] },
-    PCB: { x: 500, y: 380, ip: '192.168.2.10', gw: '192.168.2.1', at: ['R2', 'Gi0/2'] },
-    PCC: { x: 920, y: 250, ip: '192.168.3.10', gw: '192.168.3.1', at: ['R3', 'Gi0/2'] }
+    PCA: { x: 60, y: 270, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] },
+    PCB: { x: 500, y: 480, ip: '192.168.2.10', gw: '192.168.2.1', at: ['R2', 'Gi0/2'] },
+    PCC: { x: 940, y: 270, ip: '192.168.3.10', gw: '192.168.3.1', at: ['R3', 'Gi0/2'] }
   },
   links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R1', 'Fa0/1', 'R3', 'Fa0/1'], ['R2', 'Gi0/1', 'R3', 'Gi0/1']],
-  labels: [[300, 215, 'Gi · 10.0.12.0/30'], [700, 215, 'Gi · 10.0.23.0/30'], [500, 95, 'Fa · 10.0.13.0/30']]
+  labels: [[385, 192, 'Gi · 10.0.12.0/30'], [615, 192, 'Gi · 10.0.23.0/30'], [500, 95, 'Fa · 10.0.13.0/30']]
 };
 const has = (net, dev, t, ip) => net.routes[dev].some(r => r.t === t && n2ip(r.net) === ip);
 const pathTxt = p => p.join(' → ');
@@ -1225,10 +1225,10 @@ const LABS = {
     hosts: {
       PC10: { x: 200, y: 300, ip: '192.168.10.10', gw: '192.168.10.1', at: ['MLS', 'Fa0/1'] },
       PC20: { x: 460, y: 300, ip: '192.168.20.10', gw: '192.168.20.1', at: ['MLS', 'Fa0/2'] },
-      SRV: { x: 880, y: 140, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
+      SRV: { x: 950, y: 140, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
     },
     links: [['MLS', 'Gi0/1', 'R1', 'Gi0/0']],
-    labels: [[550, 178, 'Gi0/1 ↔ Gi0/0 · 10.0.0.0/30'], [808, 118, '172.16.0.0/24'], [185, 215, 'Fa0/1 · VLAN 10'], [480, 215, 'Fa0/2 · VLAN 20']],
+    labels: [[550, 178, 'Gi0/1 ↔ Gi0/0 · 10.0.0.0/30'], [835, 118, '172.16.0.0/24'], [185, 215, 'Fa0/1 · VLAN 10'], [480, 215, 'Fa0/2 · VLAN 20']],
     traces: [['PC10', 'PC20'], ['PC10', 'SRV'], ['PC20', 'SRV']],
     sol: {
       MLS: `ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`
@@ -1267,10 +1267,10 @@ const LABS = {
       SRV99: { x: 150, y: 190, ip: '192.168.99.10', gw: '192.168.99.1', at: ['MLS1', 'Fa0/3'] },
       PC2: { x: 250, y: 390, ip: '192.168.10.12', gw: '192.168.10.1', at: ['MLS2', 'Fa0/1'] },
       PC3: { x: 510, y: 390, ip: '192.168.20.12', gw: '192.168.20.1', at: ['MLS2', 'Fa0/2'] },
-      INET: { x: 900, y: 100, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
+      INET: { x: 970, y: 100, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
     },
     links: [['MLS1', 'Gi0/1', 'MLS2', 'Gi0/1'], ['MLS1', 'Gi0/2', 'R1', 'Gi0/0']],
-    labels: [[575, 60, 'Gi0/2 no switchport · 10.0.0.0/30'], [828, 78, '172.16.0.0/24'], [530, 200, 'troncal 802.1Q · Gi0/1 ↔ Gi0/1'],
+    labels: [[575, 60, 'Gi0/2 no switchport · 10.0.0.0/30'], [855, 78, '172.16.0.0/24'], [530, 200, 'troncal 802.1Q · Gi0/1 ↔ Gi0/1'],
       [255, 62, 'Fa0/1 · VLAN 10'], [300, 190, 'Fa0/3 · VLAN 99'], [222, 352, 'Fa0/1 · VLAN 10'], [545, 352, 'Fa0/2 · VLAN 20']],
     traces: [['PC3', 'PC1'], ['PC2', 'PC1'], ['PC3', 'SRV99'], ['PC2', 'INET']],
     sol: {
@@ -1550,6 +1550,43 @@ function drawTopo(box, lab, path) {
   }
   // etiquetas de enlace encima de todo, con halo del color del fondo para que las líneas no las crucen
   for (const [x, y, t] of lab.labels || []) mk('text', { x, y, 'text-anchor': 'middle', class: 'tm lk' }, svg, t);
+  // interfaz e IP a configurar en cada extremo de enlace, sacadas de la solución (así coinciden con lo que se corrige)
+  const cfgs = lab._cfgs || (lab._cfgs = Object.fromEntries(Object.entries(lab.sol).map(([n, t]) => [n, parse(t)])));
+  const ifOf = (d, p) => cfgs[d] && cfgs[d].ifs[p];
+  const ends = lab.links.map(([a, pa, b, pb, bend]) => [a, pa, b, pb, bend || 0])
+    .concat(Object.entries(lab.hosts).map(([h, x]) => [x.at[0], x.at[1], h, null, 0]));
+  for (const [a, pa, b, pb, bend] of ends) {
+    const A = pos(a), B = pos(b), len = Math.hypot(B.x - A.x, B.y - A.y), nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
+    const C = { x: (A.x + B.x) / 2 + nx * bend * 2, y: (A.y + B.y) / 2 + ny * bend * 2 };
+    const at = t => ({ x: (1 - t) ** 2 * A.x + 2 * (1 - t) * t * C.x + t * t * B.x, y: (1 - t) ** 2 * A.y + 2 * (1 - t) * t * C.y + t * t * B.y });
+    // lado contrario a la etiqueta de red del enlace (si la hay); si no, hacia arriba
+    const M = at(0.5), near = (lab.labels || []).map(l => [Math.hypot(l[0] - M.x, l[1] - M.y), l]).filter(([d]) => d < 110).sort((a, b) => a[0] - b[0]);
+    const L = near.length ? near[0][1] : null;
+    const side = bend ? Math.sign(bend) : L ? -Math.sign(nx * (L[0] - M.x) + ny * (L[1] - M.y)) || 1 : ny > 0 ? -1 : 1;
+    // enlace inclinado o vertical: el texto se alinea hacia fuera de la línea para que no la cruce
+    const txt = (P, s, a, b, ca, cb) => {
+      const k = s * nx, anchor = k > 0.35 ? 'start' : k < -0.35 ? 'end' : 'middle', off = anchor === 'middle' ? 30 : 16;
+      const x = P.x + s * nx * off, y = P.y + s * ny * off + (anchor === 'middle' ? 0 : 6);
+      mk('text', { x, y: y - 3, 'text-anchor': anchor, class: ca }, svg, a);
+      if (b) mk('text', { x, y: y + 17, 'text-anchor': anchor, class: cb }, svg, b);
+    };
+    const put = (dev, port, P) => {
+      const i = ifOf(dev, port); if (!i || !i.ip) return null;
+      txt(P, side, port, i.ip, 't ep', 'tm ep mono');
+      return i;
+    };
+    const gap = d => (lab.devices[d] && lab.devices[d].type === 'mls' ? 135 : 92) / len;
+    const ia = put(a, pa, at(gap(a)));
+    if (pb) put(b, pb, at(1 - gap(b)));
+    if (!pb && ia && !L) txt(at(0.7), -side, `${n2ip(netOf(ia.ip, ia.len))}/${ia.len}`, null, 'tm lk');
+  }
+  // SVI de cada switch multicapa (puertas de enlace de las VLAN), en un recuadro abajo a la derecha
+  const svis = Object.keys(lab.devices).flatMap(d => Object.values((cfgs[d] || { ifs: {} }).ifs).filter(i => i.name.startsWith('Vlan') && i.ip).map(i => `${d} ${i.name}: ${i.ip}/${i.len}`));
+  if (svis.length) {
+    const xr = Math.max(...X) + 140, yb = Math.max(...Y) + 60 - 24 * svis.length;
+    mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, svg, 'SVI · puertas de enlace');
+    svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, svg, t));
+  }
   if (path) mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
 }
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratorio VLAN · Simulador interactivo</title>
-<link rel="stylesheet" href="temas.css?v=16">
+<link rel="stylesheet" href="temas.css?v=17">
 <style>
 /* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
 .labbar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:4px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
@@ -860,6 +860,11 @@ function buildTopo() {
   mk('text', { x: 230, y: 45, 'text-anchor': 'middle', style: 'font-weight:700;font-size:18px' }, gD, 'R1 · Router');
   TOPO.rl = [0, 1, 2].map(i => mk('text', { x: 230, y: 62 + i * 14, 'text-anchor': 'middle', style: 'font-size:13px;font-family:Consolas,monospace' }, gD, ''));
   mk('rect', { x: 198, y: 102, width: 64, height: 19, rx: 4, fill: '#475569' }, gD); mk('text', { x: 230, y: 116, 'text-anchor': 'middle', style: 'font-size:13px;font-weight:800;fill:#e6edf7' }, gD, 'G0/0');
+  // datos a configurar que no se ven en la red: subinterfaces de R1 (puertas de enlace de cada VLAN)
+  [['R1 · subinterfaces a configurar', 'font-weight:700;fill:#7dd3fc'], ['g0/0.10 · dot1Q 10 · 192.168.10.1/24', 'font-family:Consolas,monospace;font-size:14px'],
+    ['g0/0.20 · dot1Q 20 · 192.168.20.1/24', 'font-family:Consolas,monospace;font-size:14px'],
+    ['VLAN 10: PC1 y PC3 (Fa0/1) · VLAN 20: PC2 y PC4 (Fa0/2)', 'font-size:14px;fill:#cbd5e1'], ['Troncales: S1 Gi0/1 ↔ R1 y S1 Gi0/2 ↔ S2 Gi0/1 · nativa 99', 'font-size:14px;fill:#cbd5e1']]
+    .forEach(([t, st], k) => mk('text', { x: 838, y: 44 + k * 22 + (k > 2 ? 8 : 0), 'text-anchor': 'end', style: st }, gD, t));
   TOPO.pc = {};
   for (const id in PCS) {
     const [x, y] = PTS[id]; const g = mk('g', {}, gD);

@@ -61,6 +61,10 @@ const HARMLESS = [['enable', 2], ['disable', 4], ['configure', 4], ['end', 3], [
   ['ipv6', 4], ['ntp', 3], ['snmp-server', 3], ['errdisable', 3], ['mac', 3], ['udld', 3], ['power', 3], ['vrrp', 3], ['glbp', 3],
   ['lldp', 3], ['mdix', 2], ['vtp', 3], ['storm-control', 3], ['history', 4], ['log-adjacency-changes', 3], ['timers', 3],
   ['maximum-paths', 3], ['distance', 4], ['neighbor', 3], ['area', 3], ['mtu', 3], ['keepalive', 4], ['name', 2]];
+// órdenes de modo exec (no se guardan en la configuración) y comandos de valor único (el nuevo sustituye al anterior)
+const EXEC_W = [['enable', 2], ['disable', 4], ['configure', 4], ['write', 2], ['copy', 2], ['reload', 3], ['clear', 3], ['ping', 2], ['traceroute', 3],
+  ['terminal', 3], ['debug', 3], ['undebug', 2], ['logout', 4], ['end', 3], ['exit', 2]];
+const SINGLE = ['description', 'speed', 'duplex', 'mtu', 'keepalive', 'banner'];
 function harmless(t) {
   const w = t[0] === 'no' ? t.slice(1) : t;
   if (!w.length) return false;
@@ -138,13 +142,25 @@ function parse(text) {
     };
     if (ctx !== 'g' && sub()) continue;
     if (globalCmd(t)) continue;
-    if (t[0] === 'do' || harmless(t)) { if (is(t[0], 'end', 3) || is(t[0], 'exit', 2)) ctx = 'g'; continue; }
+    if (t[0] === 'do' || harmless(t)) { if (is(t[0], 'end', 3) || is(t[0], 'exit', 2)) ctx = 'g'; else if (t[0] !== 'do') keepExtra(line, t); continue; }
     cfg.warn.push(line);
   }
   // modo en que queda: lo usa la terminal para el prompt
   cfg.ctx = ctx === 'acl' ? (curAcl.type === 'std' ? 'stdacl' : 'extacl') : ctx === 'if' && cur.some(i => i.name.includes('.')) ? 'subif' : ctx === 'if' && cur.length > 1 ? 'ifrange' : ctx;
   return cfg;
 
+  // líneas válidas sin efecto en la simulación: se guardan en su bloque para que show running-config las muestre
+  function keepExtra(line, t) {
+    if (EXEC_W.some(([k, m]) => is(t[0], k, m))) return;
+    const hs = ctx === 'if' ? cur : ctx === 'rip' ? [cfg.rip] : ctx === 'ospf' ? [cfg.ospf] : ctx === 'line' ? [curLine] : ctx === 'dhcp' ? [curPool] : ctx === 'g' ? [cfg] : [];
+    const no = t[0] === 'no', key = no ? t[1] : t[0], first = x => x.toLowerCase().split(/\s+/)[0];
+    const same = x => !!key && (first(x).startsWith(key) || key.startsWith(first(x)));
+    for (const h of hs) {
+      h.extra = (h.extra || []).filter(x => !(same(x) && (no || SINGLE.some(k => is(key, k, 2)))));
+      const hk = HARMLESS.find(([k, m]) => is(t[0], k, m)); // abreviatura → palabra completa, como IOS
+      if (!no) h.extra.push(hk ? line.replace(/^\S+/, hk[0]) : line);
+    }
+  }
   function globalCmd(t) {
     if (is(t[0], 'interface', 3)) {
       const range = is(t[1], 'range', 1);
@@ -523,7 +539,7 @@ function build(lab, texts) {
   const D = {};
   for (const [name, d] of Object.entries(lab.devices)) {
     const cfg = parse(texts[name] || '');
-    cfg.hostname = cfg.hostname || name;
+    cfg.hostSet = !!cfg.hostname; cfg.hostname = cfg.hostname || name;
     D[name] = { name, type: d.type, cfg, l3: [] };
   }
   // capa 2: troncales 802.1Q entre switches (en 3560 hace falta encapsulation dot1q antes del modo trunk)
@@ -726,7 +742,8 @@ function build(lab, texts) {
       return { ok: false, path, why: `${fromHost} y ${dstH[0]} no están en la misma VLAN conectada (revisa VLAN, puertos access y troncal)` };
     }
     const g = hostGws(h).find(x => x.i.ip === h.gw);
-    if (!g) return { ok: false, path, why: `${fromHost}: su puerta de enlace ${h.gw} no responde (¿SVI creada y activa, VLAN en el troncal?)` };
+    if (!g) return { ok: false, path, why: `${fromHost}: su puerta de enlace ${h.gw} no responde ` + (lab.devices[h.at[0]].type === 'router'
+      ? `(¿${h.at[0]} ${h.at[1]} con ip address ${h.gw} y no shutdown?)` : '(¿SVI creada y activa, VLAN en el troncal?)') };
     path.push(...g.l2.slice(0, -1));
     let dev = g.i.dev, inIf = g.i.name, ttl = 16;
     while (ttl--) {
@@ -887,14 +904,85 @@ function showOspf(net, dev) {
   return [` Routing Process "ospf ${o.pid}" with ID ${net.rid(dev)}`, ` Reference bandwidth unit is ${o.ref} mbps`, ' Number of areas in this router is 1. 1 normal 0 stub 0 nssa',
     `    Area BACKBONE(0)`, `        Number of interfaces in this area is ${net.D[dev].l3.filter(i => net.ospfOn(i)).length}`].join('\n');
 }
+// show running-config: se genera desde la configuración interpretada (estado final, nombres largos y sangría), como IOS
 function runningConfig(lab, dev, text) {
-  const keep = l => { const w = l.trim().toLowerCase().split(/\s+/); return w[0] && !['do', 'end', 'exit'].includes(w[0]) && !is(w[0], 'show', 2) && !is(w[0], 'enable', 2) && !is(w[0], 'configure', 4) && !is(w[0], 'write', 2) && !is(w[0], 'copy', 2) && !is(w[0], 'ping', 2) && !is(w[0], 'traceroute', 3); };
-  const lines = (text || '').split(/\r?\n/).map(l => l.replace(/^\s*[\w-]+(\([\w-]+\))?[#>]\s*/, '')).filter(keep);
-  // como IOS: secret siempre con hash (tipo 5); password con tipo 7 si hay service password-encryption
-  const enc = parse(lines.join('\n')).encrypt, hx = p => Array.from(p).map(ch => ch.charCodeAt(0).toString(16)).join('').toUpperCase();
-  const shown = lines.map(l => l.replace(/\b(secret)\s+(?:0\s+)?(\S+)$/i, (m, k, p) => `${k} 5 $1$mERr$${hx(p).slice(0, 22)}`)
-    .replace(/\b(password)\s+(?:0\s+)?(\S+)$/i, (m, k, p) => enc && !/^7$/.test(p) ? `${k} 7 ${hx(p)}` : m));
-  return ['Building configuration...', '', ...shown, 'end'].join('\n');
+  const c = parse(text), type = lab.devices[dev].type, sw = type !== 'router', out = [], add = (...l) => out.push(...l);
+  const mask = len => n2ip(lenMask(len)), hx = p => Array.from(p).map(ch => ch.charCodeAt(0).toString(16)).join('').toUpperCase();
+  const sec = (k, p) => k ? `secret 5 $1$mERr$${hx(p).slice(0, 22)}` : c.encrypt ? `password 7 ${hx(p)}` : `password ${p}`;
+  const sep = () => { if (out[out.length - 1] !== '!') add('!'); };
+  add('Building configuration...', '', `Current configuration : ${(text || '').length * 3 + 600} bytes`, '!', 'version 15.2');
+  if (c.encrypt) add('service password-encryption');
+  sep(); add('hostname ' + (c.hostname || dev)); sep();
+  if (c.enable) add('enable ' + sec(c.enable.secret, c.enable.pass));
+  Object.entries(c.users).forEach(([u, x]) => add(`username ${u}${x.priv !== 1 ? ' privilege ' + x.priv : ''} ${sec(x.secret, x.pass)}`));
+  if (c.domain) add('ip domain-name ' + c.domain);
+  c.dhcp.excl.forEach(([a, b]) => add(`ip dhcp excluded-address ${a}${a !== b ? ' ' + b : ''}`));
+  Object.values(c.dhcp.pools).forEach(P => { sep(); add('ip dhcp pool ' + P.name); if (P.net) add(` network ${P.net} ${mask(P.len)}`); if (P.gw) add(' default-router ' + P.gw);
+    if (P.dns.length) add(' dns-server ' + P.dns.join(' ')); if (P.domain) add(' domain-name ' + P.domain); (P.extra || []).forEach(l => add(' ' + l)); });
+  sep();
+  if (sw && c.ipRouting) add('ip routing');
+  if (c.sshVer) add('ip ssh version ' + c.sshVer);
+  (c.extra || []).forEach(l => add(l));
+  if (sw) { add('spanning-tree mode ' + c.stp.mode); Object.entries(c.stp.prio).forEach(([v, p]) => add(`spanning-tree vlan ${v} priority ${p}`)); }
+  if (sw) [...c.vlans].filter(v => v !== 1).sort((a, b) => a - b).forEach(v => { sep(); add('vlan ' + v); if (c.vlanNames[v]) add(' name ' + c.vlanNames[v]); }); // como el laboratorio VLAN (VTP transparente)
+  const order = n => n.replace(/\d+/g, d => d.padStart(4, '0'));
+  for (const i of Object.values(c.ifs).sort((a, b) => order(a.name).localeCompare(order(b.name)))) {
+    const svi = i.name.startsWith('Vlan'), l3 = !sw || svi || i.noSw, sub = i.name.includes('.');
+    sep(); add('interface ' + ifLong(i.name));
+    (i.extra || []).filter(l => /^desc/i.test(l)).forEach(l => add(' ' + l));
+    if (i.dot1q) add(' encapsulation dot1Q ' + i.dot1q);
+    if (sw && !svi && i.noSw) add(' no switchport');
+    if (i.ip) add(` ip address ${i.ip} ${mask(i.len)}`); else if (i.dhcpCl) add(' ip address dhcp'); else if (l3) add(' no ip address');
+    if (i.helper) add(' ip helper-address ' + i.helper);
+    if (i.aclIn) add(` ip access-group ${i.aclIn} in`);
+    if (i.aclOut) add(` ip access-group ${i.aclOut} out`);
+    if (i.nat) add(' ip nat ' + i.nat);
+    if (i.cost) add(' ip ospf cost ' + i.cost);
+    if (i.hsrp) { const h = i.hsrp; if (h.ip) add(` standby ${h.group} ip ${h.ip}`); if (h.prio !== 100) add(` standby ${h.group} priority ${h.prio}`); if (h.preempt) add(` standby ${h.group} preempt`); }
+    if (i.encapS === 'ppp') add(' encapsulation ppp');
+    if (i.ppp) add(' ppp authentication ' + i.ppp.join(' '));
+    if (i.papSent) add(` ppp pap sent-username ${i.papSent.u} password 0 ${i.papSent.p}`);
+    if (i.bw) add(' bandwidth ' + i.bw);
+    if (i.clock) add(' clock rate ' + i.clock);
+    if (sw && !l3) {
+      if (i.encap) add(' switchport trunk encapsulation dot1q');
+      if (i.allowed) add(' switchport trunk allowed vlan ' + ([...i.allowed].sort((a, b) => a - b).join(',') || 'none'));
+      if (i.vlan !== 1) add(' switchport access vlan ' + i.vlan);
+      if (i.mode && i.mode !== 'dynamic') add(' switchport mode ' + i.mode);
+      if (i.ps) { const P = i.ps; if (P.max !== 1) add(' switchport port-security maximum ' + P.max); if (P.violation !== 'shutdown') add(' switchport port-security violation ' + P.violation);
+        if (P.sticky) add(' switchport port-security mac-address sticky'); P.macs.forEach(m => add(' switchport port-security mac-address ' + m)); if (P.on) add(' switchport port-security'); }
+      if (i.chan) add(` channel-group ${i.chan.n} mode ${i.chan.mode}`);
+      if (i.portfast) add(' spanning-tree portfast');
+      if (i.bpdu) add(' spanning-tree bpduguard enable');
+    }
+    (i.extra || []).filter(l => !/^desc/i.test(l)).forEach(l => add(' ' + l));
+    if (i.shut === true || (i.shut !== false && (!sw || svi) && !sub)) add(' shutdown');
+  }
+  const pas = p => p.def ? [' passive-interface default', ...[...p.no].map(n => ' no passive-interface ' + ifLong(n))] : [...p.yes].map(n => ' passive-interface ' + ifLong(n));
+  if (c.rip) { const r = c.rip; sep(); add('router rip'); if (r.version === 2) add(' version 2'); add(...pas(r.passive)); r.nets.forEach(n => add(' network ' + n)); if (!r.auto) add(' no auto-summary'); (r.extra || []).forEach(l => add(' ' + l)); }
+  if (c.ospf) { const o = c.ospf; sep(); add('router ospf ' + o.pid); if (o.rid) add(' router-id ' + o.rid); if (o.ref !== 100) add(' auto-cost reference-bandwidth ' + o.ref);
+    add(...pas(o.passive)); o.nets.forEach(n => add(` network ${n2ip(n.ip)} ${n2ip(n.wild)} area ${n.area.length > 4 ? n2ip(+n.area) : n.area}`)); (o.extra || []).forEach(l => add(' ' + l)); }
+  sep();
+  Object.entries(c.nat.pools).forEach(([n, P]) => add(`ip nat pool ${n} ${P.start} ${P.end} netmask ${mask(P.len)}`));
+  c.nat.rules.forEach(r => add(r.type === 'static' ? `ip nat inside source static ${r.local} ${r.global}`
+    : `ip nat inside source list ${r.acl} ${r.iface ? 'interface ' + ifLong(r.iface) : 'pool ' + r.pool}${r.overload ? ' overload' : ''}`));
+  c.statics.forEach(r => add(`ip route ${n2ip(r.net)} ${mask(r.len)}${r.out ? ' ' + ifLong(r.out) : ''}${r.nh ? ' ' + r.nh : ''}${r.ad !== 1 ? ' ' + r.ad : ''}`));
+  sep();
+  for (const a of Object.values(c.acls)) {
+    if (/^\d+$/.test(a.name)) { a.remarks.forEach(x => add(`access-list ${a.name} remark ${x}`)); a.rules.forEach(r => add(`access-list ${a.name} ${r.text}`)); }
+    else { add(`ip access-list ${a.type === 'std' ? 'standard' : 'extended'} ${a.name}`); a.remarks.forEach(x => add(' remark ' + x)); a.rules.forEach(r => add(' ' + r.text)); }
+  }
+  if (c.banner) { sep(); add(`banner motd ^C${c.banner}^C`); }
+  for (const [k, L] of Object.entries(c.lines)) {
+    sep(); add(`line ${k} ${L.range}`);
+    if (L.acl) add(` access-class ${L.acl} in`);
+    if (L.pass) add(' ' + sec(false, L.pass));
+    if (L.login) add(L.login === 'local' ? ' login local' : ' login');
+    if (L.input) add(' transport input ' + L.input.join(' '));
+    (L.extra || []).forEach(l => add(' ' + l));
+  }
+  sep(); add('! (se omiten las interfaces con valores por defecto)', 'end');
+  return out.join('\n');
 }
 /* --- show de las tecnologías añadidas --- */
 const wildTxt = a => a.wild === 0xffffffff ? 'any' : a.wild === 0 ? 'host ' + n2ip(a.ip) : n2ip(a.ip) + ' ' + n2ip(a.wild);
@@ -982,7 +1070,23 @@ function showMisc(net, lab, dev, w, k) {
   return null;
 }
 
+// "show … | include X" (también exclude, begin, section; sin distinguir mayúsculas)
 function runShow(net, lab, dev, line, text) {
+  const [cmd, ...pipe] = line.split('|');
+  const res = runShow1(net, lab, dev, cmd, text);
+  if (!pipe.length || typeof res !== 'string') return res;
+  const m = pipe[0].trim().match(/^(\S+)\s+(.+)$/), op = m && ['include', 'exclude', 'begin', 'section'].find(k => is(m[1], k, 1));
+  if (!op) return "% Filtro no válido: usa | include, | exclude, | begin o | section";
+  const re = (() => { try { return new RegExp(m[2].trim(), 'i'); } catch (e) { return { test: x => x.toLowerCase().includes(m[2].trim().toLowerCase()) }; } })();
+  const L = res.split('\n');
+  if (op === 'include') return L.filter(x => re.test(x)).join('\n');
+  if (op === 'exclude') return L.filter(x => !re.test(x)).join('\n');
+  if (op === 'begin') { const k = L.findIndex(x => re.test(x)); return k < 0 ? '' : L.slice(k).join('\n'); }
+  const B = []; // section: bloques completos (cabecera y líneas con sangría) en los que alguna línea coincide
+  for (const x of L) { if (!/^\s/.test(x) || !B.length) B.push([]); B[B.length - 1].push(x); }
+  return B.filter(b => b.some(x => re.test(x))).flat().join('\n');
+}
+function runShow1(net, lab, dev, line, text) {
   const w = line.trim().toLowerCase().split(/\s+/).slice(1), k = (i, word, min) => is(w[i], word, min);
   if (k(0, 'running-config', 3) || k(0, 'startup-config', 3)) return runningConfig(lab, dev, text);
   if (k(0, 'vlan', 2)) return showVlan(net, lab, dev);
@@ -1043,7 +1147,7 @@ const LABS = {
     },
     // misiones: cada comprobación va a la primera misión cuya m (regex) coincide con su texto
     missions: [
-      { t: 'Nombre e IP de los routers', m: /^R\d: IP y no shutdown/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz, la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz, la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
       { t: 'RIP versión 2 sin resumen automático', m: /^R\d: (RIP versión 2|sin resumen)/, d: 'Activa RIP en los tres routers: versión 2 (envía la máscara) y sin resumir a la clase.', hint: 'router rip\n version 2\n no auto-summary' },
       { t: 'Redes anunciadas y LAN pasiva', m: /^R\d: (anuncia|Gi0\/2)/, d: 'Anuncia la red de enlaces y la LAN de cada router. Detrás de la LAN no hay routers: hazla pasiva.', hint: 'router rip\n network 10.0.0.0\n network 192.168.1.0\n passive-interface gi0/2' },
       { t: 'Rutas y camino de los ping', m: /^(R\d: aprende|Ping|RIP elige)/, d: 'Cada router debe aprender las otras dos LAN. Prueba los ping arriba: ¿por qué enlace va PCA → PCC?', hint: 'show ip route rip\n! RIP cuenta saltos: el enlace directo R1–R3 es 1 salto' }
@@ -1082,7 +1186,7 @@ const LABS = {
       R3: `interface s0/0/0\n ip ospf cost 20\nrouter ospf 1\n router-id 3.3.3.3\n auto-cost reference-bandwidth 1000\n network 10.0.13.0 0.0.0.3 area 0\n network 10.0.23.0 0.0.0.3 area 0\n network 10.0.31.0 0.0.0.3 area 0\n network 192.168.3.0 0.0.0.255 area 0\n passive-interface gi0/2`
     },
     missions: [
-      { t: 'Nombre e IP de los routers', m: /^R\d: IP y no shutdown/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz (también el serie), la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz (también el serie), la IP de la topología y no shutdown.', hint: 'hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown' },
       { t: 'Proceso OSPF, router-id y referencia', m: /^(R\d: (proceso|router-id|auto-cost)|Los router-id)/, d: 'En cada router: proceso OSPF 1, router-id distinto y referencia 1000 para que Gi y Fa no cuesten lo mismo.', hint: 'router ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 1000' },
       { t: 'Redes en el área 0, LAN pasiva y coste del serie', m: /^R\d: (Gi0\/2|enlace serie)/, d: 'Anuncia cada red con su wildcard en el área 0, pon la LAN pasiva y da al serie coste 20 en R1 y R3.', hint: 'router ospf 1\n network 10.0.12.0 0.0.0.3 area 0\n passive-interface gi0/2\ninterface s0/0/0\n ip ospf cost 20' },
       { t: 'Vecinos, rutas y camino', m: /^(R\d: (\d vecinos|aprende)|Ping|OSPF elige)/, d: 'Comprueba los vecinos, las rutas O y el camino de PCA a PCC: OSPF suma costes.', hint: 'show ip ospf neighbor\nshow ip route ospf\nshow ip ospf interface brief' }
@@ -1130,8 +1234,8 @@ const LABS = {
       MLS: `ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`
     },
     missions: [
-      { t: 'Capa 2 del MLS: VLAN y puertos', m: /^MLS: (VLAN|puertos)/, d: 'Crea las VLAN 10 (VENTAS) y 20 (ADMIN) y pon Fa0/1 en la 10 y Fa0/2 en la 20.', hint: 'vlan 10\n name VENTAS\ninterface fa0/1\n switchport mode access\n switchport access vlan 10' },
-      { t: 'R1: IP y rutas de vuelta', m: /^R1:/, d: 'R1 da salida hacia el servidor. Ponle las IP y rutas estáticas hacia las dos VLAN por el MLS (10.0.0.1).', hint: 'interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1' },
+      { t: 'Capa 2 del MLS: VLAN y puertos', m: /^MLS: (hostname|VLAN|puertos)/, d: 'Pon el nombre (hostname MLS), crea las VLAN 10 (VENTAS) y 20 (ADMIN) y pon Fa0/1 en la 10 y Fa0/2 en la 20.', hint: 'vlan 10\n name VENTAS\ninterface fa0/1\n switchport mode access\n switchport access vlan 10' },
+      { t: 'R1: IP y rutas de vuelta', m: /^R1:/, d: 'R1 da salida hacia el servidor. Ponle el hostname, las IP y rutas estáticas hacia las dos VLAN por el MLS (10.0.0.1).', hint: 'interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\nip route 192.168.10.0 255.255.255.0 10.0.0.1' },
       { t: 'Enrutamiento y SVI', m: /^(Enrutamiento|SVI)/, d: 'Activa el enrutamiento en el MLS y crea una SVI por VLAN: serán las puertas de enlace.', hint: 'ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown' },
       { t: 'Puerto enrutado y ruta por defecto', m: /^(Gi0\/1 puerto|Ruta por defecto)/, d: 'Gi0/1 deja de ser puerto de switch y lleva la IP hacia R1; la ruta por defecto apunta a R1.', hint: 'interface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\nip route 0.0.0.0 0.0.0.0 10.0.0.2' },
       { t: 'Comprueba con ping', m: /^Ping/, d: 'Prueba entre VLAN y hacia el servidor desde el panel de arriba.', hint: '! Si falla, lee el motivo que da el ping\nshow ip route\nshow ip interface brief' }
@@ -1174,8 +1278,8 @@ const LABS = {
       MLS2: `interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk`
     },
     missions: [
-      { t: 'Capa 2: VLAN y puertos access', m: /^MLS\d: (VLAN|puertos)/, d: 'MLS1: VLAN 10, 20 y 99, Fa0/1 → 10 y Fa0/3 → 99. MLS2: VLAN 10 y 20, Fa0/1 → 10 y Fa0/2 → 20.', hint: 'vlan 99\n name SERVIDORES\ninterface fa0/3\n switchport mode access\n switchport access vlan 99' },
-      { t: 'R1: IP y rutas de vuelta', m: /^R1:/, d: 'R1 da salida a Internet. Ponle las IP y rutas estáticas hacia las tres VLAN por MLS1 (10.0.0.1).', hint: 'interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\nip route 192.168.99.0 255.255.255.0 10.0.0.1' },
+      { t: 'Capa 2: VLAN y puertos access', m: /^MLS\d: (hostname|VLAN|puertos)/, d: 'hostname en cada switch. MLS1: VLAN 10, 20 y 99, Fa0/1 → 10 y Fa0/3 → 99. MLS2: VLAN 10 y 20, Fa0/1 → 10 y Fa0/2 → 20.', hint: 'vlan 99\n name SERVIDORES\ninterface fa0/3\n switchport mode access\n switchport access vlan 99' },
+      { t: 'R1: IP y rutas de vuelta', m: /^R1:/, d: 'R1 da salida a Internet. Ponle el hostname, las IP y rutas estáticas hacia las tres VLAN por MLS1 (10.0.0.1).', hint: 'interface gi0/0\n ip address 10.0.0.2 255.255.255.252\n no shutdown\nip route 192.168.99.0 255.255.255.0 10.0.0.1' },
       { t: 'Troncal entre MLS1 y MLS2', m: /^Gi0\/1 troncal/, d: 'Gi0/1 troncal en los dos switches. En un 3560, la encapsulación va antes del modo.', hint: 'interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk' },
       { t: 'MLS1 enruta y sale hacia R1', m: /^MLS1: (ip routing|SVI|Gi0\/2|ruta)/, d: 'MLS1 activa el enrutamiento, crea las SVI de las tres VLAN y sale a R1 por un puerto enrutado con ruta por defecto.', hint: 'ip routing\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\nip route 0.0.0.0 0.0.0.0 10.0.0.2' },
       { t: 'Comprueba con ping', m: /^Ping/, d: 'Prueba la misma VLAN por el troncal, entre VLAN y hacia Internet desde el panel de arriba.', hint: '! Si falla, lee el motivo que da el ping\nshow interfaces trunk\nshow ip route' }
@@ -1209,6 +1313,7 @@ function missionsOf(lab, res) {
 }
 function baseChecks(net, dev, base) {
   const b = parse(base), c = net.D[dev].cfg, out = [];
+  if (b.hostname) out.push([c.hostSet && c.hostname === b.hostname, `${dev}: hostname ${b.hostname}`]);
   const ips = Object.values(b.ifs).filter(i => i.ip);
   if (ips.length) out.push([ips.every(i => { const x = c.ifs[i.name] || {}; return x.ip === i.ip && x.len === i.len && x.shut === false; }),
     `${dev}: IP y no shutdown en ${ips.map(i => `${i.name} ${i.ip}/${i.len}`).join(', ')}`]);
@@ -1254,7 +1359,7 @@ function cliLine(lab, dev, st, line, getNet) {
   const cfgMode = st.mode === 'cfg', ex = cfgMode && t[0] === 'do' ? t.slice(1) : t;
   if (is(ex[0], 'show', 2)) {
     if (cfgMode && t[0] !== 'do') { bad('En modo configuración: do show …'); return out; }
-    say(runShow(getNet(), lab, dev, ex.join(' '), st.text), 'o'); return out;
+    say(runShow(getNet(), lab, dev, line.trim().replace(/^do\s+/i, ''), st.text), 'o'); return out;
   }
   if (is(ex[0], 'ping', 2) || is(ex[0], 'traceroute', 3)) { say('El ping se lanza desde un PC: usa el panel «Enviar un ping».', 'info'); return out; }
   if (is(ex[0], 'write', 2) || is(ex[0], 'copy', 2)) { say('Building configuration...\n[OK]'); return out; }
@@ -1329,6 +1434,8 @@ function mount(el, id) {
   const intro = d => {
     print(d, `${d} · ${kind(d)} (simulado), sin configurar. Escribe "enable" para empezar; "?" muestra ayuda.`, 'info');
     if (ST[d].text) print(d, 'Recuperada la configuración que escribiste antes en este navegador.', 'info');
+    // trabajos guardados cuando la configuración básica venía cargada: avisar de que ahora la escribe el alumno
+    if (ST[d].text && !/hostname/i.test(ST[d].text)) print(d, 'Ahora la configuración básica (hostname, IP, VLAN…) también la escribes tú: mira la misión 1.', 'info');
   };
   devs.forEach(intro);
   function save() { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(devs.map(d => [d, ST[d].text])))); } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ } }
@@ -1394,10 +1501,19 @@ function mount(el, id) {
   $('[data-a=clear]').onclick = () => {
     if (!confirm('¿Borrar todo lo que has configurado en este laboratorio?')) return;
     devs.forEach(d => { Object.assign(ST[d], { text: '', mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
-    path = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.';
+    path = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); prevDone = null;
     save(); refresh(); renderTerm();
   };
   refresh(); renderTerm();
+  // pantalla grande (proyector): los 4 paneles llenan lo que queda de ventana bajo la barra, las pestañas y el enunciado
+  const fit = () => {
+    if (!el.offsetParent || innerWidth < 1000 || innerHeight < 650) { el.style.height = ''; return; }
+    el.style.height = Math.max(520, innerHeight - (el.getBoundingClientRect().top + scrollY) - 14) + 'px';
+  };
+  const later = () => requestAnimationFrame(fit);
+  addEventListener('resize', later); addEventListener('hashchange', later);
+  document.addEventListener('click', later); document.addEventListener('toggle', later, true);
+  later();
 }
 
 /* topología estática (SVG claro) con el camino del primer ping resaltado */

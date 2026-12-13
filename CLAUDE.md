@@ -1,7 +1,7 @@
 # Apuntes interactivos de redes (1.º ASIR)
 
 - Responder siempre en español.
-- Tras cada cambio terminado: `node lab-red.test.js` (debe decir `lab-red: OK`), commit y push a `main`. No subir nunca `.impeccable/`.
+- Tras cada cambio terminado: `node lab-red.test.js` (debe decir `lab-red: OK`; también ejecuta el autotest del laboratorio VLAN), commit y push a `main`. No subir nunca `.impeccable/`.
 - Si cambia un CSS o JS, subir su `?v=N` en todas las páginas que lo cargan.
 
 ## Laboratorios y simulador IOS

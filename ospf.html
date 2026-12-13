@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OSPF · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=10">
+<link rel="stylesheet" href="temas.css?v=11">
 </head>
 <body>
 <header class="topbar">
@@ -178,8 +178,7 @@ S* 0.0.0.0/0 [1/0] via 10.0.12.2</pre>
 </section>
 
 <section class="slide" id="lab" data-tab="Laboratorio">
-  <div class="kicker">Laboratorio</div>
-  <h2>Configura OSPF en el triángulo</h2>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>, también el serie (las direcciones están en la topología).</li>
@@ -190,6 +189,7 @@ S* 0.0.0.0/0 [1/0] via 10.0.12.2</pre>
     <li>En R1 y R3, el serie <code>s0/0/0</code> en OSPF con <code>ip ospf cost 20</code> (por defecto valdría 647).</li>
     <li>Comprueba el camino de PCA a PCC y los costes en <code>show ip ospf interface brief</code>: ¿se usa el serie?</li>
   </ol>
+  </details>
   <div data-lab="ospf"></div>
   <details class="sol"><summary>Solución comentada</summary>
 <pre><span class="p">R1</span>
@@ -228,7 +228,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=11"></script>
+<script src="lab-red.js?v=12"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>

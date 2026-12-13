@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Switch multicapa · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=10">
+<link rel="stylesheet" href="temas.css?v=11">
 </head>
 <body>
 <header class="topbar">
@@ -113,8 +113,7 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
 </section>
 
 <section class="slide" id="lab" data-tab="Laboratorio 1">
-  <div class="kicker">Laboratorio</div>
-  <h2>Configura el switch multicapa</h2>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>Configura el switch multicapa</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Los equipos empiezan <b>sin configurar</b>. Configúralo todo en la terminal (abajo a la derecha): las tareas se marcan solas.</p>
   <ol>
     <li>MLS: VLAN 10 (VENTAS) y 20 (ADMIN), <code>Fa0/1</code> access VLAN 10 y <code>Fa0/2</code> access VLAN 20.</li>
@@ -123,6 +122,7 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
     <li><code>Gi0/1</code> como puerto enrutado con <code>10.0.0.1/30</code>.</li>
     <li>Ruta por defecto hacia R1 (<code>10.0.0.2</code>) para llegar al servidor <code>172.16.0.10</code>.</li>
   </ol>
+  </details>
   <div data-lab="multicapa"></div>
   <details class="sol"><summary>Solución comentada</summary>
 <pre><span class="c">! ---- base: nombre, VLAN, puertos e IP ----</span>
@@ -155,8 +155,7 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
 </section>
 
 <section class="slide" id="lab2" data-tab="Laboratorio 2">
-  <div class="kicker">Laboratorio 2</div>
-  <h2>Dos switches multicapa unidos por troncal</h2>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Dos switches multicapa unidos por troncal</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead"><b>MLS1</b> hace de núcleo: enruta las VLAN 10, 20 y 99 y sale a Internet por un puerto <code>no switchport</code> hacia R1. <b>MLS2</b> solo conmuta las VLAN 10 y 20 y llega a sus puertas de enlace por el <b>troncal</b>. Los equipos empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>Capa 2: MLS1 con VLAN 10, 20 y 99, <code>Fa0/1</code> → VLAN 10 y <code>Fa0/3</code> → VLAN 99; MLS2 con VLAN 10 y 20, <code>Fa0/1</code> → VLAN 10 y <code>Fa0/2</code> → VLAN 20.</li>
@@ -166,6 +165,7 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
     <li>MLS1: <code>Gi0/2</code> con <code>no switchport</code> e IP <code>10.0.0.1/30</code>, y ruta por defecto hacia R1 (<code>10.0.0.2</code>).</li>
   </ol>
   <div class="callout">La VLAN 20 no tiene ningún puerto en MLS1, pero su SVI se activa porque la VLAN viaja por el troncal. Si la VLAN no existe en los dos switches o el troncal no la permite, PC3 se queda sin puerta de enlace.</div>
+  </details>
   <div data-lab="multicapa2"></div>
   <details class="sol"><summary>Solución comentada</summary>
   <div class="cols">
@@ -248,7 +248,7 @@ interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=11"></script>
+<script src="lab-red.js?v=12"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>

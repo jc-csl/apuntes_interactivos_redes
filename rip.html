@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RIP · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=10">
+<link rel="stylesheet" href="temas.css?v=11">
 </head>
 <body>
 <header class="topbar">
@@ -66,8 +66,7 @@ no router rip                   <span class="c">! (global) desactiva y borra RIP
 </section>
 
 <section class="slide" id="lab" data-tab="Laboratorio">
-  <div class="kicker">Laboratorio</div>
-  <h2>Configura RIPv2 en el triángulo</h2>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>Configura RIPv2 en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Los routers empiezan <b>sin configurar</b>: tú pones también las IP. El enlace R1–R3 es <b>Fa</b> (100 Mb/s) y los demás <b>Gi</b>. En Packet Tracer se puede simular con <code>bandwidth 100000</code> en una interfaz Gi.</p>
   <ol>
     <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología).</li>
@@ -76,6 +75,7 @@ no router rip                   <span class="c">! (global) desactiva y borra RIP
     <li>Pon como pasiva la interfaz de la LAN (<code>Gi0/2</code>).</li>
     <li>Comprueba el camino de PCA a PCC: ¿por qué enlace va?</li>
   </ol>
+  </details>
   <div data-lab="rip"></div>
   <details class="sol"><summary>Solución comentada</summary>
 <pre><span class="p">R1</span>
@@ -109,7 +109,7 @@ router rip
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=11"></script>
+<script src="lab-red.js?v=12"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>

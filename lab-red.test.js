@@ -186,3 +186,39 @@ for (const [id, L] of Object.entries(LABS)) for (const texts of [{}, L.sol]) {
   if (texts === L.sol) assert.ok(ms.every(m => m.done), id + ': la solución completa las misiones');
 }
 console.log('misiones: OK');
+
+// show running-config sale del estado final (no del texto escrito) y admite | include/section
+{ const st = { text: '', mode: 'priv' }, lab = LABS.rip, run = l => cliLine(lab, 'R1', st, l, () => build(lab, { R1: st.text })).map(x => x[0]).join('\n');
+  ['conf t', 'int g0/0', 'desc hacia R2', 'ip add 10.0.12.1 255.255.255.252', 'no shut', 'no ip address', 'int f0/1', 'ip add 10.0.13.1 255.255.255.252', 'router rip', 'ver 2', 'net 10.0.0.0', 'end'].forEach(run);
+  const rc = run('sh run');
+  assert.ok(rc.includes('interface GigabitEthernet0/0\n description hacia R2\n no ip address') && !rc.includes('10.0.12.1'), 'no ip address debe quitar la IP');
+  assert.ok(rc.includes('interface FastEthernet0/1\n ip address 10.0.13.1 255.255.255.252\n shutdown'), 'interfaz de router sin no shutdown sale como shutdown');
+  assert.strictEqual(run('sh run | sec router'), 'router rip\n version 2\n network 10.0.0.0');
+  assert.ok(run('sh run | sec hacia').startsWith('interface GigabitEthernet0/0\n description hacia R2'), 'section muestra el bloque de la línea hija');
+  assert.strictEqual(run('show run | inc address'), ' ip address 10.0.13.1 255.255.255.252\n no ip address');
+  assert.match(run('show run | zz x'), /Filtro no válido/);
+  for (const [id, L] of Object.entries(LABS)) for (const d in L.sol) { // la configuración generada da el mismo estado
+    // como al pegarla en un equipo nuevo: show run no muestra "no shutdown", hay que añadirlo
+    const again = runShow(build(L, L.sol), L, d, 'show run', L.sol[d]).replace(/^(interface .+)$/gm, '$1\n no shutdown');
+    assert.deepStrictEqual(allOk(id, { ...L.sol, [d]: again }), [], `${id} ${d}: show run no reproduce la configuración`);
+  }
+}
+// pista del ping: router → interfaz; MLS → SVI. hostname se comprueba
+assert.match(build(LABS.rip, {}).ping('PCA', 'PCC').why, /R1 Gi0\/2 con ip address 192\.168\.1\.1/);
+assert.match(build(LABS.multicapa, {}).ping('PC10', 'PC20').why, /SVI/);
+assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname R1\n', '') }).includes('R1: hostname R1'));
+console.log('show run, pistas y hostname: OK');
+
+// laboratorio VLAN (laboratorio.html, simulador propio): su selfTest con un DOM falso mínimo
+{ const fs = require('fs'), vm = require('vm');
+  const code = [...fs.readFileSync(__dirname + '/laboratorio.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+  const dummy = new Proxy(function () {}, { // cualquier propiedad o llamada del DOM devuelve otro objeto falso
+    get: (t, k) => k === Symbol.toPrimitive ? () => '' : k === Symbol.iterator ? [][Symbol.iterator] : k === 'length' ? 0
+      : ['value', 'textContent', 'innerHTML'].includes(k) ? '' : ['checked', 'hidden'].includes(k) ? false : dummy,
+    apply: () => dummy, construct: () => dummy, set: () => true });
+  const ctx = vm.createContext({ document: dummy, window: dummy, localStorage: dummy, location: dummy, navigator: dummy, console,
+    performance: { now: () => 0 }, requestAnimationFrame: () => 0, setTimeout: () => 0, clearTimeout: () => 0, addEventListener: () => 0, getComputedStyle: () => dummy, matchMedia: () => dummy });
+  vm.runInContext(code + '\n;this.__st = selfTest; this.__init = init;', ctx);
+  ctx.__init();
+  assert.deepStrictEqual(Array.from(ctx.__st()), [], 'laboratorio VLAN: selfTest');
+}

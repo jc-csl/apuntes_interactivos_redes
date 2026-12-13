@@ -126,6 +126,19 @@ svg .xmark{fill:#ff7070;font-size:30px;font-weight:800}
 svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 
 /* laboratorio comprobable (lab-red.js) */
+/* pestaña de laboratorio: enunciado plegado y todo el ancho, para proyector (1920×1080) */
+.lab-intro{margin:0 0 8px}
+.lab-intro>summary{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;cursor:pointer;list-style:none;padding:4px 0}
+.lab-intro>summary::-webkit-details-marker{display:none}
+.lab-intro>summary::before{content:"▶";color:var(--accent);font-size:.8em;transition:transform .2s}
+.lab-intro[open]>summary::before{transform:rotate(90deg)}
+.lab-intro>summary .kicker{margin:0}
+.lab-intro>summary h2{margin:0;font-size:1.25rem}
+.lab-intro>summary .lr-more{font-size:.85rem;color:var(--accent);text-decoration:underline}
+.lab-intro[open]>summary .lr-more{display:none}
+.lab-intro:focus-within>summary,.lab-intro>summary:focus-visible{outline-offset:2px}
+.wrap:has(>.slide:not([hidden]) .lab-red){max-width:none}
+.slide:has(.lab-red){padding:10px clamp(12px,1.5vw,22px)}
 /* misma disposición que el laboratorio VLAN: arriba topología + ping, abajo tareas + terminal; en pantalla grande cabe entero */
 .lab-red{display:grid;gap:10px;margin:.8em 0}
 .lr-row{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}

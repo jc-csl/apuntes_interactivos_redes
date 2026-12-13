@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratorio VLAN · Simulador interactivo</title>
-<link rel="stylesheet" href="temas.css?v=11">
+<link rel="stylesheet" href="temas.css?v=14">
 <style>
 /* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
 .labbar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:4px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
@@ -32,10 +32,10 @@ main .card h3{margin:12px 0 6px;font-size:.98rem}
 main .lead{color:var(--muted);margin:0 0 8px;font-size:.88rem}
 .svgwrap{background:var(--stage);border-radius:8px;display:flex;justify-content:center;min-height:0}
 svg.svg{width:100%;height:auto;display:block}
-svg text{font-family:var(--f-body);fill:#e6edf7;font-size:12px}
+svg text{font-family:var(--f-body);fill:#e6edf7;font-size:15px}
 svg .dev{fill:#1b2740;stroke:#64748b;stroke-width:2}
 svg .b rect{stroke:#0a1020;stroke-width:1.5}
-svg .b text{fill:#0a1020;font-weight:800;font-size:10.5px;pointer-events:none}
+svg .b text{fill:#0a1020;font-weight:800;font-size:13px;pointer-events:none}
 svg .halo{paint-order:stroke;stroke:#0a1020;stroke-width:4px;stroke-linejoin:round}
 .mut{fill:#93a4bd!important}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -150,7 +150,7 @@ pre{margin:0}
       <div id="mlist"></div>
     </section>
     <section class="card terminal-card">
-      <h2>Terminal IOS simulada</h2>
+      <div class="lr-head"><h2 style="margin:0">Terminal IOS simulada</h2><button type="button" data-zoom-term aria-pressed="false">⛶ Ampliar terminal</button></div>
       <p class="lead">Elige S1, S2 o R1 y empieza con <code>enable</code> y <code>conf t</code>. Admite <b>Tab</b>, <b>?</b> y ↑/↓.</p>
       <div class="tabs" id="tabs"><button data-dev="S1" class="act" aria-pressed="true">S1</button><button data-dev="S2" aria-pressed="false">S2</button><button data-dev="R1" aria-pressed="false">R1 (router)</button><button id="clr" style="margin-left:auto">Limpiar</button></div>
       <div id="term"></div>
@@ -848,31 +848,31 @@ const BP = { 'S1:Fa0/1': [170, 282], 'S1:Fa0/2': [290, 282], 'S1:Gi0/1': [230, 1
 
 /* ---- topología ---- */
 function buildTopo() {
-  const svg = mk('svg', { viewBox: '110 15 740 450', class: 'svg' }, $('#topo'));
+  const svg = mk('svg', { viewBox: '110 15 740 460', class: 'svg' }, $('#topo'));
   const gL = mk('g', {}, svg), gD = mk('g', {}, svg), gB = mk('g', {}, svg); TOPO.gPkt = mk('g', {}, svg);
   TOPO.links = [['S1:Fa0/1', 'PC1'], ['S1:Fa0/2', 'PC2'], ['S2:Fa0/1', 'PC3'], ['S2:Fa0/2', 'PC4'], ['S1:Gi0/1', 'R1:G0/0'], ['S1:Gi0/2', 'S2:Gi0/1']]
     .map(([a, b]) => ({ a, b, line: mk('line', { x1: PTS[a][0], y1: PTS[a][1], x2: PTS[b][0], y2: PTS[b][1], 'stroke-linecap': 'round' }, gL) }));
   TOPO.lblSS = [mk('text', { x: 480, y: 197, 'text-anchor': 'middle', class: 'halo' }, gL, ''), mk('text', { x: 480, y: 213, 'text-anchor': 'middle', class: 'mut halo' }, gL, '')];
   TOPO.lblR = mk('text', { x: 248, y: 146, class: 'halo' }, gL, '');
-  const dev = (x, y, w, h, t, s) => { mk('rect', { x, y, width: w, height: h, rx: 10, class: 'dev' }, gD); mk('text', { x: x + w / 2, y: y + 24, 'text-anchor': 'middle', style: 'font-weight:700;font-size:15px' }, gD, t); if (s) mk('text', { x: x + w / 2, y: y + 44, 'text-anchor': 'middle', class: 'mut' }, gD, s); };
+  const dev = (x, y, w, h, t, s) => { mk('rect', { x, y, width: w, height: h, rx: 10, class: 'dev' }, gD); mk('text', { x: x + w / 2, y: y + 27, 'text-anchor': 'middle', style: 'font-weight:700;font-size:21px' }, gD, t); if (s) mk('text', { x: x + w / 2, y: y + 49, 'text-anchor': 'middle', class: 'mut' }, gD, s); };
   dev(130, 200, 200, 60, 'S1', 'Catalyst 2960'); dev(630, 200, 200, 60, 'S2', 'Catalyst 2960');
   mk('rect', { x: 130, y: 28, width: 200, height: 67, rx: 10, class: 'dev' }, gD);
-  mk('text', { x: 230, y: 45, 'text-anchor': 'middle', style: 'font-weight:700;font-size:14px' }, gD, 'R1 · Router');
-  TOPO.rl = [0, 1, 2].map(i => mk('text', { x: 230, y: 61 + i * 13, 'text-anchor': 'middle', style: 'font-size:10.5px;font-family:Consolas,monospace' }, gD, ''));
-  mk('rect', { x: 203, y: 104, width: 54, height: 16, rx: 4, fill: '#475569' }, gD); mk('text', { x: 230, y: 116, 'text-anchor': 'middle', style: 'font-size:10px;font-weight:800;fill:#e6edf7' }, gD, 'G0/0');
+  mk('text', { x: 230, y: 45, 'text-anchor': 'middle', style: 'font-weight:700;font-size:18px' }, gD, 'R1 · Router');
+  TOPO.rl = [0, 1, 2].map(i => mk('text', { x: 230, y: 62 + i * 14, 'text-anchor': 'middle', style: 'font-size:13px;font-family:Consolas,monospace' }, gD, ''));
+  mk('rect', { x: 198, y: 102, width: 64, height: 19, rx: 4, fill: '#475569' }, gD); mk('text', { x: 230, y: 116, 'text-anchor': 'middle', style: 'font-size:13px;font-weight:800;fill:#e6edf7' }, gD, 'G0/0');
   TOPO.pc = {};
   for (const id in PCS) {
     const [x, y] = PTS[id]; const g = mk('g', {}, gD);
     const scr = mk('rect', { x: x - 22, y, width: 44, height: 30, rx: 4, class: 'dev', 'stroke-width': 3 }, g);
     mk('rect', { x: x - 5, y: y + 30, width: 10, height: 5, fill: '#64748b' }, g); mk('rect', { x: x - 15, y: y + 35, width: 30, height: 4, rx: 2, fill: '#64748b' }, g);
-    mk('text', { x, y: y + 56, 'text-anchor': 'middle', style: 'font-weight:700' }, g, id);
-    TOPO.pc[id] = { scr, ip: mk('text', { x, y: y + 70, 'text-anchor': 'middle', class: 'mut mono', style: 'font-size:10px;font-family:Consolas,monospace' }, g, '') };
+    mk('text', { x, y: y + 58, 'text-anchor': 'middle', style: 'font-weight:700;font-size:18px' }, g, id);
+    TOPO.pc[id] = { scr, ip: mk('text', { x, y: y + 75, 'text-anchor': 'middle', class: 'mut mono', style: 'font-size:13.5px;font-family:Consolas,monospace' }, g, '') };
   }
   TOPO.badges = {};
   for (const key in LINKS) {
     const [sw, pn] = key.split(':'), [x, y] = BP[key];
     const g = mk('g', { class: 'b' }, gB);
-    const r = mk('rect', { x: x - 38, y: y - 9, width: 76, height: 18, rx: 9 }, g), t = mk('text', { x, y: y + 4, 'text-anchor': 'middle' }, g, '');
+    const r = mk('rect', { x: x - 54, y: y - 11, width: 108, height: 22, rx: 11 }, g), t = mk('text', { x, y: y + 5, 'text-anchor': 'middle' }, g, '');
     TOPO.badges[key] = { g, r, t };
   }
 }
@@ -1248,5 +1248,6 @@ function selfTest() {
 document.addEventListener('DOMContentLoaded', init);
 window.LAB = { get S() { return S; }, get PCS() { return PCS; }, sim, simRtr, exec, runScript, newSes, applySolved, loadChallenge, evalMissions, MISSIONS, get DONE() { return DONE; }, refresh, resetAll, eff, animate };
 </script>
+<script src="zoom.js?v=2"></script>
 </body>
 </html>

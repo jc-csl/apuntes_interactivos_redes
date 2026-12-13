@@ -1228,7 +1228,7 @@ const LABS = {
       SRV: { x: 880, y: 140, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
     },
     links: [['MLS', 'Gi0/1', 'R1', 'Gi0/0']],
-    labels: [[515, 125, 'Gi0/1 ↔ Gi0/0 · 10.0.0.0/30'], [790, 125, '172.16.0.0/24'], [185, 215, 'Fa0/1 · VLAN 10'], [480, 215, 'Fa0/2 · VLAN 20']],
+    labels: [[550, 178, 'Gi0/1 ↔ Gi0/0 · 10.0.0.0/30'], [808, 118, '172.16.0.0/24'], [185, 215, 'Fa0/1 · VLAN 10'], [480, 215, 'Fa0/2 · VLAN 20']],
     traces: [['PC10', 'PC20'], ['PC10', 'SRV'], ['PC20', 'SRV']],
     sol: {
       MLS: `ip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface gi0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`
@@ -1270,8 +1270,8 @@ const LABS = {
       INET: { x: 900, y: 100, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/1'] }
     },
     links: [['MLS1', 'Gi0/1', 'MLS2', 'Gi0/1'], ['MLS1', 'Gi0/2', 'R1', 'Gi0/0']],
-    labels: [[555, 85, 'Gi0/2 no switchport · 10.0.0.0/30'], [810, 85, '172.16.0.0/24'], [500, 200, 'troncal 802.1Q · Gi0/1 ↔ Gi0/1'],
-      [255, 62, 'Fa0/1 · VLAN 10'], [290, 165, 'Fa0/3 · VLAN 99'], [250, 335, 'Fa0/1 · VLAN 10'], [520, 335, 'Fa0/2 · VLAN 20']],
+    labels: [[575, 60, 'Gi0/2 no switchport · 10.0.0.0/30'], [828, 78, '172.16.0.0/24'], [530, 200, 'troncal 802.1Q · Gi0/1 ↔ Gi0/1'],
+      [255, 62, 'Fa0/1 · VLAN 10'], [300, 190, 'Fa0/3 · VLAN 99'], [222, 352, 'Fa0/1 · VLAN 10'], [545, 352, 'Fa0/2 · VLAN 20']],
     traces: [['PC3', 'PC1'], ['PC2', 'PC1'], ['PC3', 'SRV99'], ['PC2', 'INET']],
     sol: {
       MLS1: `interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\n no shutdown\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n no shutdown\ninterface vlan 99\n ip address 192.168.99.1 255.255.255.0\n no shutdown\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2`,
@@ -1403,7 +1403,7 @@ function mount(el, id) {
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
-        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Camino del ping</span></p></section>
+        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Camino del ping</span><span>🔍 clic en la red para ampliarla</span></p></section>
       <section class="lr-card"><h3>Enviar un ping</h3>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
@@ -1420,7 +1420,7 @@ function mount(el, id) {
         <div class="lr-sol" hidden>${devs.filter(d => lab.sol[d]).map(d => `<p><b>${d}</b> (configuración completa, en modo configuración):</p><pre>${esc(lab.sol[d])}</pre>`).join('')}
           <button type="button" class="btn primary" data-a="apply">Aplicar la solución</button></div>
 </section>
-      <section class="lr-card lr-term"><h3>Terminal IOS</h3>
+      <section class="lr-card lr-term"><div class="lr-head"><h3>Terminal IOS</h3><button type="button" class="btn" data-zoom-term aria-pressed="false">⛶ Ampliar terminal</button></div>
         <div class="lab-tabs" role="tablist">${devs.map(d => `<button type="button" role="tab" data-d="${d}">${d}</button>`).join('')}</div>
         <pre class="lr-screen" aria-live="polite"></pre>
         <div class="lr-in"><span class="lr-prompt"></span><input aria-label="Comando IOS" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
@@ -1521,8 +1521,10 @@ function drawTopo(box, lab, path) {
   const NSs = 'http://www.w3.org/2000/svg';
   const mk = (tag, a, p, txt) => { const e = document.createElementNS(NSs, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; p.appendChild(e); return e; };
   box.innerHTML = '';
-  const svg = mk('svg', { viewBox: '0 0 1000 440', class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
   const pos = n => lab.devices[n] || lab.hosts[n];
+  const P = Object.values(lab.devices).concat(Object.values(lab.hosts)).map(d => [d.x, d.y]).concat((lab.labels || []).map(([x, y]) => [x, y]));
+  const X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X) - 150, y0 = Math.min(...Y) - (path ? 70 : 45);
+  const svg = mk('svg', { viewBox: `${x0} ${y0} ${Math.max(...X) + 150 - x0} ${Math.max(...Y) + 80 - y0}`, class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
   const onPath = (a, b) => path && path.some((x, k) => (x === a && path[k + 1] === b) || (x === b && path[k + 1] === a));
   const edges = lab.links.map(([a, pa, b, , bend]) => [a, b, pa.slice(0, 2), bend || 0]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], 'LAN', 0]));
   const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'] };
@@ -1533,21 +1535,22 @@ function drawTopo(box, lab, path) {
     const cy = (A.y + B.y) / 2 + (bend ? (B.x - A.x) / Math.hypot(B.x - A.x, B.y - A.y) * bend * 2 : 0);
     mk('path', { d: `M${A.x},${A.y} Q${cx},${cy} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : col, 'stroke-width': hl ? 7 : w, 'stroke-dasharray': hl ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
   }
-  for (const [x, y, t] of lab.labels || []) mk('text', { x, y, 'text-anchor': 'middle', class: 'tm sm' }, svg, t);
   for (const [n, d] of Object.entries(lab.devices)) {
     const g = mk('g', { transform: `translate(${d.x},${d.y})` }, svg);
-    if (d.type === 'router') mk('circle', { r: 28, fill: '#0769ad' }, g);
-    else mk('rect', { x: -60, y: -24, width: 120, height: 48, rx: 6, fill: '#054a7a' }, g);
-    mk('text', { y: d.type === 'mls' ? -2 : 5, 'text-anchor': 'middle', class: 't', style: 'fill:#fff' }, g, n);
-    if (d.type === 'mls') mk('text', { y: 14, 'text-anchor': 'middle', class: 'xs', style: 'fill:#cfe6f5' }, g, 'switch multicapa');
+    if (d.type === 'router') mk('circle', { r: 36, fill: '#0769ad' }, g);
+    else mk('rect', { x: -92, y: -32, width: 184, height: 64, rx: 6, fill: '#054a7a' }, g);
+    mk('text', { y: d.type === 'mls' ? -2 : 8, 'text-anchor': 'middle', class: 't', style: 'fill:#fff' }, g, n);
+    if (d.type === 'mls') mk('text', { y: 21, 'text-anchor': 'middle', class: 'xs', style: 'fill:#cfe6f5' }, g, 'switch multicapa');
   }
   for (const [n, h] of Object.entries(lab.hosts)) {
     const g = mk('g', { transform: `translate(${h.x},${h.y})` }, svg);
     mk('rect', { x: -22, y: -16, width: 44, height: 30, rx: 4, fill: '#fff', stroke: '#0b2742', 'stroke-width': 2 }, g);
-    mk('text', { y: 32, 'text-anchor': 'middle', class: 't sm' }, g, n);
-    mk('text', { y: 46, 'text-anchor': 'middle', class: 'tm xs mono' }, g, h.ip);
+    mk('text', { y: 40, 'text-anchor': 'middle', class: 't sm' }, g, n);
+    mk('text', { y: 62, 'text-anchor': 'middle', class: 'tm xs mono' }, g, h.ip);
   }
-  if (path) mk('text', { x: 20, y: 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
+  // etiquetas de enlace encima de todo, con halo del color del fondo para que las líneas no las crucen
+  for (const [x, y, t] of lab.labels || []) mk('text', { x, y, 'text-anchor': 'middle', class: 'tm lk' }, svg, t);
+  if (path) mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
 }
 
 const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };

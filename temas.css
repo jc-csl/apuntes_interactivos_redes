@@ -139,9 +139,9 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lab-tabs button{font:600 .88rem var(--f-body);border:0;background:transparent;color:var(--ink);padding:.3em .8em;border-radius:4px;cursor:pointer}
 .lab-tabs button[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
 .lab-dev{border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;padding:10px}
-.lab-dev textarea{width:100%;min-height:15em;resize:vertical;background:var(--code-bg);color:var(--code-ink);border:0;border-radius:var(--r);padding:12px 14px;font:400 .88rem/1.5 var(--f-mono)}
+.lab-dev textarea{width:100%;min-height:22em;resize:vertical;background:var(--code-bg);color:var(--code-ink);border:0;border-radius:var(--r);padding:14px 16px;font:400 1.55rem/1.45 var(--f-mono)}
 .lab-dev .base{margin:0 0 .6em}
-.lab-dev .base pre{max-height:16em}
+.lab-dev .base pre{max-height:20em;font-size:1.15rem}
 .lab-actions{display:flex;gap:8px;flex-wrap:wrap;margin:.8em 0}
 .lab-out{display:grid;gap:10px}
 .lab-out:empty{display:none}

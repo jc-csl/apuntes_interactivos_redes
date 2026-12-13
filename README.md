@@ -35,3 +35,7 @@ Autocomprobación del laboratorio VLAN: abre `laboratorio.html#selftest` y mira 
 - `escenas-red.js`: animaciones de multicapa, RIP, OSPF y comparativa.
 - `lab-red.js`: analizador IOS, cálculo de rutas y laboratorios de los temas nuevos.
 - `style.css`, `scenes1-3.js`, `quiz.js`, `presentation.js`: apuntes de VLAN.
+
+## Licencia
+
+© Juan Carlos San Román · Centro San Luis. Material bajo licencia [Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/deed.es): se puede usar, copiar, modificar y compartir, también con fines comerciales, siempre que se cite al autor y se indique si se han hecho cambios. Ver `LICENSE`.

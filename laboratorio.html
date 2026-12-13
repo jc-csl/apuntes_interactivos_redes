@@ -25,6 +25,8 @@ button{background:#22304f;border:1px solid #3a4c74;border-radius:8px;padding:7px
 button:hover:not(:disabled){background:#2d4068}
 button.primary{background:#2563b8;border-color:#4c91e6;color:#fff}
 button.danger{background:#5b1f27;border-color:#8b2c38}
+.home-btn{background:#22304f;border:1px solid #3a4c74;border-radius:8px;padding:7px 12px;font-weight:600;font-size:.85rem;color:var(--ink);text-decoration:none}
+.home-btn:hover{background:#2d4068}
 :focus-visible{outline:3px solid #7dd3fc;outline-offset:3px}
 select,input[type=text],input[type=number]{background:#0d1626;border:1px solid #3a4c74;border-radius:6px;padding:4px 8px;font-size:.9rem}
 select:disabled,input:disabled{opacity:.45}
@@ -102,9 +104,10 @@ pre{margin:0}
 <header class="hero">
   <div>
     <h1>🧪 Laboratorio VLAN · simulador interactivo</h1>
-    <p>Configura la red en la <b>terminal IOS</b> y comprueba la conectividad. <a class="back-link" href="vlan.html">← Volver a los apuntes</a> · <a class="back-link" href="index.html">Inicio redes</a></p>
+    <p>Configura la red en la <b>terminal IOS</b> y comprueba la conectividad. <a class="back-link" href="vlan.html">← Volver a los apuntes</a></p>
   </div>
   <div class="hbtns">
+    <a class="home-btn" href="index.html">⌂ Inicio</a>
     <label style="font-size:.82rem;color:var(--mute)">Velocidad animación
       <select id="spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
     <button id="fullscreen-toggle" type="button" aria-pressed="false">⛶ Pantalla completa</button>

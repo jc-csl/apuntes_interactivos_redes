@@ -18,9 +18,9 @@ Abre `index.html` en el navegador (no necesita servidor ni dependencias). Versi�
 
 ## Laboratorios de los temas nuevos
 
-Cada laboratorio tiene la misma disposición que el laboratorio VLAN: arriba la topología y el panel de ping (camino de ida y vuelta resaltado); abajo las tareas, que se marcan solas, y una terminal IOS con letra grande y una pestaña por equipo (modos `>`, `#`, `(config)#`, `(config-if)#`…, abreviaturas, `?`, historial con ↑/↓ y salida de los `show` al momento). *Pista / solución* muestra y aplica la solución; la solución comentada está también en un desplegable.
+Cada laboratorio tiene la misma disposición que el laboratorio VLAN: arriba la topología y el panel de ping (camino de ida y vuelta resaltado); abajo las tareas, que se marcan solas, y una terminal IOS con letra grande y una pestaña por equipo (modos `>`, `#`, `(config)#`, `(config-if)#`…, abreviaturas, `?`, historial con ↑/↓ y salida de los `show` al momento). Los equipos empiezan sin configurar: el alumno pone también nombre, IP, VLAN, puertos y rutas de vuelta, y esas tareas salen de la solución. *Pista / solución* muestra la configuración completa y la carga en la terminal; la solución comentada está también en un desplegable.
 
-Lo escrito se guarda en el navegador (`localStorage`). El simulador (`lab-red.js`) calcula rutas conectadas, estáticas, RIP (saltos) y OSPF (Dijkstra con coste = referencia / ancho de banda) en un área; no simula temporizadores ni el resumen automático de RIP.
+Lo escrito se guarda en el navegador (`localStorage`). El simulador (`lab-red.js`) calcula rutas conectadas, estáticas, RIP (saltos) y OSPF (Dijkstra con coste = referencia / ancho de banda) en un área, y además ACL estándar y extendidas, NAT/PAT, pools DHCP, SSH, enlaces serie con HDLC/PPP (PAP y CHAP), HSRP, EtherChannel y port-security a nivel de comandos y `show`; no simula temporizadores ni el resumen automático de RIP.
 
 Autocomprobación del simulador: `node lab-red.test.js` (debe mostrar `lab-red: OK`).
 Autocomprobación del laboratorio VLAN: abre `laboratorio.html#selftest` y mira la consola (`selftest: OK`).

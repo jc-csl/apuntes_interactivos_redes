@@ -422,14 +422,14 @@ function newSes(name) { return { name, mode: 'user', ctx: null, hist: [], hi: 0,
 function P(ses, t, c) { ses.out.push({ t, c: c || '' }); if (ses.out.length > 700) ses.out.shift(); }
 function promptOf(ses) {
   const h = S[ses.name].hostname;
-  const m = { user: '>', priv: '#', cfg: '(config)#', cfgvlan: '(config-vlan)#', cfgsub: '(config-subif)#', cfgline: '(config-line)#' }[ses.mode];
+  const m = { user: '>', priv: '#', cfg: '(config)#', cfgvlan: '(config-vlan)#', cfgsub: '(config-subif)#', cfgline: '(config-line)#', cfgacl: ses.aclStd ? '(config-std-nacl)#' : '(config-ext-nacl)#', cfgdhcp: '(dhcp-config)#' }[ses.mode];
   if (m) return h + m;
   return h + (ses.ctx && ses.ctx.ports && ses.ctx.ports.length > 1 ? '(config-if-range)#' : '(config-if)#');
 }
 const CMDS = [];
 const run = (x, line) => { const r = matchCmd(x.D.type, x.mode === 'user' ? 'user' : 'priv', line.split(' ')); if (r.d) r.d.fn(x); };
 function C(modes, pat, fn, dev) { CMDS.push({ modes: modes.split(' '), toks: pat.split(' '), fn, dev: dev || '*' }); }
-const GC = 'cfg cfgif cfgvlan cfgsub cfgsvi cfgline';
+const GC = 'cfg cfgif cfgvlan cfgsub cfgsvi cfgline cfgacl cfgdhcp';
 const kwMatch = (kw, inp) => kw.startsWith(inp.toLowerCase());
 function tryDef(d, toks) {
   const p = d.toks; let k = 0, score = 0; const args = {};
@@ -481,7 +481,7 @@ function exec(name, line, sesIn) {
     P(ses, ' '.repeat(pr.length + 1 + pos) + '^', 'err');
     P(ses, "% Invalid input detected at '^' marker.", 'err'); return;
   }
-  r.d.fn({ ses, name, D, a: r.args, P: (t, c) => P(ses, t, c), mode });
+  r.d.fn({ ses, name, D, a: r.args, P: (t, c) => P(ses, t, c), mode, line });
 }
 function runScript(name, lines) { const ses = newSes(name); ses.mode = 'priv'; lines.forEach(l => exec(name, l, ses)); return ses; }
 
@@ -516,7 +516,7 @@ C('priv', 'disable', x => { x.ses.mode = 'user'; });
 C('priv', 'configure terminal', x => { x.P('Enter configuration commands, one per line.  End with CNTL/Z.', 'info'); x.ses.mode = 'cfg'; });
 C('user priv', 'exit', x => { x.ses.mode = 'user'; });
 C('cfg', 'exit', x => { x.ses.mode = 'priv'; });
-C('cfgif cfgvlan cfgsub cfgsvi cfgline', 'exit', x => { x.ses.mode = 'cfg'; x.ses.ctx = null; });
+C('cfgif cfgvlan cfgsub cfgsvi cfgline cfgacl cfgdhcp', 'exit', x => { x.ses.mode = 'cfg'; x.ses.ctx = null; });
 C(GC, 'end', x => { x.ses.mode = 'priv'; x.ses.ctx = null; });
 C(GC, 'hostname <n>', x => { x.D.hostname = x.a.n; });
 const saveCfg = x => { x.P('Destination filename [startup-config]?', 'info'); x.P('Building configuration...', 'info'); x.P('[OK]', 'info'); };
@@ -645,21 +645,43 @@ C('priv', 'show running-config', x => {
   PORT_ORDER.forEach(pn => { const l = ifLines(x.name, pn); if (l.length) { L.push('interface ' + ifFull(pn)); l.forEach(s => L.push(' ' + s)); L.push('!'); } });
   Object.entries(x.D.svis || {}).forEach(([v, o]) => { L.push('interface Vlan' + v); if (o.desc) L.push(' description ' + o.desc); L.push(o.ip ? ` ip address ${o.ip} ${o.mask}` : ' no ip address'); if (o.shut) L.push(' shutdown'); L.push('!'); });
   if (x.D.gw) L.push('ip default-gateway ' + x.D.gw, '!');
-  L.push('! (se omiten las interfaces con valores por defecto)', 'end'); L.forEach(s => x.P(s));
+  L.push(...extraLines(x.D), '! (se omiten las interfaces con valores por defecto)', 'end'); L.forEach(s => x.P(s));
 }, 'sw');
 
 /* ---- comandos IOS aceptados sin efecto en el simulador (como en un equipo real, no dan error) ---- */
 const noop = () => {};
-['spanning-tree <x...>', 'no spanning-tree <x...>', 'no ip domain-lookup', 'ip domain-name <x...>', 'ip domain-lookup', 'enable secret <x...>', 'enable password <x...>',
- 'banner <x...>', 'service <x...>', 'no service <x...>', 'username <x...>', 'cdp run', 'no cdp run', 'lldp run', 'clock timezone <x...>', 'logging <x...>', 'ip ssh <x...>', 'crypto <x...>', 'vtp <x...>']
-  .forEach(p => C(GC, p, noop));
-['duplex <x...>', 'speed <x...>', 'mdix auto', 'cdp enable', 'no cdp enable', 'switchport port-security <x...>', 'no switchport port-security <x...>', 'switchport voice vlan <x...>', 'storm-control <x...>']
-  .forEach(p => C('cfgif', p, noop, 'sw'));
-['duplex <x...>', 'speed <x...>', 'cdp enable', 'no cdp enable']
-  .forEach(p => C('cfgif', p, noop, 'rtr'));
-C(GC, 'line <x...>', x => { x.ses.mode = 'cfgline'; x.ses.ctx = null; });
-['password <x...>', 'login', 'login local', 'no login', 'logging synchronous', 'exec-timeout <x...>', 'transport input <x...>', 'history size <x...>']
-  .forEach(p => C('cfgline', p, noop));
+// comandos aceptados sin efecto en la simulación, pero que se guardan y salen en show running-config (en su interfaz, line, ACL o pool)
+function ctxHdr(ses) {
+  const c = ses.ctx || {};
+  if (ses.mode === 'cfg') return '';
+  if (c.ports) return 'interface ' + (c.ports.length > 1 ? 'range ' + c.ports.join(',') : ifFull(c.ports[0]));
+  if (c.rif || c.sub) return 'interface ' + rFull(c.rif || c.sub);
+  if (c.svi) return 'interface Vlan' + c.svi;
+  return ses.hdr || '';
+}
+const keep = x => { const k = ctxHdr(x.ses), E = x.D.extra = x.D.extra || {}; (E[k] = E[k] || []).push(x.line.trim()); };
+const enter = (mode, extra) => x => { keep(x); x.ses.mode = mode; x.ses.ctx = null; x.ses.hdr = x.line.trim(); Object.assign(x.ses, extra || {}); };
+const extraLines = D => Object.entries(D.extra || {}).flatMap(([h, l]) => h ? (h.startsWith('interface') || h.startsWith('line') || h.startsWith('ip ') ? [h, ...l.map(s => ' ' + s), '!'] : []) : [...l, '!']);
+['spanning-tree <x...>', 'no spanning-tree <x...>', 'no ip domain-lookup', 'ip domain-name <x...>', 'ip domain lookup', 'ip domain-lookup', 'enable secret <x...>', 'enable password <x...>',
+ 'banner <x...>', 'service <x...>', 'no service <x...>', 'username <x...>', 'no username <x...>', 'cdp run', 'no cdp run', 'lldp run', 'clock timezone <x...>', 'logging <x...>', 'ip ssh <x...>', 'crypto <x...>', 'vtp <x...>',
+ 'access-list <x...>', 'no access-list <x...>', 'ip dhcp excluded-address <x...>', 'no ip dhcp <x...>', 'ip dhcp snooping <x...>', 'ntp <x...>', 'snmp-server <x...>', 'ipv6 <x...>', 'errdisable <x...>', 'mac address-table <x...>', 'no ip access-list <x...>']
+  .forEach(p => C(GC, p, keep));
+['ip nat <x...>', 'no ip nat <x...>'].forEach(p => C(GC, p, keep, 'rtr'));
+C(GC, 'ip access-list standard <n>', enter('cfgacl', { aclStd: true }));
+C(GC, 'ip access-list extended <n>', enter('cfgacl', { aclStd: false }));
+C(GC, 'ip dhcp pool <n>', enter('cfgdhcp'));
+['permit <x...>', 'deny <x...>', 'remark <x...>', 'no <x...>'].forEach(p => C('cfgacl', p, keep));
+['network <x...>', 'default-router <x...>', 'dns-server <x...>', 'domain-name <x...>', 'lease <x...>', 'option <x...>'].forEach(p => C('cfgdhcp', p, keep));
+['duplex <x...>', 'speed <x...>', 'mdix auto', 'cdp enable', 'no cdp enable', 'switchport port-security <x...>', 'no switchport port-security <x...>', 'switchport voice vlan <x...>', 'storm-control <x...>',
+ 'channel-group <x...>', 'no channel-group', 'channel-protocol <x...>', 'ip dhcp snooping <x...>']
+  .forEach(p => C('cfgif', p, keep, 'sw'));
+['duplex <x...>', 'speed <x...>', 'cdp enable', 'no cdp enable', 'ip access-group <x...>', 'no ip access-group <x...>', 'ip nat inside', 'ip nat outside', 'no ip nat <x...>', 'ip helper-address <x...>', 'no ip helper-address <x...>',
+ 'encapsulation ppp', 'encapsulation hdlc', 'clock rate <x...>', 'no clock rate', 'ppp <x...>', 'no ppp <x...>', 'standby <x...>', 'no standby <x...>', 'bandwidth <x...>']
+  .forEach(p => C('cfgif cfgsub', p, keep, 'rtr'));
+['ip access-group <x...>', 'ip helper-address <x...>', 'standby <x...>'].forEach(p => C('cfgsvi', p, keep, 'sw'));
+C(GC, 'line <x...>', enter('cfgline'));
+['password <x...>', 'login', 'login local', 'no login', 'logging synchronous', 'exec-timeout <x...>', 'transport input <x...>', 'history size <x...>', 'access-class <x...>', 'privilege level <x...>', 'no password']
+  .forEach(p => C('cfgline', p, keep));
 C('priv', 'clock set <x...>', noop);
 C('user priv', 'show clock', x => x.P('*' + new Date().toTimeString().slice(0, 8) + '.000 UTC ' + new Date().toDateString()));
 C('user priv', 'show version', x => x.P(x.D.type === 'sw' ? 'Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4 · simulador' : 'Cisco IOS Software, C1900 Software (C1900-UNIVERSALK9-M), Version 15.1(4)M4 · simulador'));
@@ -738,7 +760,7 @@ C('priv', 'show running-config', x => {
   const g = x.D.ifs['G0/0']; L.push('interface GigabitEthernet0/0'); if (g.desc) L.push(' description ' + g.desc);
   L.push(g.ip ? ` ip address ${g.ip} ${g.mask}` : ' no ip address', ' duplex auto', ' speed auto'); if (g.shut) L.push(' shutdown'); L.push('!');
   Object.keys(x.D.subs).forEach(n => { const s = x.D.subs[n]; L.push('interface ' + rFull(n)); if (s.desc) L.push(' description ' + s.desc); if (s.vid != null) L.push(` encapsulation dot1Q ${s.vid}${s.native ? ' native' : ''}`); L.push(s.ip ? ` ip address ${s.ip} ${s.mask}` : ' no ip address'); if (s.shut) L.push(' shutdown'); L.push('!'); });
-  L.push('end'); L.forEach(s => x.P(s));
+  L.push(...extraLines(x.D), 'end'); L.forEach(s => x.P(s));
 }, 'rtr');
 C('user priv', 'show ip route <f...>', x => run(x, 'show ip route'), 'rtr');
 C('user priv', 'traceroute <ip>', x => {
@@ -1212,8 +1234,13 @@ function selfTest() {
   ok(DONE.size === MISSIONS.length, `tras aplicar la solución: ${DONE.size}/${MISSIONS.length} misiones`);
   // comandos abreviados (como los escribe el alumno): ninguno debe dar error
   const abbr = { S1: ['conf t', 'vl 30', 'na PRUEBA', 'int ran fa0/5 - 6', 'sw mo acc', 'sw acc vl 30', 'do sh vl br', 'end', 'sh run', 'sh int tr'],
-    R1: ['conf t', 'int g0/0.30', 'enc dot 30', 'ip add 192.168.30.1 255.255.255.0', 'end', 'sh ip int br', 'sh ip ro'] };
+    R1: ['conf t', 'int g0/0.30', 'enc dot 30', 'ip add 192.168.30.1 255.255.255.0', 'ip nat inside', 'ip access-group 10 in', 'ip helper-address 10.0.0.5', 'exit',
+      'access-list 10 permit 192.168.0.0 0.0.255.255', 'ip access-list extended WEB', 'permit tcp any any eq 80', 'exit', 'ip nat inside source list 10 interface g0/0 overload',
+      'ip dhcp excluded-address 192.168.10.1', 'ip dhcp pool V10', 'network 192.168.10.0 255.255.255.0', 'default-router 192.168.10.1', 'exit',
+      'ip domain-name clase.local', 'crypto key generate rsa modulus 1024', 'username admin secret cisco', 'line vty 0 4', 'login local', 'transport input ssh', 'end', 'sh ip int br', 'sh ip ro'] };
   for (const d in abbr) { const e = runScript(d, abbr[d]).out.filter(o => o.c === 'err'); ok(!e.length, `${d}: abreviaturas con error: ${e.map(o => o.t).join(' / ')}`); }
+  const rc = runScript('R1', ['show running-config']).out.map(o => o.t).join('\n');
+  ok(rc.includes('ip access-list extended WEB') && rc.includes(' permit tcp any any eq 80') && rc.includes(' ip nat inside'), 'show running-config sin los comandos de ACL/NAT');
   resetAll();
   console[fails.length ? 'error' : 'log']('selftest:', fails.length ? fails.join(' | ') : 'OK');
   return fails;

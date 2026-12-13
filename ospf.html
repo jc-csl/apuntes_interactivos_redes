@@ -180,8 +180,9 @@ S* 0.0.0.0/0 [1/0] via 10.0.12.2</pre>
 <section class="slide" id="lab" data-tab="Laboratorio">
   <div class="kicker">Laboratorio</div>
   <h2>Configura OSPF en el triángulo</h2>
-  <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Las interfaces ya tienen IP.</p>
+  <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
+    <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>, también el serie (las direcciones están en la topología).</li>
     <li>En R1, R2 y R3: proceso OSPF 1 con router-id <code>1.1.1.1</code>, <code>2.2.2.2</code> y <code>3.3.3.3</code>.</li>
     <li>Referencia de ancho de banda 1000 en los tres.</li>
     <li>Anuncia las redes de cada router en el área 0 con su wildcard.</li>
@@ -227,7 +228,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=9"></script>
+<script src="lab-red.js?v=10"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>

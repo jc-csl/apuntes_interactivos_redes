@@ -1,7 +1,7 @@
 'use strict';
 /* Autocomprobación del simulador: node lab-red.test.js */
 const assert = require('assert');
-const { build, LABS, showRoute, parse, normIf, cliLine, promptOf } = require('./lab-red.js');
+const { build, LABS, showRoute, parse, normIf, cliLine, promptOf, runShow } = require('./lab-red.js');
 
 const allOk = (id, texts) => LABS[id].checks(build(LABS[id], texts)).filter(c => !c[0]).map(c => c[1]);
 
@@ -110,13 +110,50 @@ assert.deepStrictEqual([...parse('int g0/1\n sw tr all vl 10,20-22').ifs['Gi0/1'
   assert.ok(run('do sh ip int br')[0][0].includes('Vlan10'));
   run('end'); assert.strictEqual(promptOf('MLS', st), 'MLS#');
   assert.ok(run('sh ip route')[0][0].includes('S*'));
-  assert.deepStrictEqual(allOk('multicapa', { MLS: st.text }), []);
+  assert.deepStrictEqual(allOk('multicapa', { MLS: st.text, R1: LABS.multicapa.sol.R1 }), []);
+}
+// ACL: estándar numerada (salida) y extendida con nombre que solo corta el echo
+{ const L = LABS.rip, sol = L.sol;
+  const n1 = build(L, { ...sol, R3: sol.R3 + '\naccess-list 10 deny host 192.168.1.10\naccess-list 10 permit any\ninterface gi0/2\n ip access-group 10 out' });
+  assert.ok(!n1.ping('PCA', 'PCC').ok && n1.ping('PCA', 'PCC').why.includes('ACL 10')); assert.ok(n1.ping('PCB', 'PCC').ok);
+  const n2 = build(L, { ...sol, R1: sol.R1 + '\nip access-list extended NOPING\n deny icmp any host 192.168.3.10 echo\n permit ip any any\ninterface gi0/2\n ip access-group NOPING in' });
+  assert.ok(!n2.ping('PCA', 'PCC').ok); assert.ok(n2.ping('PCA', 'PCB').ok); assert.ok(n2.ping('PCC', 'PCA').ok); // la respuesta (echo-reply) sí pasa
+  assert.ok(runShow(n2, L, 'R1', 'sh access-lists', '').includes('10 deny icmp any host 192.168.3.10 echo'));
+  const bad = parse('access-list 10 permit tcp any any\naccess-list 100 permit icmp any\nip access-list standard X\n permit any any'); assert.strictEqual(bad.warn.length, 3);
+}
+// PPP: encapsulación distinta tira el enlace serie; CHAP con usuarios y misma contraseña lo levanta
+{ const L = LABS.ospf, sol = L.sol, ppp = (pw3) => ({ ...sol, R1: sol.R1 + '\nusername R3 password cisco\ninterface s0/0/0\n encapsulation ppp\n ppp authentication chap', R3: sol.R3 + `\nusername R1 password ${pw3}\ninterface s0/0/0\n encapsulation ppp\n ppp authentication chap` });
+  const half = build(L, { ...sol, R1: sol.R1 + '\ninterface s0/0/0\n encapsulation ppp' });
+  assert.ok(half.serial['R1|Se0/0/0'].includes('encapsulación') && !half.D.R1.l3.some(i => i.name === 'Se0/0/0'));
+  assert.ok(runShow(half, L, 'R1', 'sh ip int br', '').split('\n').some(l => l.startsWith('Serial0/0/0') && /up\s+down$/.test(l)));
+  assert.strictEqual(build(L, ppp('cisco')).serial['R1|Se0/0/0'], 'up');
+  assert.ok(build(L, ppp('otra')).serial['R1|Se0/0/0'].includes('CHAP'));
+}
+// NAT (PAT): sin rutas de vuelta en R1, el ping al servidor solo funciona con NAT en el MLS
+{ const L = LABS.multicapa, noBack = 'no ip route 192.168.10.0 255.255.255.0 10.0.0.1\nno ip route 192.168.20.0 255.255.255.0 10.0.0.1';
+  assert.ok(!build(L, { MLS: L.sol.MLS, R1: L.sol.R1 + '\n' + noBack }).ping('PC10', 'SRV').ok);
+  const nat = L.sol.MLS + '\naccess-list 1 permit 192.168.0.0 0.0.255.255\ninterface vlan 10\n ip nat inside\ninterface vlan 20\n ip nat inside\ninterface gi0/1\n ip nat outside\nip nat inside source list 1 interface gi0/1 overload';
+  const n = build(L, { MLS: nat, R1: L.sol.R1 + '\n' + noBack });
+  assert.ok(n.ping('PC10', 'SRV').ok && n.ping('PC10', 'PC20').ok);
+  assert.ok(runShow(n, L, 'MLS', 'show ip nat translations', '').includes('10.0.0.1'));
+}
+// DHCP, SSH y modos nuevos de la terminal
+{ const c = parse('ip dhcp excluded-address 192.168.1.1 192.168.1.10\nip dhcp pool LAN\n network 192.168.1.0 255.255.255.0\n default-router 192.168.1.1\n dns-server 8.8.8.8\nexit\n' +
+    'crypto key generate rsa\nhostname R1\nip domain-name clase.local\ncrypto key generate rsa modulus 1024\nip ssh version 2\nusername admin secret cisco\nline vty 0 4\n login local\n transport input ssh\nservice password-encryption\nenable secret clase');
+  assert.deepStrictEqual(c.warn.length, 1); // la primera crypto, sin dominio
+  assert.ok(c.dhcp.pools.LAN.gw === '192.168.1.1' && c.rsa === 1024 && c.sshVer === 2 && c.lines.vty.login === 'local' && c.users.admin.secret);
+  const lab = LABS.rip, st = { text: '', mode: 'priv' }, run = l => cliLine(lab, 'R1', st, l, () => build(lab, { R1: st.text }));
+  run('conf t'); run('ip access-list standard GESTION'); assert.strictEqual(promptOf('R1', st), 'R1(config-std-nacl)#');
+  run('exit'); run('ip dhcp pool P'); assert.strictEqual(promptOf('R1', st), 'R1(dhcp-config)#');
+  run('exit'); run('int g0/0.10'); assert.strictEqual(promptOf('R1', st), 'R1(config-subif)#');
+  assert.strictEqual(run('encapsulation dot1Q 10').length, 0);
+  run('end'); assert.ok(run('show run').some(([x]) => x.includes('encapsulation dot1Q 10')));
 }
 // estática flotante (DA 130) no gana a OSPF (110); sin OSPF sí se usa
 { const flo = 'ip route 192.168.3.0 255.255.255.0 10.0.13.2 130';
   const n1 = build(LABS.ospf, Object.assign({}, LABS.ospf.sol, { R1: LABS.ospf.sol.R1 + '\n' + flo }));
   assert.ok(n1.routes.R1.some(r => r.t === 'O' && r.len === 24 && r.net === 0xC0A80300));
-  const n2 = build(LABS.ospf, { R1: flo });
+  const n2 = build(LABS.ospf, { R1: LABS.ospf.sol.R1.split('\nrouter ospf')[0] + '\n' + flo });
   const r = n2.routes.R1.find(r => r.net === 0xC0A80300);
   assert.ok(r && r.t === 'S' && r.ad === 130);
   assert.ok(showRoute(n2, 'R1').includes('S       192.168.3.0/24 [130/0] via 10.0.13.2'));
@@ -130,7 +167,7 @@ assert.deepStrictEqual([...parse('int g0/1\n sw tr all vl 10,20-22').ifs['Gi0/1'
   assert.ok(runShow(n, L, 'R1', 'sh ip prot', '').includes('Router ID 1.1.1.1'));
   assert.ok(runShow(n, L, 'R1', 'sh ip os nei', '').includes('2.2.2.2'));
   assert.ok(runShow(n, L, 'R1', 'sh ip os int br', '').includes('Se0/0/0'));
-  assert.ok(runShow(n, L, 'R1', 'sh cdp nei', '').startsWith('% El simulador no muestra'));
+  assert.ok(runShow(n, L, 'R1', 'sh cdp nei', '').includes('R2')); assert.ok(runShow(n, L, 'R1', 'sh ipv6 int br', '').startsWith('% El simulador no muestra'));
   const m = build(LABS.multicapa2, LABS.multicapa2.sol), M = LABS.multicapa2;
   assert.ok(/^10\s+VENTAS\s+active\s+Fa0\/1/m.test(runShow(m, M, 'MLS2', 'sh vl br', '')));
   assert.ok(runShow(m, M, 'MLS1', 'sh int tr', '').includes('trunking'));

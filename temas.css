@@ -203,6 +203,8 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lab-topo svg .tm{fill:var(--muted)!important}
 .lab-topo svg text{font-size:25px}.lab-topo svg .sm{font-size:23px}.lab-topo svg .xs{font-size:19px}
 .lab-topo svg .ep{font-size:17px;paint-order:stroke;stroke:var(--surface-2);stroke-width:6px;stroke-linejoin:round}.lab-topo svg .ep.t{fill:#0769ad}
+.lab-topo svg .mv{cursor:move;touch-action:none}.lab-topo svg .mv:hover text{fill:#c0267a!important}
+.lr-legend .lr-etq{padding:2px 10px;font-size:.85em}
 .lab-topo svg .lk{font-size:20px;paint-order:stroke;stroke:var(--surface-2);stroke-width:6px;stroke-linejoin:round}
 /* zoom de topologías (zoom.js) */
 .lab-topo,#topo{cursor:zoom-in}

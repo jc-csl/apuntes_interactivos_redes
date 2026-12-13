@@ -1403,7 +1403,7 @@ function mount(el, id) {
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
-        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Camino del ping</span><span>🔍 clic en la red para ampliarla</span></p></section>
+        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Camino del ping</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
       <section class="lr-card"><h3>Enviar un ping</h3>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
@@ -1504,6 +1504,8 @@ function mount(el, id) {
     path = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); prevDone = null;
     save(); refresh(); renderTerm();
   };
+  $('.lab-topo').dataset.k = 'lab-red-textos:' + id;
+  $('.lr-etq').onclick = () => { try { localStorage.removeItem('lab-red-textos:' + id); } catch (e) { /* sin almacenamiento */ } drawTopo($('.lab-topo'), lab, path); };
   refresh(); renderTerm();
   // pantalla grande (proyector): los 4 paneles llenan lo que queda de ventana bajo la barra, las pestañas y el enunciado
   const fit = () => {
@@ -1528,14 +1530,21 @@ function drawTopo(box, lab, path) {
   const onPath = (a, b) => path && path.some((x, k) => (x === a && path[k + 1] === b) || (x === b && path[k + 1] === a));
   const edges = lab.links.map(([a, pa, b, , bend]) => [a, b, pa.slice(0, 2), bend || 0]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], 'LAN', 0]));
   const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'] };
+  // lo que ya ocupa sitio (cajas de equipos, PCs y textos; puntos de las líneas), para buscar huecos a los textos
+  const boxes = [], pts = [], W = Math.max(...X) + 150 - x0, H = Math.max(...Y) + 80 - y0;
+  const curve = (A, B, bend) => {
+    const len = Math.hypot(B.x - A.x, B.y - A.y), nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
+    const C = { x: (A.x + B.x) / 2 + nx * bend * 2, y: (A.y + B.y) / 2 + ny * bend * 2 };
+    return { len, nx, ny, C, at: t => ({ x: (1 - t) ** 2 * A.x + 2 * (1 - t) * t * C.x + t * t * B.x, y: (1 - t) ** 2 * A.y + 2 * (1 - t) * t * C.y + t * t * B.y }) };
+  };
   for (const [a, b, t, bend] of edges) {
-    const A = pos(a), B = pos(b), hl = onPath(a, b) && !bend, [col, w, dash] = STY[t] || STY.Gi;
+    const A = pos(a), B = pos(b), hl = onPath(a, b) && !bend, [col, w, dash] = STY[t] || STY.Gi, k = curve(A, B, bend);
     // enlace paralelo (bend): curva para que no tape al otro enlace entre los mismos equipos
-    const cx = (A.x + B.x) / 2 + (bend ? (A.y - B.y) / Math.hypot(B.x - A.x, B.y - A.y) * bend * 2 : 0);
-    const cy = (A.y + B.y) / 2 + (bend ? (B.x - A.x) / Math.hypot(B.x - A.x, B.y - A.y) * bend * 2 : 0);
-    mk('path', { d: `M${A.x},${A.y} Q${cx},${cy} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : col, 'stroke-width': hl ? 7 : w, 'stroke-dasharray': hl ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
+    mk('path', { d: `M${A.x},${A.y} Q${k.C.x},${k.C.y} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : col, 'stroke-width': hl ? 7 : w, 'stroke-dasharray': hl ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
+    for (let i = 0, n = Math.ceil(k.len / 12); i <= n; i++) { const p = k.at(i / n); pts.push([p.x, p.y]); }
   }
   for (const [n, d] of Object.entries(lab.devices)) {
+    boxes.push(d.type === 'mls' ? [d.x - 96, d.y - 36, d.x + 96, d.y + 36] : [d.x - 40, d.y - 40, d.x + 40, d.y + 40]);
     const g = mk('g', { transform: `translate(${d.x},${d.y})` }, svg);
     if (d.type === 'router') mk('circle', { r: 36, fill: '#0769ad' }, g);
     else mk('rect', { x: -92, y: -32, width: 184, height: 64, rx: 6, fill: '#054a7a' }, g);
@@ -1543,51 +1552,93 @@ function drawTopo(box, lab, path) {
     if (d.type === 'mls') mk('text', { y: 21, 'text-anchor': 'middle', class: 'xs', style: 'fill:#cfe6f5' }, g, 'switch multicapa');
   }
   for (const [n, h] of Object.entries(lab.hosts)) {
+    boxes.push([h.x - 72, h.y - 20, h.x + 72, h.y + 68]);
     const g = mk('g', { transform: `translate(${h.x},${h.y})` }, svg);
     mk('rect', { x: -22, y: -16, width: 44, height: 30, rx: 4, fill: '#fff', stroke: '#0b2742', 'stroke-width': 2 }, g);
     mk('text', { y: 40, 'text-anchor': 'middle', class: 't sm' }, g, n);
     mk('text', { y: 62, 'text-anchor': 'middle', class: 'tm xs mono' }, g, h.ip);
   }
+  // textos movibles con el ratón: su desplazamiento se guarda por laboratorio en este navegador
+  let moved = {};
+  try { moved = JSON.parse(localStorage.getItem(box.dataset.k) || '{}'); } catch (e) { moved = {}; }
+  const grp = k => { const o = moved[k] || [0, 0]; return mk('g', { class: 'mv', 'data-k': k, 'data-o': o, transform: `translate(${o})` }, svg); };
+  const tw = (s, fs) => s.length * fs * 0.6;
   // etiquetas de enlace encima de todo, con halo del color del fondo para que las líneas no las crucen
-  for (const [x, y, t] of lab.labels || []) mk('text', { x, y, 'text-anchor': 'middle', class: 'tm lk' }, svg, t);
+  (lab.labels || []).forEach(([x, y, t], i) => { boxes.push([x - tw(t, 20) / 2, y - 20, x + tw(t, 20) / 2, y + 6]); mk('text', { x, y, 'text-anchor': 'middle', class: 'tm lk' }, grp('red' + i), t); });
+  const ov = (b, c) => Math.max(0, Math.min(b[2], c[2]) - Math.max(b[0], c[0])) * Math.max(0, Math.min(b[3], c[3]) - Math.max(b[1], c[1]));
+  const cost = b => boxes.reduce((s, c) => s + ov(b, c), 0) * 4 + pts.filter(([x, y]) => x > b[0] && x < b[2] && y > b[1] && y < b[3]).length * 120
+    + ((b[2] - b[0]) * (b[3] - b[1]) - ov(b, [x0, y0, x0 + W, y0 + H])) * 8;
+  // prueba varias posiciones a lo largo del enlace y a los dos lados, y se queda con la que menos pisa
+  const place = (k, cv, ts, pref, lines) => {
+    let best = null;
+    ts.forEach((t, i) => [pref, -pref].forEach((s, j) => [0, 14].forEach(ex => {
+      const P = cv.at(t), kk = s * cv.nx, anchor = kk > 0.35 ? 'start' : kk < -0.35 ? 'end' : 'middle', off = (anchor === 'middle' ? 30 : 16) + ex;
+      const x = P.x + s * cv.nx * off, y = P.y + s * cv.ny * off + (anchor === 'middle' ? 0 : 6) - 3;
+      const w = Math.max(...lines.map(([tx, , fs]) => tw(tx, fs))), bx = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+      const b = [bx - 10, y - 0.8 * lines[0][2] - 6, bx + w + 10, y + 20 * (lines.length - 1) + 11];
+      const c = cost(b) + i * 40 + j * 90 + ex * 2;
+      if (!best || c < best.c) best = { c, x, y, anchor, b };
+    })));
+    boxes.push(best.b);
+    const g = grp(k), [p, q, r, u] = best.b;
+    mk('rect', { x: p + 6, y: q + 4, width: r - p - 12, height: u - q - 8, fill: 'transparent' }, g); // se agarra también entre las dos líneas
+    lines.forEach(([tx, cl], i) => mk('text', { x: best.x, y: best.y + 20 * i, 'text-anchor': best.anchor, class: cl }, g, tx));
+  };
   // interfaz e IP a configurar en cada extremo de enlace, sacadas de la solución (así coinciden con lo que se corrige)
   const cfgs = lab._cfgs || (lab._cfgs = Object.fromEntries(Object.entries(lab.sol).map(([n, t]) => [n, parse(t)])));
   const ifOf = (d, p) => cfgs[d] && cfgs[d].ifs[p];
   const ends = lab.links.map(([a, pa, b, pb, bend]) => [a, pa, b, pb, bend || 0])
     .concat(Object.entries(lab.hosts).map(([h, x]) => [x.at[0], x.at[1], h, null, 0]));
   for (const [a, pa, b, pb, bend] of ends) {
-    const A = pos(a), B = pos(b), len = Math.hypot(B.x - A.x, B.y - A.y), nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
-    const C = { x: (A.x + B.x) / 2 + nx * bend * 2, y: (A.y + B.y) / 2 + ny * bend * 2 };
-    const at = t => ({ x: (1 - t) ** 2 * A.x + 2 * (1 - t) * t * C.x + t * t * B.x, y: (1 - t) ** 2 * A.y + 2 * (1 - t) * t * C.y + t * t * B.y });
-    // lado contrario a la etiqueta de red del enlace (si la hay); si no, hacia arriba
-    const M = at(0.5), near = (lab.labels || []).map(l => [Math.hypot(l[0] - M.x, l[1] - M.y), l]).filter(([d]) => d < 110).sort((a, b) => a[0] - b[0]);
+    const cv = curve(pos(a), pos(b), bend), { nx, ny } = cv;
+    // lado preferido: contrario a la etiqueta de red del enlace (si la hay); si no, hacia arriba
+    const M = cv.at(0.5), near = (lab.labels || []).map(l => [Math.hypot(l[0] - M.x, l[1] - M.y), l]).filter(([d]) => d < 110).sort((p, q) => p[0] - q[0]);
     const L = near.length ? near[0][1] : null;
     const side = bend ? Math.sign(bend) : L ? -Math.sign(nx * (L[0] - M.x) + ny * (L[1] - M.y)) || 1 : ny > 0 ? -1 : 1;
-    // enlace inclinado o vertical: el texto se alinea hacia fuera de la línea para que no la cruce
-    const txt = (P, s, a, b, ca, cb) => {
-      const k = s * nx, anchor = k > 0.35 ? 'start' : k < -0.35 ? 'end' : 'middle', off = anchor === 'middle' ? 30 : 16;
-      const x = P.x + s * nx * off, y = P.y + s * ny * off + (anchor === 'middle' ? 0 : 6);
-      mk('text', { x, y: y - 3, 'text-anchor': anchor, class: ca }, svg, a);
-      if (b) mk('text', { x, y: y + 17, 'text-anchor': anchor, class: cb }, svg, b);
-    };
-    const put = (dev, port, P) => {
+    const gap = d => (lab.devices[d] && lab.devices[d].type === 'mls' ? 135 : 92);
+    const along = (d, rev) => [0, 30, 60, 95].map(e => Math.min(0.45, (gap(d) + e) / cv.len)).map(t => rev ? 1 - t : t);
+    const put = (dev, port, ts) => {
       const i = ifOf(dev, port); if (!i || !i.ip) return null;
-      txt(P, side, port, i.ip, 't ep', 'tm ep mono');
+      place(`${dev}.${port}`, cv, ts, side, [[port, 't ep', 17], [i.ip, 'tm ep mono', 17]]);
       return i;
     };
-    const gap = d => (lab.devices[d] && lab.devices[d].type === 'mls' ? 135 : 92) / len;
-    const ia = put(a, pa, at(gap(a)));
-    if (pb) put(b, pb, at(1 - gap(b)));
-    if (!pb && ia && !L) txt(at(0.7), -side, `${n2ip(netOf(ia.ip, ia.len))}/${ia.len}`, null, 'tm lk');
+    const ia = put(a, pa, along(a, false));
+    if (pb) put(b, pb, along(b, true));
+    if (!pb && ia && !L) place('red.' + b, cv, [0.7, 0.6, 0.8, 0.5], -side, [[`${n2ip(netOf(ia.ip, ia.len))}/${ia.len}`, 'tm lk', 20]]);
   }
   // SVI de cada switch multicapa (puertas de enlace de las VLAN), en un recuadro abajo a la derecha
   const svis = Object.keys(lab.devices).flatMap(d => Object.values((cfgs[d] || { ifs: {} }).ifs).filter(i => i.name.startsWith('Vlan') && i.ip).map(i => `${d} ${i.name}: ${i.ip}/${i.len}`));
   if (svis.length) {
-    const xr = Math.max(...X) + 140, yb = Math.max(...Y) + 60 - 24 * svis.length;
-    mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, svg, 'SVI · puertas de enlace');
-    svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, svg, t));
+    const xr = Math.max(...X) + 140, yb = Math.max(...Y) + 60 - 24 * svis.length, g = grp('svi');
+    mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, g, 'SVI · puertas de enlace');
+    svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, g, t));
   }
   if (path) mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
+  if (box._mv) return;
+  // arrastre (una sola vez por contenedor): mover un texto no amplía la topología
+  box._mv = true;
+  let drag = null, dragged = false;
+  box.addEventListener('pointerdown', e => {
+    const g = e.target.closest('.mv'); if (!g) return;
+    drag = { g, s: g.ownerSVGElement.getScreenCTM().a, x: e.clientX, y: e.clientY, o: g.dataset.o.split(',').map(Number) };
+    dragged = false; g.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / drag.s, dy = (e.clientY - drag.y) / drag.s;
+    if (Math.abs(dx) + Math.abs(dy) > 3) dragged = true;
+    drag.g.dataset.o = [Math.round(drag.o[0] + dx), Math.round(drag.o[1] + dy)];
+    drag.g.setAttribute('transform', `translate(${drag.g.dataset.o})`);
+  });
+  box.addEventListener('pointerup', () => {
+    if (!drag) return;
+    if (dragged) {
+      const all = {}; box.querySelectorAll('.mv').forEach(g => { if (g.dataset.o !== '0,0') all[g.dataset.k] = g.dataset.o.split(',').map(Number); });
+      try { localStorage.setItem(box.dataset.k, JSON.stringify(all)); } catch (e) { /* sin almacenamiento: vale hasta recargar */ }
+    }
+    drag = null;
+  });
+  box.addEventListener('click', e => { if (dragged) { dragged = false; e.stopPropagation(); } }, true);
 }
 
 const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };

@@ -2,8 +2,8 @@
 
 Apuntes de redes con animaciones paso a paso, resumen de comandos Cisco IOS comentados y laboratorios que se corrigen solos.
 
-Para tener la carpeta en local: `git clone https://github.com/jc-csl/redes_apuntes_interactivos.git`.
-Abre `index.html` en el navegador (no necesita servidor ni dependencias). Versión online: https://jc-csl.github.io/redes_apuntes_interactivos/
+Para tener la carpeta en local: `git clone https://github.com/jc-csl/apuntes_interactivos_redes.git`.
+Abre `index.html` en el navegador (no necesita servidor ni dependencias). Versión online: https://jc-csl.github.io/apuntes_interactivos_redes/
 
 ## Temas
 

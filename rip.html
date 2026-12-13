@@ -36,9 +36,11 @@
  network 10.0.0.0               <span class="c">! redes conectadas (con clase)</span>
  network 192.168.1.0
  passive-interface gi0/2        <span class="c">! no enviar RIP hacia la LAN</span>
- default-information originate  <span class="c">! anunciar la ruta por defecto</span>
+ redistribute static            <span class="c">! anunciar sus estáticas</span>
+ default-information originate  <span class="c">! anunciar 0.0.0.0/0</span>
 
 no router rip                   <span class="c">! (global) desactiva y borra RIP</span></pre>
+      <div class="callout warn"><b>Pon siempre <code>version 2</code> y <code>no auto-summary</code>.</b> Así RIP acepta subredes (subnetting, VLSM): anuncia cada red con la <b>máscara real configurada en la interfaz</b> (p. ej. <code>10.0.12.0/30</code>). Con la versión 1 o con <code>auto-summary</code> resume a la red con clase (<code>10.0.0.0/8</code>) y las subredes separadas dejan de funcionar.</div>
       <div class="callout"><b><code>network</code> en RIP</b> se escribe <b>con clase</b> y sin máscara: <code>10.0.12.0/30</code> y <code>10.0.13.0/30</code> entran con un solo <code>network 10.0.0.0</code>.</div>
     </div>
     <div>
@@ -52,7 +54,7 @@ no router rip                   <span class="c">! (global) desactiva y borra RIP
         <tr><td><code>ping</code> · <code>traceroute</code></td><td>Conectividad y camino seguido</td></tr>
       </table></div>
       <div class="callout ok"><b>Interfaz pasiva:</b> la red se sigue anunciando, pero no se envían actualizaciones por esa interfaz (a los PCs no les sirven y es más seguro).</div>
-      <div class="callout"><b>Ruta por defecto:</b> el router con salida a Internet tiene <code>ip route 0.0.0.0 0.0.0.0 gi0/2</code> y con <code>default-information originate</code> la reparte al resto por RIP.</div>
+      <div class="callout"><b>Ruta por defecto:</b> el router con salida a Internet tiene <code>ip route 0.0.0.0 0.0.0.0 gi0/2</code> y con <code>default-information originate</code> la reparte al resto por RIP. Con <code>redistribute static</code> reparte además las demás rutas estáticas de ese router.</div>
     </div>
   </div>
 </section>
@@ -106,8 +108,8 @@ router rip
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=4"></script>
-<script src="lab-red.js?v=4"></script>
-<script src="quiz.js?v=5"></script>
+<script src="lab-red.js?v=5"></script>
+<script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>
 </html>

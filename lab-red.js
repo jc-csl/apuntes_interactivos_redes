@@ -130,7 +130,7 @@ function parse(text) {
     if (t[0] === 'no' && is(t[1], 'auto-summary', 4)) { r.auto = false; return true; }
     if (is(t[0], 'auto-summary', 4)) { r.auto = true; return true; }
     if (is(t[0], 'passive-interface', 3)) { const n = normIf(t.slice(1).join('')); if (n) { r.passive.add(n); return true; } }
-    if (is(t[0], 'default-information', 9)) return true;
+    if (is(t[0], 'default-information', 9) || is(t[0], 'redistribute', 5)) return true; // shortcut: se aceptan pero el simulador no reparte estáticas
     return false;
   }
   function ospfCmd(t) {
@@ -141,6 +141,7 @@ function parse(text) {
     }
     if (is(t[0], 'passive-interface', 3)) { const n = normIf(t.slice(1).join('')); if (n) { o.passive.add(n); return true; } }
     if (is(t[0], 'auto-cost', 4) && is(t[1], 'reference-bandwidth', 3) && +t[2]) { o.ref = +t[2]; return true; }
+    if (is(t[0], 'default-information', 9) || is(t[0], 'redistribute', 5)) return true; // shortcut: se aceptan pero el simulador no reparte estáticas
     return false;
   }
 }

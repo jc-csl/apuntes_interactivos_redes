@@ -58,11 +58,14 @@ interface s0/0/1
  network 10.0.12.0 0.0.0.3 area 0    <span class="c">! red /30 + wildcard</span>
  network 192.168.1.0 0.0.0.255 area 0 <span class="c">! LAN /24</span>
  passive-interface gi0/2        <span class="c">! LAN: anunciar, sin Hello</span>
- default-information originate  <span class="c">! repartir la ruta por defecto</span>
+ redistribute static subnets    <span class="c">! anunciar sus estáticas</span>
+ default-information originate  <span class="c">! anunciar 0.0.0.0/0</span>
 
 clear ip ospf process           <span class="c">! (privilegiado) aplicar un router-id nuevo</span></pre>
       <h3>Router-id</h3>
       <p>Identifica al router en los vecinos y en el cálculo SPF. Se elige así: 1) <code>router-id</code> configurado; 2) la IP más alta de una <b>loopback</b>; 3) la IP más alta de una interfaz activa. Debe ser <b>único</b>.</p>
+      <h3>Repartir rutas estáticas y la ruta por defecto</h3>
+      <p><code>redistribute static</code> anuncia por OSPF las <b>rutas estáticas</b> de ese router (en OSPF se añade <code>subnets</code> para que incluya las subredes). <code>default-information originate</code> anuncia la <b>ruta por defecto</b> <code>0.0.0.0/0</code>, que el router debe tener configurada. Igual en RIP, sin <code>subnets</code>.</p>
       <h3>Interfaz pasiva</h3>
       <p>Su red <b>se anuncia</b>, pero no envía Hello: no se forman vecinos por ella. Se usa en las LAN de usuarios: menos tráfico y nadie puede hacerse pasar por router OSPF.</p>
     </div>
@@ -224,8 +227,8 @@ router ospf 1
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=4"></script>
-<script src="lab-red.js?v=4"></script>
-<script src="quiz.js?v=5"></script>
+<script src="lab-red.js?v=5"></script>
+<script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>
 </html>

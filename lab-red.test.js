@@ -68,4 +68,6 @@ const allowed = { MLS1: LABS.multicapa2.sol.MLS1, MLS2: LABS.multicapa2.sol.MLS2
 assert.ok(!build(LABS.multicapa2, allowed).ping('PC3', 'PC1').ok);
 assert.ok(build(LABS.multicapa2, allowed).ping('PC2', 'PC1').ok);
 
+// redistribute y default-information se aceptan sin aviso en RIP y OSPF
+{ const c = parse('router rip\n redistribute static\n default-information originate\nrouter ospf 1\n redistribute static subnets\n default-information originate'); assert.deepStrictEqual(c.warn, []); }
 console.log('lab-red: OK');

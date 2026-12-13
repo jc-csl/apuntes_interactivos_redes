@@ -1470,6 +1470,43 @@ const HELP = {
 HELP.subif = HELP.ifrange = HELP.if;
 const promptOf = (dev, st) => dev + (st.mode === 'user' ? '>' : st.mode === 'priv' ? '#' : PR[parse(st.text).ctx] + '#');
 // st = { text, mode }: text son solo las líneas de configuración aceptadas. Devuelve [[línea, clase]] con la respuesta.
+/* Tab: completa la última palabra si solo hay un comando posible (como IOS / Packet Tracer). El vocabulario sale de la ayuda y de SHOWS:
+   palabras en minúscula = palabras clave; A|B = alternativas; [..] = opcional; MAYÚSCULAS, … = parámetro libre; X = interfaz */
+const VOCAB = (() => {
+  const expand = str => { const m = /\[([^\[\]]*)\]/.exec(str); return m ? ['', ...m[1].split('|')].flatMap(o => expand(str.slice(0, m.index) + o.trim() + str.slice(m.index + m[0].length))) : [str]; };
+  const phrases = txt => txt.split(' · ').flatMap(e => {
+    const [main, ...alts] = e.split(' | '), w = main.trim().split(/\s+/), lit = w.slice(0, w.findIndex(x => !/[a-z]/.test(x)) >>> 0);
+    return [main, ...alts.map(a => lit.join(' ') + ' ' + a)].flatMap(expand).map(p => p.trim().split(/\s+/).filter(Boolean)
+      .map(x => x === 'X' ? 'IF' : /[a-z]/.test(x) ? x.replace(/[#…]/g, '').split('|') : '*'));
+  });
+  const exec = phrases(SHOWS + ' · show interfaces X switchport · show running-config · ping IP · traceroute IP');
+  const cfg = phrases(HELP.g + ' · ip domain-lookup · no · exit');
+  const V = { user: [...phrases(HELP.user), ...exec], priv: [...phrases(HELP.priv + ' · enable · write memory · reload'), ...exec], g: cfg };
+  for (const k of Object.keys(HELP)) if (!V[k]) V[k] = [...phrases(HELP[k] + (k === 'if' ? ' · shutdown · speed auto · duplex auto · interface X' : '')), ...cfg];
+  return V;
+})();
+const IFTYPES = ['GigabitEthernet', 'FastEthernet', 'Serial', 'Vlan', 'Loopback'];
+// devuelve { line } con la palabra completada, { list } si es ambigua, o null si no hay nada que completar
+function complete(st, line) {
+  if (!/\S$/.test(line)) return null;
+  const ctx = st.mode === 'cfg' ? parse(st.text).ctx : st.mode, toks = line.trim().split(/\s+/), last = toks.pop().toLowerCase();
+  let vocab = VOCAB[/if/.test(ctx) && !VOCAB[ctx] ? 'if' : ctx] || VOCAB.g, done = toks;
+  if (st.mode === 'cfg' && done[0] && done[0].toLowerCase() === 'do') { vocab = VOCAB.priv; done = done.slice(1); }
+  const no = done[0] && done[0].toLowerCase() === 'no' && st.mode === 'cfg';
+  const cand = new Set(), types = new Set();
+  for (const [skip, d] of no ? [[0, done], [1, done.slice(1)]] : [[0, done]]) for (const p of vocab) {
+    if (p.length <= d.length) continue;
+    if (!d.every((w, i) => p[i] === '*' || p[i] === 'IF' || p[i].some(k => k.toLowerCase().startsWith(w.toLowerCase())))) continue;
+    const nx = p[d.length];
+    if (nx === 'IF') IFTYPES.filter(k => /^[a-z]+$/.test(last) && k.toLowerCase().startsWith(last)).forEach(k => types.add(k));
+    else if (nx !== '*') nx.filter(k => k.toLowerCase().startsWith(last)).forEach(k => cand.add(k));
+  }
+  const all = [...cand, ...types], keep = line.slice(0, line.length - last.length);
+  if (all.length === 1) return { line: keep + all[0] + (types.size ? '' : ' ') };
+  const exact = all.find(k => k.toLowerCase() === last); // la palabra ya está completa: solo añade el espacio
+  if (exact) return { line: keep + exact + ' ' };
+  return all.length ? { list: all.sort() } : null;
+}
 function cliLine(lab, dev, st, line, getNet) {
   const t = line.trim().split(/\s+/).map(x => x.toLowerCase()), out = [], say = (x, c) => out.push([x, c || '']);
   const bad = hint => { say("% Invalid input detected at '^' marker.", 'err'); if (hint) say('  ' + hint, 'info'); };
@@ -1607,7 +1644,12 @@ function mount(el, id) {
   }
   input.onkeydown = e => {
     const st = ST[cur];
-    if (e.key === 'Enter') { exec(input.value); input.value = ''; }
+    if (e.key === 'Tab' && !e.shiftKey && input.value.trim()) {
+      e.preventDefault();
+      const c = complete(st, input.value);
+      if (c && c.line) input.value = c.line;
+      else if (c) { print(cur, promptOf(cur, st) + ' ' + input.value, 'echo'); print(cur, c.list.join('  '), 'info'); renderTerm(); }
+    } else if (e.key === 'Enter') { exec(input.value); input.value = ''; }
     else if (e.key === 'ArrowUp' && st.hi > 0) { input.value = st.hist[--st.hi]; e.preventDefault(); }
     else if (e.key === 'ArrowDown' && st.hi < st.hist.length) { input.value = st.hist[++st.hi] || ''; e.preventDefault(); }
   };
@@ -1792,7 +1834,7 @@ function drawTopo(box, lab, q) {
   box.addEventListener('click', e => { if (dragged) { dragged = false; e.stopPropagation(); } }, true);
 }
 
-const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
+const api = { complete, parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else {
   root.LabRed = api;

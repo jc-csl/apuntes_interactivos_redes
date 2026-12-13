@@ -268,6 +268,28 @@ assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname 
   // «ip dom» es ambiguo en IOS (domain-name, domain-lookup, domain-list): se rechaza, no se ignora en silencio
   assert.ok(cliLine(L, 'R1', { text: '', mode: 'g' }, 'ip dom ejemplo.local', net).some(x => x[1] === 'err'));
 }
+// Tab completa la última palabra como IOS: única → la completa con espacio; ambigua → lista; nada → null
+{ const { complete } = require('./lab-red.js'), tab = (mode, text, line) => { const r = complete({ mode, text }, line); return r && (r.line !== undefined ? r.line : r.list); };
+  const g = ['cfg', 'hostname R1'], i = ['cfg', 'interface g0/0'], o = ['cfg', 'router ospf 1'];
+  assert.strictEqual(tab('user', '', 'en'), 'enable ');
+  assert.strictEqual(tab('priv', '', 'sh ip ro'), 'sh ip route ');
+  assert.strictEqual(tab('priv', '', 'sh ip os nei'), 'sh ip os neighbor ');
+  assert.strictEqual(tab('priv', '', 'conf t'), 'conf terminal ');
+  assert.deepStrictEqual(tab('priv', '', 'co'), ['configure', 'copy']);
+  assert.strictEqual(tab(...g, 'int g'), 'int GigabitEthernet');
+  assert.strictEqual(tab(...g, 'router o'), 'router ospf ');
+  assert.deepStrictEqual(tab(...g, 'ip rou'), ['route', 'routing']);
+  assert.deepStrictEqual(tab(...g, 'no ip do'), ['domain-lookup', 'domain-name']);
+  assert.strictEqual(tab(...g, 'do sh ip int'), 'do sh ip interface ');
+  assert.strictEqual(tab(...i, 'no sh'), 'no shutdown ');
+  assert.strictEqual(tab(...i, 'switchport mode a'), 'switchport mode access ');
+  assert.strictEqual(tab(...i, 'encapsulation d'), 'encapsulation dot1Q ');
+  assert.strictEqual(tab(...i, 'ip ospf c'), 'ip ospf cost ');
+  assert.strictEqual(tab(...o, 'network 10.0.0.0 0.0.0.3 a'), 'network 10.0.0.0 0.0.0.3 area ');
+  assert.strictEqual(tab(...o, 'auto-cost r'), 'auto-cost reference-bandwidth ');
+  assert.strictEqual(tab('priv', '', 'zz'), null);
+  assert.strictEqual(tab('priv', '', 'show '), null); // termina en espacio: nada que completar
+}
 console.log('show run, pistas y hostname: OK');
 
 // laboratorio VLAN (laboratorio.html, simulador propio): su selfTest con un DOM falso mínimo

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Switch multicapa · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=8">
+<link rel="stylesheet" href="temas.css?v=9">
 </head>
 <body>
 <header class="topbar">
@@ -115,7 +115,7 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
 <section class="slide" id="lab" data-tab="Laboratorio 1">
   <div class="kicker">Laboratorio</div>
   <h2>Configura el switch multicapa</h2>
-  <p class="lead">R1 ya está configurado (IP y rutas de vuelta). El <b>MLS</b> trae cargada la parte de capa 2 (<i>Configuración de partida</i>): VLAN 10 (VENTAS) y 20 (ADMIN), <code>Fa0/1</code> access VLAN 10 y <code>Fa0/2</code> access VLAN 20. Escribe lo que falta y pulsa <i>Comprobar</i>.</p>
+  <p class="lead">R1 ya está configurado (IP y rutas de vuelta). El <b>MLS</b> trae cargada la parte de capa 2 (<i>Configuración de partida</i>): VLAN 10 (VENTAS) y 20 (ADMIN), <code>Fa0/1</code> access VLAN 10 y <code>Fa0/2</code> access VLAN 20. Configura lo que falta en la terminal (abajo a la derecha): las tareas se marcan solas.</p>
   <ol>
     <li>Activa el enrutamiento y crea las SVI: <code>192.168.10.1/24</code> y <code>192.168.20.1/24</code>.</li>
     <li><code>Gi0/1</code> como puerto enrutado con <code>10.0.0.1/30</code>.</li>
@@ -244,7 +244,7 @@ interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="lab-red.js?v=8"></script>
+<script src="lab-red.js?v=9"></script>
 <script src="quiz.js?v=6"></script>
 <script src="tabs.js?v=4"></script>
 </body>

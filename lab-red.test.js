@@ -1,7 +1,7 @@
 'use strict';
 /* Autocomprobación del simulador: node lab-red.test.js */
 const assert = require('assert');
-const { build, LABS, showRoute, parse, normIf } = require('./lab-red.js');
+const { build, LABS, showRoute, parse, normIf, cliLine, promptOf } = require('./lab-red.js');
 
 const allOk = (id, texts) => LABS[id].checks(build(LABS[id], texts)).filter(c => !c[0]).map(c => c[1]);
 
@@ -96,6 +96,22 @@ assert.ok(build(LABS.multicapa2, allowed).ping('PC2', 'PC1').ok);
 // lista de VLAN mal escrita: aviso, no lista vacía silenciosa
 for (const l of ['10.20', '20-10', 'abc', '10,,20', '5000']) assert.strictEqual(parse('int g0/1\n sw tr all vl ' + l).warn.length, 1, l);
 assert.deepStrictEqual([...parse('int g0/1\n sw tr all vl 10,20-22').ifs['Gi0/1'].allowed], [10, 20, 21, 22]);
+// terminal: modos, prompt, líneas rechazadas y show en vivo
+{ const lab = LABS.multicapa, st = { text: '', mode: 'user' }, net = () => build(lab, { MLS: st.text });
+  const run = l => cliLine(lab, 'MLS', st, l, net), errs = o => o.filter(x => x[1] === 'err').length;
+  assert.strictEqual(errs(run('conf t')), 1);                       // en modo usuario no se puede configurar
+  run('en'); assert.strictEqual(promptOf('MLS', st), 'MLS#');
+  assert.strictEqual(errs(run('ip routing')), 1);                   // en # hay que entrar antes en configuración
+  run('conf t'); assert.strictEqual(promptOf('MLS', st), 'MLS(config)#');
+  assert.strictEqual(errs(run('no shutdown')), 1);                  // fuera de una interfaz no vale
+  assert.strictEqual(errs(run('sh ip ro')), 1);                     // en configuración: do show
+  for (const l of LABS.multicapa.sol.MLS.split('\n')) assert.strictEqual(errs(run(l)), 0, l);
+  run('int vl 10'); assert.strictEqual(promptOf('MLS', st), 'MLS(config-if)#');
+  assert.ok(run('do sh ip int br')[0][0].includes('Vlan10'));
+  run('end'); assert.strictEqual(promptOf('MLS', st), 'MLS#');
+  assert.ok(run('sh ip route')[0][0].includes('S*'));
+  assert.deepStrictEqual(allOk('multicapa', { MLS: st.text }), []);
+}
 // estática flotante (DA 130) no gana a OSPF (110); sin OSPF sí se usa
 { const flo = 'ip route 192.168.3.0 255.255.255.0 10.0.13.2 130';
   const n1 = build(LABS.ospf, Object.assign({}, LABS.ospf.sol, { R1: LABS.ospf.sol.R1 + '\n' + flo }));

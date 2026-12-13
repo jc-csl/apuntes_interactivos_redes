@@ -93,6 +93,7 @@ function parse(text) {
     if (t[0] === 'do' || harmless(t)) { if (is(t[0], 'end', 3) || is(t[0], 'exit', 2)) ctx = 'g'; continue; }
     cfg.warn.push(line);
   }
+  cfg.ctx = ctx; // modo en que queda: lo usa la terminal para el prompt
   return cfg;
 
   function globalCmd(t) {
@@ -240,7 +241,7 @@ const adOf = r => r.ad || AD[r.t];
 function build(lab, texts) {
   const D = {};
   for (const [name, d] of Object.entries(lab.devices)) {
-    const cfg = parse((d.base || '') + '\n' + (texts[name] || ''));
+    const cfg = parse((d.base || '') + '\nend\n' + (texts[name] || ''));
     D[name] = { name, type: d.type, cfg, l3: [] };
   }
   // capa 2: troncales 802.1Q entre switches (en 3560 hace falta encapsulation dot1q antes del modo trunk)
@@ -732,57 +733,148 @@ const LABS = {
   }
 };
 
-/* ---------- interfaz ---------- */
+/* ---------- terminal IOS (sin DOM, para poder probarla): modos user > priv # config (config-if)... ---------- */
+const PR = { g: '(config)', if: '(config-if)', rip: '(config-router)', ospf: '(config-router)', vlan: '(config-vlan)', line: '(config-line)' };
+const HELP = {
+  user: 'enable · show … · exit',
+  priv: 'configure terminal · show ip route · show ip interface brief · show ip protocols · show running-config · write · disable',
+  cfg: 'interface X · ip routing · ip route … · router rip · router ospf N · vlan N · do show … · exit · end'
+};
+const promptOf = (dev, st) => dev + (st.mode === 'user' ? '>' : st.mode === 'priv' ? '#' : PR[parse(st.text).ctx] + '#');
+// st = { text, mode }: text son solo las líneas de configuración aceptadas. Devuelve [[línea, clase]] con la respuesta.
+function cliLine(lab, dev, st, line, getNet) {
+  const t = line.trim().split(/\s+/).map(x => x.toLowerCase()), out = [], say = (x, c) => out.push([x, c || '']);
+  const bad = hint => { say("% Invalid input detected at '^' marker.", 'err'); if (hint) say('  ' + hint, 'info'); };
+  if (!t[0]) return out;
+  if (t[0] === '?' || line.trim().endsWith('?')) { say('Comandos habituales: ' + HELP[st.mode === 'cfg' ? 'cfg' : st.mode], 'info'); say('Show disponibles: ' + SHOWS, 'info'); return out; }
+  const cfgMode = st.mode === 'cfg', ex = cfgMode && t[0] === 'do' ? t.slice(1) : t;
+  if (is(ex[0], 'show', 2)) {
+    if (cfgMode && t[0] !== 'do') { bad('En modo configuración: do show …'); return out; }
+    say(runShow(getNet(), lab, dev, ex.join(' '), st.text), 'o'); return out;
+  }
+  if (is(ex[0], 'ping', 2) || is(ex[0], 'traceroute', 3)) { say('El ping se lanza desde un PC: usa el panel «Enviar un ping».', 'info'); return out; }
+  if (is(ex[0], 'write', 2) || is(ex[0], 'copy', 2)) { say('Building configuration...\n[OK]'); return out; }
+  if (st.mode === 'user') {
+    if (is(t[0], 'enable', 2)) st.mode = 'priv';
+    else if (!is(t[0], 'exit', 2) && !is(t[0], 'logout', 4)) bad('Escribe enable para pasar al modo privilegiado.');
+    return out;
+  }
+  if (st.mode === 'priv') {
+    if (is(t[0], 'configure', 4) && (!t[1] || is(t[1], 'terminal', 1))) {
+      if (parse(st.text).ctx !== 'g') st.text += (st.text ? '\n' : '') + 'end';
+      st.mode = 'cfg'; say('Enter configuration commands, one per line.  End with CNTL/Z.');
+    } else if (is(t[0], 'disable', 4) || is(t[0], 'exit', 2)) st.mode = 'user';
+    else if (!is(t[0], 'clear', 3) && !is(t[0], 'reload', 3) && !is(t[0], 'debug', 3) && !is(t[0], 'undebug', 2) && !is(t[0], 'terminal', 3)) bad('Para configurar: configure terminal');
+    return out;
+  }
+  if (t[0] === 'do') { if (!is(ex[0], 'clear', 3)) bad(); return out; }
+  if (is(t[0], 'end', 3) || (is(t[0], 'exit', 2) && parse(st.text).ctx === 'g')) { st.text += (st.text ? '\n' : '') + 'end'; st.mode = 'priv'; return out; }
+  // línea de configuración: se acepta solo si el analizador la reconoce en el modo actual
+  const next = (st.text ? st.text + '\n' : '') + line.trim(), w0 = parse(st.text).warn.length, w = parse(next).warn;
+  if (w.length > w0) { bad('El simulador no la reconoce en este modo: ' + w[w.length - 1]); return out; }
+  st.text = next;
+  return out;
+}
+
+/* ---------- interfaz: como el laboratorio VLAN (arriba topología y ping; abajo tareas y terminal) ---------- */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function mount(el, id) {
-  const lab = LABS[id], devs = Object.keys(lab.devices).filter(d => !lab.devices[d].base || lab.sol[d]);
-  const key = 'lab-red:' + id;
+  const lab = LABS[id], devs = Object.keys(lab.devices), hosts = Object.keys(lab.hosts), key = 'lab-red:' + id;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { saved = {}; }
-  el.innerHTML = `<div class="lab-topo"></div>
-    <div class="lab-tabs" role="tablist">${devs.map((d, k) => `<button type="button" role="tab" aria-selected="${k === 0}" data-d="${d}">${d}</button>`).join('')}</div>
-    ${devs.map((d, k) => `<div class="lab-dev" data-d="${d}" ${k ? 'hidden' : ''}>
-      ${lab.devices[d].base ? `<details class="base" open><summary>Configuración de partida de ${d} (ya cargada: no hace falta escribirla)</summary><pre>${esc(lab.devices[d].base)}</pre></details>` : ''}
-      <label>Comandos de <b>${d}</b> (modo configuración; se admiten abreviaturas, el prompt pegado y comandos <code>show</code>, cuya salida aparece al comprobar)
-      <textarea spellcheck="false" autocapitalize="off" data-d="${d}" placeholder="${d}(config)# ..."></textarea></label></div>`).join('')}
-    <div class="lab-actions">
-      <button type="button" class="btn primary" data-a="check">✔ Comprobar</button>
-      <button type="button" class="btn" data-a="sol">Cargar solución</button>
-      <button type="button" class="btn" data-a="clear">Borrar</button>
+  const ST = Object.fromEntries(devs.map(d => [d, { text: saved[d] || '', mode: 'user', out: [], hist: [], hi: 0 }]));
+  let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null;
+  const kind = d => ({ router: 'router', mls: 'switch multicapa' }[lab.devices[d].type]);
+  const hasSe = lab.links.some(l => l[1].startsWith('Se'));
+  el.classList.add('lab-red');
+  el.innerHTML = `<div class="lr-row lr-top">
+      <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
+        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Camino del ping</span></p></section>
+      <section class="lr-card"><h3>Enviar un ping</h3>
+        <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
+          <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
+          <button type="button" class="btn primary" data-a="ping">▶ Ping</button></div>
+        <pre class="lr-pout" aria-live="polite">Elige origen y destino y pulsa Ping: verás el camino de ida y vuelta en la red.</pre>
+        <table class="lr-hosts"><tr><th>Equipo</th><th>IP</th><th>Gateway</th></tr>${hosts.map(h => `<tr><th>${h}</th><td>${lab.hosts[h].ip}</td><td>${lab.hosts[h].gw}</td></tr>`).join('')}</table></section>
     </div>
-    <div class="lab-out" aria-live="polite"></div>`;
-  const ta = {};
-  el.querySelectorAll('textarea').forEach(t => { ta[t.dataset.d] = t; t.value = saved[t.dataset.d] || ''; t.oninput = save; });
-  function save() { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(devs.map(d => [d, ta[d].value])))); } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ } }
-  el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => {
-    el.querySelectorAll('[role=tab]').forEach(x => x.setAttribute('aria-selected', x === b));
-    el.querySelectorAll('.lab-dev').forEach(p => { p.hidden = p.dataset.d !== b.dataset.d; });
-  });
-  const out = el.querySelector('.lab-out');
-  drawTopo(el.querySelector('.lab-topo'), lab, null);
-  el.querySelector('[data-a=check]').onclick = check;
-  el.querySelector('[data-a=sol]').onclick = () => { devs.forEach(d => { ta[d].value = lab.sol[d] || ''; }); save(); check(); };
-  el.querySelector('[data-a=clear]').onclick = () => { devs.forEach(d => { ta[d].value = ''; }); save(); out.innerHTML = ''; drawTopo(el.querySelector('.lab-topo'), lab, null); };
-
-  function check() {
-    const texts = Object.fromEntries(devs.map(d => [d, ta[d].value]));
-    const net = build(lab, texts), res = lab.checks(net), okN = res.filter(r => r[0]).length;
-    const warns = devs.flatMap(d => net.D[d].cfg.warn.map(w => `${d}: ${w}`));
-    const [a, b] = lab.traces[0], p = net.ping(a, b);
-    drawTopo(el.querySelector('.lab-topo'), lab, p.go.path);
-    const routers = Object.keys(lab.devices);
-    out.innerHTML = `<div class="callout ${okN === res.length ? 'ok' : 'warn'}"><span class="score">${okN} de ${res.length} comprobaciones correctas</span>${okN === res.length ? ' · ¡laboratorio superado!' : ''}</div>
-      <ul class="checks">${res.map(([ok, t]) => `<li class="${ok ? 'ok' : ''}">${esc(t)}</li>`).join('')}</ul>
-      ${warns.length ? `<p class="warnings">Líneas no reconocidas por el simulador: ${warns.map(esc).join(' · ')}</p>` : ''}
-      <div class="terminal"><div class="terminal-bar"><span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>traceroute / ping</span></div><pre>${lab.traces.map(([x, y]) => {
-        const q = net.ping(x, y);
-        return esc(`${x}> ping ${lab.hosts[y].ip}   ${q.ok ? '!!!!!  éxito' : '.....  falla'}\n   ida:    ${pathTxt(q.go.path)}${q.ok ? '\n   vuelta: ' + pathTxt(q.back.path) : '\n   ' + q.why}`);
-      }).join('\n\n')}</pre></div>
-      ${devs.some(d => net.D[d].cfg.shows.length) ? `<div class="terminal"><div class="terminal-bar"><span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tus comandos show</span></div><pre>${esc(devs.filter(d => net.D[d].cfg.shows.length).map(d => net.D[d].cfg.shows.map(sh => `${d}# ${sh}\n${runShow(net, lab, d, sh, texts[d])}`).join('\n\n')).join('\n\n'))}</pre></div>` : ''}
-      ${routers.map(r => `<details><summary>${r}# show ip route</summary><pre>${esc(showRoute(net, r))}</pre></details>`).join('')}
-      ${id === 'ospf' ? routers.map(r => `<details><summary>${r}# show ip ospf interface brief · show ip ospf neighbor</summary><pre>${esc(`Router ID ${net.rid(r)}\n\n${showOspfIf(net, r)}\n\n${showOspfNb(net, r)}`)}</pre></details>`).join('') : ''}`;
+    <div class="lr-row lr-bottom">
+      <section class="lr-card"><div class="lr-head"><h3>Tareas</h3><span class="lr-count"></span></div>
+        <div class="lr-bar"><i></i></div>
+        <p class="lr-lead">Se marcan solas mientras configuras en la terminal.</p>
+        <ul class="checks"></ul><p class="warnings" hidden></p>
+        <div class="lab-actions"><button type="button" class="btn" data-a="sol">Pista / solución</button><button type="button" class="btn" data-a="clear">↺ Reiniciar</button></div>
+        <div class="lr-sol" hidden>${devs.filter(d => lab.sol[d]).map(d => `<p><b>${d}</b> (en modo configuración):</p><pre>${esc(lab.sol[d])}</pre>`).join('')}
+          <button type="button" class="btn primary" data-a="apply">Aplicar la solución</button></div>
+        <details class="base"><summary>Configuración de partida de <span></span> (ya cargada)</summary><pre></pre></details></section>
+      <section class="lr-card lr-term"><h3>Terminal IOS</h3>
+        <div class="lab-tabs" role="tablist">${devs.map(d => `<button type="button" role="tab" data-d="${d}">${d}</button>`).join('')}</div>
+        <pre class="lr-screen" aria-live="polite"></pre>
+        <div class="lr-in"><span class="lr-prompt"></span><input aria-label="Comando IOS" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+        <p class="lr-next"></p></section>
+    </div>`;
+  const $ = s => el.querySelector(s), screen = $('.lr-screen'), input = $('.lr-in input');
+  const [selA, selB] = [$('[data-p=a]'), $('[data-p=b]')];
+  [selA.value, selB.value] = lab.traces[0];
+  const print = (d, x, c) => { ST[d].out.push([x, c || '']); if (ST[d].out.length > 600) ST[d].out.shift(); };
+  const intro = d => {
+    print(d, `${d} · ${kind(d)} (simulado). Configuración de partida cargada: show running-config. Escribe "enable" para empezar; "?" muestra ayuda.`, 'info');
+    if (ST[d].text) print(d, 'Recuperada la configuración que escribiste antes en este navegador.', 'info');
+  };
+  devs.forEach(intro);
+  function save() { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(devs.map(d => [d, ST[d].text])))); } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ } }
+  function renderTerm() {
+    screen.innerHTML = ST[cur].out.map(([x, c]) => c ? `<span class="${c}">${esc(x)}</span>` : esc(x)).join('\n');
+    screen.scrollTop = screen.scrollHeight;
+    $('.lr-prompt').textContent = promptOf(cur, ST[cur]);
+    el.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.d === cur));
+    $('.base span').textContent = cur; $('.base pre').textContent = lab.devices[cur].base || '(sin configuración previa)';
   }
+  function refresh() {
+    net = build(lab, Object.fromEntries(devs.map(d => [d, ST[d].text])));
+    const res = lab.checks(net), okN = res.filter(r => r[0]).length, warns = devs.flatMap(d => net.D[d].cfg.warn.map(w => `${d}: ${w}`));
+    $('.lr-count').textContent = `${okN}/${res.length}`;
+    $('.lr-bar i').style.width = (100 * okN / res.length) + '%';
+    $('.checks').innerHTML = res.map(([ok, t]) => `<li class="${ok ? 'ok' : ''}">${esc(t)}</li>`).join('');
+    const w = $('.warnings'); w.hidden = !warns.length; w.textContent = 'Líneas guardadas que el simulador no reconoce: ' + warns.join(' · ');
+    const next = res.find(r => !r[0]);
+    $('.lr-next').innerHTML = next ? `<b>Siguiente tarea:</b> <span class="falta">${esc(next[1])}</span>` : '🎉 <b>¡Laboratorio superado!</b> Todas las tareas están hechas.';
+    drawTopo($('.lab-topo'), lab, path);
+  }
+  function exec(line) {
+    const st = ST[cur], before = st.text;
+    print(cur, promptOf(cur, st) + ' ' + line, 'echo');
+    if (line.trim()) { st.hist.push(line); st.hi = st.hist.length; }
+    for (const [x, c] of cliLine(lab, cur, st, line, () => net)) print(cur, x, c);
+    if (st.text !== before) { save(); refresh(); }
+    renderTerm();
+  }
+  input.onkeydown = e => {
+    const st = ST[cur];
+    if (e.key === 'Enter') { exec(input.value); input.value = ''; }
+    else if (e.key === 'ArrowUp' && st.hi > 0) { input.value = st.hist[--st.hi]; e.preventDefault(); }
+    else if (e.key === 'ArrowDown' && st.hi < st.hist.length) { input.value = st.hist[++st.hi] || ''; e.preventDefault(); }
+  };
+  screen.onclick = () => input.focus();
+  el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); input.focus(); });
+  $('[data-a=ping]').onclick = () => {
+    const a = selA.value, b = selB.value, q = net.ping(a, b);
+    path = q.go.path; drawTopo($('.lab-topo'), lab, path);
+    $('.lr-pout').innerHTML = `${a}> ping ${lab.hosts[b].ip}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
+      : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
+  };
+  $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Pista / solución' : 'Ocultar solución'; };
+  $('[data-a=apply]').onclick = () => {
+    devs.filter(d => lab.sol[d]).forEach(d => { ST[d].text = lab.sol[d]; ST[d].mode = 'priv'; print(d, '! Solución aplicada: compruébala con show running-config', 'lab'); });
+    save(); refresh(); renderTerm();
+  };
+  $('[data-a=clear]').onclick = () => {
+    if (!confirm('¿Borrar todo lo que has configurado en este laboratorio?')) return;
+    devs.forEach(d => { Object.assign(ST[d], { text: '', mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
+    path = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.';
+    save(); refresh(); renderTerm();
+  };
+  refresh(); renderTerm();
 }
 
 /* topología estática (SVG claro) con el camino del primer ping resaltado */
@@ -816,10 +908,10 @@ function drawTopo(box, lab, path) {
     mk('text', { y: 32, 'text-anchor': 'middle', class: 't sm' }, g, n);
     mk('text', { y: 46, 'text-anchor': 'middle', class: 'tm xs mono' }, g, h.ip);
   }
-  if (path) mk('text', { x: 20, y: 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del primer ping: ' + pathTxt(path));
+  if (path) mk('text', { x: 20, y: 28, class: 't sm', style: 'fill:#0b8763' }, svg, 'Camino del ping: ' + pathTxt(path));
 }
 
-const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, LABS, mount, normIf, classful };
+const api = { parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, normIf, classful };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else {
   root.LabRed = api;

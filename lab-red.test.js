@@ -243,6 +243,8 @@ for (const [id, L] of Object.entries(LABS)) for (const texts of [{}, L.sol]) {
   assert.strictEqual(showKey('sh ip os nei'), 'ip ospf neighbor'); assert.strictEqual(showKey('do sh ip int br'), 'ip interface brief');
   assert.strictEqual(showKey('sh int s0/0/0'), 'interfaces'); assert.strictEqual(showKey('sh int tr'), 'interfaces trunk'); assert.strictEqual(showKey('sh vl br'), 'vlan'); assert.strictEqual(showKey('conf t'), null);
   assert.ok(verifyChecks(n, L).every(c => c[0]), 'sin registro de show (tests) se dan por lanzados');
+  // cada show de verificación debe tener forma canónica: si no, en el navegador su misión no se completaría nunca
+  for (const [id, lab] of Object.entries(LABS)) for (const v of lab.verify || []) assert.ok(showKey(v[1]), `${id}: ${v[0]} ${v[1]} no está en SHOW_KEYS`);
   n.shown = { R1: ['ip ospf neighbor'] };
   const v = verifyChecks(n, L);
   assert.ok(v[0][0] && !v[1][0] && /escríbelo en la terminal de R2/.test(v[1][1]));

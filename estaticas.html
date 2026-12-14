@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rutas estáticas · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 2 · Conceptos</div>
+  <h1>Rutas estáticas y ruta por defecto</h1>
+  <p class="lead">Un router solo conoce sus redes <b>conectadas</b> (<code>C</code> en <code>show ip route</code>). Para llegar a las demás hay que darle rutas: aquí se escriben a mano (<b>estáticas</b>, <code>S</code>). Toda ruta necesita su <b>ruta de vuelta</b> en el otro router.</p>
+  <div class="cards">
+    <div class="card tint"><h2>Ruta estática</h2><code>ip route RED MÁSCARA SIGUIENTE_SALTO</code>. El siguiente salto es la IP del router vecino en la red que compartís. Distancia administrativa <b>1</b>.</div>
+    <div class="card tint"><h2>Ruta por defecto</h2><code>ip route 0.0.0.0 0.0.0.0 SIGUIENTE_SALTO</code>: «todo lo que no conozco, por ahí». Aparece como <code>S*</code> y como <i>Gateway of last resort</i>.</div>
+    <div class="card tint"><h2>La más concreta gana</h2>Para cada paquete el router elige la ruta con la <b>máscara más larga</b> que coincide: /24 antes que /16, y /16 antes que la por defecto /0.</div>
+    <div class="card tint"><h2>Ruta resumida</h2>Una sola ruta para varias redes: <code>192.168.0.0/16</code> cubre 192.168.1.0/24, 192.168.2.0/24… Útil en el router de Internet.</div>
+  </div>
+  <h2>¿Dónde va cada tipo de ruta?</h2>
+  <ul>
+    <li><b>Router de punta</b> (una sola salida): basta una <b>ruta por defecto</b> hacia su vecino.</li>
+    <li><b>Router central</b> con salida a Internet: ruta por defecto hacia Internet y <b>estáticas</b> hacia las LAN internas (la por defecto apunta fuera).</li>
+    <li><b>Router central sin ruta por defecto</b> (como R2 en el examen): una estática a <b>cada red</b> que no tiene conectada. Si tuviera una por defecto hacia un lado y otra red no conocida al otro, el paquete podría ir y volver sin fin (bucle hasta que el TTL llega a 0).</li>
+  </ul>
+  <div class="callout warn"><p>Error típico: la ida funciona y el ping falla. El otro router no tiene <b>ruta de vuelta</b> hacia la red de origen. Mira el motivo en el panel de ping: dice qué router no sabe responder.</p></div>
+</section>
+
+<section class="slide" id="comandos" data-tab="Comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<pre>enable
+configure terminal
+hostname R1
+interface gi0/0
+ ip address 10.0.0.1 255.255.255.252   <span class="c">! enlace /30 con R2</span>
+ no shutdown
+interface gi0/1
+ ip address 192.168.10.1 255.255.255.0 <span class="c">! puerta de enlace de la LAN</span>
+ no shutdown
+exit
+ip route 192.168.20.0 255.255.255.0 10.0.0.2 <span class="c">! LAN B por R2</span>
+ip route 0.0.0.0 0.0.0.0 10.0.0.2            <span class="c">! o por defecto (router de punta)</span>
+end
+copy running-config startup-config    <span class="c">! guardar</span></pre>
+    </div>
+    <div>
+<pre>show ip route            <span class="c">! C conectadas, S estáticas, S* por defecto</span>
+show ip route static
+show ip interface brief  <span class="c">! IP y estado de cada interfaz</span>
+show running-config | include ip route</pre>
+<pre>R1# show ip route
+Gateway of last resort is 10.0.0.2 to network 0.0.0.0
+     10.0.0.0/30 is subnetted, 1 subnets
+C       10.0.0.0 is directly connected, GigabitEthernet0/0
+C    192.168.10.0/24 is directly connected, GigabitEthernet0/1
+S    192.168.20.0/24 [1/0] via 10.0.0.2
+S*   0.0.0.0/0 [1/0] via 10.0.0.2</pre>
+      <p>En los PC: IP, máscara y <b>puerta de enlace</b> (la IP del router en su LAN). Sin puerta de enlace el PC solo llega a su propia red.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 1">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 1</span><h2>Dos routers: rutas estáticas</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Dos LAN unidas por R1 y R2 con un enlace Gi /30. Los routers y los PC empiezan <b>sin configurar</b>; los switches 2960 funcionan tal como vienen.</p>
+  <ol>
+    <li>En R1 y R2: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>.</li>
+    <li>En PC1, PC2 y PC3: IP estática, máscara y puerta de enlace.</li>
+    <li>En cada router, una ruta estática hacia la LAN del otro.</li>
+    <li>Haz ping de PC1 a PC3 y mira el recorrido de ida y vuelta.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1rutas"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+interface gi0/0
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+interface gi0/1
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+ip route 192.168.20.0 255.255.255.0 10.0.0.2   <span class="c">! ida hacia la LAN B</span>
+<span class="p">R2</span>  gi0/0 10.0.0.2/30 · gi0/1 192.168.20.1/24
+ip route 192.168.10.0 255.255.255.0 10.0.0.1   <span class="c">! vuelta hacia la LAN A</span>
+<span class="p">PC1</span> 192.168.10.10/24 gw 192.168.10.1 · <span class="p">PC2</span> 192.168.10.11/24 gw 192.168.10.1 · <span class="p">PC3</span> 192.168.20.10/24 gw 192.168.20.1</pre>
+  </details>
+</section>
+
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 2</span><h2>Tres routers y salida a Internet: ruta por defecto</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R1 es un router de punta, R2 es el router de la empresa con salida a Internet y el ISP es el router del proveedor, con un servidor de Internet (200.100.50.10).</p>
+  <ol>
+    <li>Nombre, IP y <code>no shutdown</code> en R1, R2 e ISP; IP estática en PC1, PC2 y SRV.</li>
+    <li>R1: una sola <b>ruta por defecto</b> hacia R2.</li>
+    <li>R2: ruta por defecto hacia el ISP y una estática hacia la LAN de R1.</li>
+    <li>ISP: una ruta <b>resumida</b> 192.168.0.0/16 hacia R2 para la vuelta.</li>
+    <li>Ping de PC1 y PC2 al servidor de Internet.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1defecto"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>  ip route 0.0.0.0 0.0.0.0 10.0.12.2          <span class="c">! todo por R2</span>
+<span class="p">R2</span>  ip route 0.0.0.0 0.0.0.0 1.1.1.1            <span class="c">! Internet</span>
+    ip route 192.168.1.0 255.255.255.0 10.0.12.1 <span class="c">! LAN de R1 (más concreta que la por defecto)</span>
+<span class="p">ISP</span> ip route 192.168.0.0 255.255.0.0 1.1.1.2     <span class="c">! resumen de las dos LAN de la empresa</span></pre>
+  <p>Direcciones: R1 gi0/0 10.0.12.1/30, gi0/1 192.168.1.1/24 · R2 gi0/0 10.0.12.2/30, gi0/1 192.168.2.1/24, gi0/2 1.1.1.2/30 · ISP gi0/0 1.1.1.1/30, gi0/1 200.100.50.1/24.</p>
+  </details>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de rutas estáticas</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="estaticas">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="tcpip.html">← Modelo TCP/IP</a><a href="dhcp.html">Siguiente: DHCP →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

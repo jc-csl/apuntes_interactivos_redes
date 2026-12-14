@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STP, DNS y web · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 6 · Conceptos</div>
+  <h1>STP, DNS y servidores web</h1>
+  <p class="lead">Con switches en <b>bucle</b> (redundancia) una trama de broadcast daría vueltas para siempre: <b>tormenta de broadcast</b>. El protocolo <b>STP</b> (Spanning Tree, 802.1D; en Cisco PVST+, uno por VLAN) elige un <b>switch raíz</b> y <b>bloquea</b> un puerto para romper el bucle. Si un enlace cae, el puerto bloqueado se activa.</p>
+  <div class="cards">
+    <div class="card tint"><h2>1 · Switch raíz</h2>El de <b>Bridge ID</b> más bajo: prioridad (32768 + nº de VLAN por defecto) y, si empatan, la <b>MAC más baja</b>. Se fuerza con <code>spanning-tree vlan 1 root primary</code> o <code>priority 4096</code>.</div>
+    <div class="card tint"><h2>2 · Puerto raíz</h2>En cada switch que no es raíz, el puerto con menor <b>coste</b> hasta la raíz (Fa = 19, Gi = 4). <i>Root</i>.</div>
+    <div class="card tint"><h2>3 · Puerto designado</h2>En cada enlace, el del switch más cerca de la raíz. Todos los puertos de la raíz son designados. <i>Desg</i>.</div>
+    <div class="card tint"><h2>4 · Puerto bloqueado</h2>El que queda: no reenvía tramas, solo escucha BPDU. <i>Altn</i> / <i>BLK</i>. En Packet Tracer, luz naranja.</div>
+  </div>
+  <h2>DNS y web</h2>
+  <div class="cols">
+    <div><p>El <b>DNS</b> traduce nombres a IP. En el servidor DNS de Packet Tracer (<i>Services → DNS</i>): <b>On</b> y un registro <b>A</b> por nombre: <code>web1.alumno.com → 172.16.200.10</code>. Los equipos usan ese servidor si lo tienen como <b>DNS</b> en su configuración IP (o lo reciben por DHCP).</p></div>
+    <div><p>El <b>servidor web</b> (<i>Services → HTTP</i>) publica <code>index.html</code>. Desde un PC: <i>Web Browser</i> con <code>http://web1.alumno.com</code>. Si no resuelve el nombre, falla el DNS; si resuelve pero no carga, falla el HTTP o el enrutamiento.</p></div>
+  </div>
+</section>
+
+<section class="slide" id="comandos" data-tab="Comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<pre>spanning-tree mode pvst                <span class="c">! por defecto en los 2960</span>
+spanning-tree vlan 1 root primary      <span class="c">! este switch será la raíz</span>
+ <span class="c">! o: spanning-tree vlan 1 priority 4096 (múltiplo de 4096)</span>
+show spanning-tree</pre>
+<pre>C:\&gt; nslookup web1.alumno.com
+Server: [172.16.200.12]
+Name:    web1.alumno.com
+Address: 172.16.200.10</pre>
+    </div>
+    <div>
+<pre>SW3# show spanning-tree
+VLAN0001
+  Spanning tree enabled protocol ieee
+  Root ID    Priority    24577
+             Address     000D.BD33.3333
+             This bridge is the root
+  Bridge ID  Priority    24577  (priority 24576 sys-id-ext 1)
+             Address     000D.BD33.3333
+
+Interface        Role Sts Cost      Prio.Nbr Type
+Gi0/1            Desg FWD 4         128.25   P2p
+Gi0/2            Desg FWD 4         128.26   P2p</pre>
+      <p>En los otros switches: el puerto hacia SW3 es <b>Root</b>, y en el enlace SW1–SW2 uno queda <b>Altn BLK</b>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 6">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 6</span><h2>LAN de servidores: STP con SW3 raíz, DNS y dos webs</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">La LAN de servidores tiene tres switches en triángulo. Sin configurar, la raíz sería SW1 (MAC más baja): hay que hacer raíz a SW3. En la LAN hay dos servidores web y un DNS con los nombres de la empresa.</p>
+  <ol>
+    <li>Nombre e IP en R1, R2 y los switches; SW3 con IP de gestión 172.16.200.253 y su <code>ip default-gateway</code>.</li>
+    <li>PC y servidores con IP estática, puerta de enlace .254 y DNS 172.16.200.12.</li>
+    <li>Rutas estáticas entre las dos LAN.</li>
+    <li>SW3 raíz de la VLAN 1. Mira con <code>show spanning-tree</code> qué puerto queda bloqueado en SW2.</li>
+    <li>WEB1 y WEB2 con «WEB1 de alumno» y «WEB2 de alumno». DNS con web1, web2, r2 (10.0.0.2) y sw3 en <code>alumno.com</code>.</li>
+    <li>Desde PC1: <code>nslookup web1.alumno.com</code> y el navegador.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1stp"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">SW3</span>
+hostname SW3
+interface vlan 1
+ ip address 172.16.200.253 255.255.255.0
+ no shutdown
+ip default-gateway 172.16.200.254
+spanning-tree vlan 1 root primary
+<span class="p">R1</span>  ip route 172.16.200.0 255.255.255.0 10.0.0.2
+<span class="p">R2</span>  ip route 192.168.1.0 255.255.255.0 10.0.0.1
+<span class="p">DNS</span> DNS On · A web1.alumno.com 172.16.200.10 · A web2.alumno.com 172.16.200.11
+    A r2.alumno.com 10.0.0.2 · A sw3.alumno.com 172.16.200.253
+<span class="p">WEB1/WEB2</span> HTTP On · index.html «WEB1 de alumno» / «WEB2 de alumno»</pre>
+  <p>Con SW3 raíz, SW1 y SW2 tienen su puerto Gi0/1 (hacia SW3) como <b>Root</b>. En el enlace SW1–SW2 los dos están a igual coste de la raíz y gana el de Bridge ID más bajo (SW1): su Gi0/2 es designado y el Gi0/2 de SW2 queda <b>Altn BLK</b>.</p>
+  </details>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de STP, DNS y web</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="stp">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="remoto.html">← Telnet y SSH</a><a href="ppp.html">Siguiente: PPP con CHAP →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

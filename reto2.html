@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto 2 · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html">RETO 1</a><a class="btn" href="reto2.html" aria-current="page">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<div class="wrap">
+
+<section class="slide">
+  <div class="kicker">Reto 2</div>
+  <h1>Reto 2 · VLAN y enrutamiento dinámico</h1>
+  <p class="lead">Separar una red en VLAN, enrutar entre ellas con router-on-a-stick o con un switch multicapa, y dejar que los routers aprendan las rutas solos con RIP y OSPF.</p>
+</section>
+
+<section class="temas" aria-label="Temas">
+  <article class="tema dest">
+    <div class="num">1</div>
+    <h2>VLAN</h2>
+    <p>802.1Q, troncales y router-on-a-stick.</p>
+    <div class="btns"><a class="btn primary" href="vlan.html">Abrir</a><a class="btn" href="laboratorio.html">Lab</a></div>
+  </article>
+  <article class="tema">
+    <div class="num">2</div>
+    <h2>Switch multicapa</h2>
+    <p>SVI, <code>ip routing</code> y <code>no switchport</code>.</p>
+    <div class="btns"><a class="btn primary" href="multicapa.html">Abrir</a><a class="btn" href="multicapa.html#lab">Lab 1</a><a class="btn" href="multicapa.html#lab2">Lab 2</a></div>
+  </article>
+  <article class="tema">
+    <div class="num">3</div>
+    <h2>RIP</h2>
+    <p>Vector distancia: cuenta saltos.</p>
+    <div class="btns"><a class="btn primary" href="rip.html">Abrir</a><a class="btn" href="rip.html#lab">Lab</a></div>
+  </article>
+  <article class="tema">
+    <div class="num">4</div>
+    <h2>OSPF</h2>
+    <p>Estado de enlace: suma costes.</p>
+    <div class="btns"><a class="btn primary" href="ospf.html">Abrir</a><a class="btn" href="ospf.html#lab">Lab 1</a><a class="btn" href="ospf.html#lab2">Lab 2</a><a class="btn" href="ospf.html#lab3">Lab 3</a><a class="btn" href="ospf.html#lab4">Lab 4</a><a class="btn" href="ospf.html#lab5">Lab 5</a></div>
+  </article>
+  <article class="tema">
+    <div class="num">5</div>
+    <h2>RIP vs OSPF</h2>
+    <p>Misma red, dos caminos.</p>
+    <div class="btns"><a class="btn primary" href="rip-vs-ospf.html">Abrir</a></div>
+  </article>
+</section>
+
+<section class="slide" style="margin-top:22px">
+  <div class="kicker">Animación destacada</div>
+  <h2>Laboratorio 2 de switch multicapa: de router-on-a-stick a MLS1 + MLS2</h2>
+  <p class="lead">Dos switches unidos por troncal. El router entra en uno de ellos y la salida a Internet pasa a un puerto <code>no switchport</code>. Pulsa <i>Siguiente ▶</i> y después <a href="multicapa.html#lab2">haz el laboratorio 2</a>.</p>
+  <div data-scene="mls2"></div>
+</section>
+
+<section class="slide" style="margin-top:22px">
+  <h2>Cómo estudiar cada tema</h2>
+  <ol>
+    <li><b>Lee los conceptos y mira la animación</b> paso a paso (<i>Siguiente ▶</i>) hasta entender la idea.</li>
+    <li><b>Repasa los comandos</b>: cada línea lleva su comentario.</li>
+    <li><b>Haz los laboratorios</b>: configura los equipos en la terminal y en sus ventanas; las tareas se marcan solas y el panel de ping muestra el camino. Si te atascas, <i>Pista / solución</i>.</li>
+    <li><b>Repite el ejercicio completo en Packet Tracer</b> con la misma topología.</li>
+    <li><b>Haz el test final</b> del tema: corrígelo y usa <i>Solución</i> solo en las preguntas que no sepas.</li>
+  </ol>
+</section>
+
+<footer><span>Redes · Apuntes interactivos · 1.º ASIR · Planificación y Administración de Redes · Centro San Luis</span><span>Juan Carlos San Román · 2026-27 · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" rel="license">CC BY 4.0</a></span></footer>
+</div>
+<script src="engine.js?v=4"></script>
+<script src="escenas-red.js?v=7"></script>
+<script src="escenas-reto1.js?v=1"></script>
+</body>
+</html>

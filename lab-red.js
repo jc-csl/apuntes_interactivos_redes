@@ -36,6 +36,14 @@ function ifRange(txt) {
   return out;
 }
 
+/* ---------- contraseñas: tipo 5 (secret, hash) y tipo 7 (password cifrada, reversible), como las muestra show running-config ---------- */
+const hash5 = p => { let a = 0x811c9dc5, b = 0x9e3779b9; for (const ch of String(p)) { a = Math.imul(a ^ ch.charCodeAt(0), 16777619) >>> 0; b = Math.imul(b + ch.charCodeAt(0), 2654435761) >>> 0; } return '$1$mERr$' + (a.toString(36) + b.toString(36) + 'xxxxxxxxxx').slice(0, 22); };
+const to7 = p => Array.from(String(p)).map(ch => ch.charCodeAt(0).toString(16).padStart(2, '0')).join('').toUpperCase();
+const from7 = h => /^([0-9A-F]{2})+$/i.test(h) ? h.match(/../g).map(x => String.fromCharCode(parseInt(x, 16))).join('') : h;
+// W = palabras tras "secret" / "password": [clave] o [0|5|7, clave]
+const pwOf = W => { const k = W.length > 1 && /^[057]$/.test(W[0]) ? W[0] : null, v = W[W.length - 1]; return k === '5' ? { pass: null, hash: v } : { pass: k === '7' ? from7(v) : v, hash: null }; };
+const passOk = (o, p) => !!o && (o.pass === p || (!!o.hash && hash5(p) === o.hash));
+
 /* ---------- analizador ---------- */
 function newCfg() {
   return { ipRouting: false, vlans: new Set([1]), vlanNames: {}, ifs: {}, rip: null, ospf: null, statics: [], shows: [], warn: [],
@@ -69,7 +77,7 @@ function harmless(t) {
   const w = t[0] === 'no' ? t.slice(1) : t;
   if (!w.length) return false;
   if (HARMLESS.some(([k, m]) => is(w[0], k, m))) return true;
-  if (w[0] === 'ip' && w[1] && ['domain-lookup', 'ssh', 'default-gateway', 'helper-address', 'http', 'name-server', 'cef', 'classless', 'subnet-zero'].some(k => is(w[1], k, k === 'domain-lookup' ? 8 : 3))) return true; // «ip dom» es ambiguo en IOS: no se acepta en silencio
+  if (w[0] === 'ip' && w[1] && ['domain-lookup', 'ssh', 'helper-address', 'http', 'name-server', 'cef', 'classless', 'subnet-zero'].some(k => is(w[1], k, k === 'domain-lookup' ? 8 : 3))) return true; // «ip dom» es ambiguo en IOS: no se acepta en silencio
   if (w[0] === 'ip' && is(w[1], 'ospf', 2) && w[2] && !is(w[2], 'cost', 2)) return true; // hello-interval, priority, authentication...
   if (is(w[0], 'encapsulation', 3) && /^(ppp|hdlc|fr)/.test(w[1] || '')) return true;
   if (is(w[0], 'switchport', 2) && ['voice', 'port-security', 'host', 'protected', 'priority'].some(k => is(w[1], k, 2))) return true;
@@ -212,8 +220,10 @@ function parse(text) {
     const no = t[0] === 'no', w = no ? t.slice(1) : t, W = no ? T.slice(1) : T;
     if (is(w[0], 'hostname', 2) && W[1] && !no) { cfg.hostname = W[1]; return true; }
     if (w[0] === 'ip' && ((w[1] === 'domain' && is(w[2], 'name', 1) && W[3]) || (is(w[1], 'domain-name', 8) && W[2]))) { cfg.domain = no ? null : W[W.length - 1]; return true; }
+    if (w[0] === 'ip' && is(w[1], 'default-gateway', 9) && (no || ip2n(w[2]) !== null)) { cfg.defGw = no ? null : w[2]; return true; }
     if (is(w[0], 'crypto', 3) && is(w[1], 'key', 2) && is(w[2], 'zeroize', 2)) { cfg.rsa = 0; return true; }
     if (is(w[0], 'crypto', 3) && is(w[1], 'key', 2) && is(w[2], 'generate', 2) && is(w[3], 'rsa', 1) && !no) {
+      if (!cfg.hostname) { cfg.warn.push('% Please define a hostname other than Router. (hostname …)'); return true; }
       if (!cfg.domain) { cfg.warn.push('% Please define a domain-name first. (ip domain-name …)'); return true; }
       const m = w.findIndex(x => is(x, 'modulus', 3)), bits = m > 0 ? +w[m + 1] : 1024;
       if (!(bits >= 360 && bits <= 4096)) { cfg.warn.push('Módulo RSA no válido (360-4096): ' + w[m + 1]); return true; }
@@ -231,12 +241,12 @@ function parse(text) {
       const k = w.findIndex((x, i) => i > 1 && (is(x, 'secret', 3) || is(x, 'password', 4)));
       if (k < 0 || !W[k + 1]) return false;
       const pv = w.findIndex(x => is(x, 'privilege', 3));
-      cfg.users[W[1]] = { pass: W[W.length - 1], secret: is(w[k], 'secret', 3), priv: pv > 0 ? +w[pv + 1] : 1 }; return true;
+      cfg.users[W[1]] = Object.assign(pwOf(W.slice(k + 1)), { secret: is(w[k], 'secret', 3), priv: pv > 0 ? +w[pv + 1] : 1 }); return true;
     }
     if (is(w[0], 'enable', 2) && (is(w[1], 'secret', 3) || is(w[1], 'password', 4))) {
       if (no) { cfg.enable = null; return true; }
       if (!W[2]) return false;
-      cfg.enable = { secret: is(w[1], 'secret', 3), pass: W[W.length - 1] }; return true;
+      cfg.enable = Object.assign(pwOf(W.slice(2)), { secret: is(w[1], 'secret', 3) }); return true;
     }
     if (is(w[0], 'service', 4) && is(w[1], 'password-encryption', 3)) { cfg.encrypt = !no; return 'keep'; }
     if (is(w[0], 'banner', 2) && is(w[1], 'motd', 2)) { cfg.banner = no ? null : W.slice(2).join(' ').replace(/^(\S)(.*)\1$/, '$2'); return 'keep'; }
@@ -250,8 +260,8 @@ function parse(text) {
   }
   function lineCmd(t, T) {
     const L = curLine, no = t[0] === 'no', w = no ? t.slice(1) : t;
-    if (is(w[0], 'password', 4)) { if (no) { L.pass = null; return true; } if (!T[1]) return false; L.pass = T[T.length - 1]; return true; }
-    if (is(w[0], 'login', 4)) { L.login = no ? null : is(w[1], 'local', 2) ? 'local' : w[1] ? null : 'line'; return no || !w[1] || is(w[1], 'local', 2); }
+    if (is(w[0], 'password', 4)) { if (no) { L.pass = null; return true; } if (!T[1]) return false; L.pass = pwOf(T.slice(1)).pass; return true; }
+    if (is(w[0], 'login', 4)) { L.login = no ? 'none' : is(w[1], 'local', 2) ? 'local' : w[1] ? null : 'line'; return no || !w[1] || is(w[1], 'local', 2); }
     if (is(w[0], 'transport', 4) && is(w[1], 'input', 1)) {
       const v = w.slice(2);
       if (!no && (!v.length || !v.every(x => ['ssh', 'telnet', 'all', 'none'].some(k => is(x, k, 2))))) return false;
@@ -429,6 +439,8 @@ function parse(text) {
         if (!no && !m.length) return false;
         return all(i => { i.ppp = no ? null : m; });
       }
+      if (is(w[1], 'chap', 3) && is(w[2], 'hostname', 3)) { if (!no && !W[3]) return false; return all(i => { i.chapHost = no ? null : W[3]; }); }
+      if (is(w[1], 'chap', 3) && is(w[2], 'password', 3)) { if (!no && !W[3]) return false; return all(i => { i.chapPass = no ? null : W[W.length - 1]; }); }
       if (is(w[1], 'pap', 3) && is(w[2], 'sent-username', 3) && W[3] && is(w[4], 'password', 4) && W[W.length - 1]) return all(i => { i.papSent = no ? null : { u: W[3], p: W[W.length - 1] }; });
       return !!w[1] || null;
     }
@@ -524,11 +536,12 @@ function serialState(A, pa, B, pb) {
   const auth = (X, ix, Y, iy) => {
     const m = (ix.ppp || [])[0];
     if (!m) return null;
-    if (m === 'chap') {
-      const u1 = X.cfg.users[Y.cfg.hostname], u2 = Y.cfg.users[X.cfg.hostname];
-      if (!u1) return `CHAP: ${X.name} no tiene username ${Y.cfg.hostname}`;
-      if (!u2) return `CHAP: ${Y.name} no tiene username ${X.cfg.hostname}`;
-      return u1.pass === u2.pass ? null : 'CHAP: las contraseñas no coinciden';
+    if (m === 'chap') { // Y responde con su nombre (ppp chap hostname o hostname) y la clave del username de X (o ppp chap password)
+      const nx = ix.chapHost || X.cfg.hostname, ny = iy.chapHost || Y.cfg.hostname, u1 = X.cfg.users[ny];
+      if (!u1) return `CHAP: ${X.name} no tiene username ${ny}`;
+      const sec = (Y.cfg.users[nx] || {}).pass || iy.chapPass;
+      if (!sec) return `CHAP: ${Y.name} no tiene username ${nx}`;
+      return u1.pass !== null && u1.pass === sec ? null : 'CHAP: las contraseñas no coinciden' + (u1.pass === null ? ' (CHAP necesita username … password, no secret)' : '');
     }
     const s = iy.papSent, u = s && X.cfg.users[s.u];
     if (!s) return `PAP: ${Y.name} no envía usuario (ppp pap sent-username)`;
@@ -537,32 +550,164 @@ function serialState(A, pa, B, pb) {
   return auth(A, ia, B, ib) || auth(B, ib, A, ia) || 'up';
 }
 
+/* ---------- equipos finales (PC, portátil, servidor) y punto de acceso: configuración gráfica guardada como texto ----------
+   Una línea por dato: ip IP MÁSCARA · dhcp · gateway IP · dns IP · ssid NOMBRE · security open|wpa2 · key CLAVE · channel N
+   · dns-service on|off · record NOMBRE IP · http on|off · index TEXTO */
+function parseEnd(text) {
+  const e = { dhcp: false, ip: null, len: null, gw: null, dns: null, ssid: null, sec: 'open', key: null, channel: 1, dnsOn: false, records: [], httpOn: true, index: null };
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const m = raw.trim().match(/^(\S+)\s*(.*)$/);
+    if (!m) continue;
+    const k = m[1].toLowerCase(), v = m[2].trim();
+    if (k === 'dhcp') e.dhcp = true;
+    else if (k === 'ip') { const [a, b] = v.split(/\s+/), len = maskLen(b); if (ip2n(a) !== null && len !== null) { e.ip = a; e.len = len; } }
+    else if (k === 'gateway') e.gw = ip2n(v) !== null ? v : null;
+    else if (k === 'dns') e.dns = ip2n(v) !== null ? v : null;
+    else if (k === 'ssid') e.ssid = v || null;
+    else if (k === 'security') e.sec = v === 'wpa2' ? 'wpa2' : 'open';
+    else if (k === 'key') e.key = v || null;
+    else if (k === 'channel') e.channel = +v || 1;
+    else if (k === 'dns-service') e.dnsOn = v === 'on';
+    else if (k === 'record') { const [n, a] = v.split(/\s+/); if (n && ip2n(a) !== null) e.records.push({ name: n.toLowerCase(), ip: a }); }
+    else if (k === 'http') e.httpOn = v !== 'off';
+    else if (k === 'index') e.index = v;
+  }
+  return e;
+}
+function endText(e) {
+  const L = [];
+  if (e.dhcp) L.push('dhcp');
+  else { if (e.ip && e.len !== null) L.push(`ip ${e.ip} ${n2ip(lenMask(e.len))}`); if (e.gw) L.push('gateway ' + e.gw); if (e.dns) L.push('dns ' + e.dns); }
+  if (e.ssid) L.push('ssid ' + e.ssid);
+  if (e.sec === 'wpa2') L.push('security wpa2');
+  if (e.key) L.push('key ' + e.key);
+  if (e.channel && e.channel !== 1) L.push('channel ' + e.channel);
+  if (e.dnsOn) L.push('dns-service on');
+  e.records.forEach(r => L.push(`record ${r.name} ${r.ip}`));
+  if (!e.httpOn) L.push('http off');
+  if (e.index) L.push('index ' + e.index);
+  return L.join('\n');
+}
+// MAC de cada equipo (la usa STP para desempatar): fija a partir del nombre si el laboratorio no la da
+const macOf = n => { let x = 7; for (const ch of String(n)) x = (x * 131 + ch.charCodeAt(0)) % 0xffffff; return '00D0.' + (x >> 8).toString(16).toUpperCase().padStart(4, '0') + '.' + (x & 255).toString(16).toUpperCase().padStart(2, '0') + '01'; };
+const portNo = p => { const m = String(p).match(/^(Fa|Gi)\d+\/(\d+)$/); return m ? (m[1] === 'Gi' ? 24 : 0) + +m[2] : 1; };
+
 function build(lab, texts) {
   const D = {};
   for (const [name, d] of Object.entries(lab.devices)) {
-    const cfg = parse(texts[name] || '');
+    const ap = d.type === 'ap', cfg = ap ? newCfg() : parse(texts[name] || '');
+    if (ap) cfg.wifi = parseEnd(texts[name]);
     cfg.hostSet = !!cfg.hostname; cfg.hostname = cfg.hostname || name;
-    D[name] = { name, type: d.type, cfg, l3: [] };
+    D[name] = { name, type: d.type, cfg, l3: [], mac: d.mac || macOf(name) };
   }
-  // capa 2: troncales 802.1Q entre switches (en 3560 hace falta encapsulation dot1q antes del modo trunk)
-  const isSw = n => D[n].type !== 'router';
-  const trunkUp = (dev, port) => { const i = D[dev].cfg.ifs[port]; return !!i && !i.noSw && i.mode === 'trunk' && i.encap && i.shut !== true; };
-  const carries = (dev, port, v) => { const i = D[dev].cfg.ifs[port]; return D[dev].cfg.vlans.has(v) && (!i.allowed || i.allowed.has(v)); };
-  const trunks = lab.links.filter(([a, pa, b, pb]) => isSw(a) && isSw(b) && trunkUp(a, pa) && trunkUp(b, pb));
-  // dominio de la VLAN v visto desde dev: { equipo: equipo anterior }, para reconstruir el camino de capa 2
+  // equipos finales: con lab.endCfg la IP sale de su configuración (estática o DHCP); si no, viene en la definición del laboratorio
+  const H = {};
+  for (const [n, h] of Object.entries(lab.hosts)) {
+    if (!lab.endCfg) { H[n] = Object.assign({ end: parseEnd('') }, h); continue; }
+    const e = parseEnd(texts[n]);
+    H[n] = Object.assign({}, h, { ip: e.dhcp ? null : e.ip, len: e.dhcp ? null : e.len, gw: e.dhcp ? null : e.gw, dns: e.dhcp ? null : e.dns, dhcp: e.dhcp, end: e });
+  }
+  /* ---- capa 2: switches (2960 y multicapa), troncales 802.1Q, STP y punto de acceso ---- */
+  const swKind = n => D[n].type === 'mls' || D[n].type === 'switch';
+  const portIf = (dev, port) => D[dev].cfg.ifs[port] || {};
+  const upPort = (dev, port) => portIf(dev, port).shut !== true;
+  const l3Port = (dev, port) => D[dev].type === 'router' || (D[dev].type === 'mls' && !!portIf(dev, port).noSw);
+  function accessVlan(c, port) { const i = c.ifs[port]; return i ? (i.noSw ? null : i.vlan) : 1; }
+  // troncal: switchport mode trunk (en el 3560 con encapsulation dot1q antes); un 2960 en dynamic auto se hace troncal frente a un trunk (DTP)
+  const wantsTrunk = (dev, port) => { const i = portIf(dev, port); return swKind(dev) && !i.noSw && i.mode === 'trunk' && i.shut !== true && (D[dev].type !== 'mls' || i.encap); };
+  const autoTrunk = (dev, port) => { const i = portIf(dev, port); return D[dev].type === 'switch' && (!i.mode || i.mode === 'dynamic') && i.shut !== true; };
+  const trunks = lab.links.filter(([a, pa, b, pb]) => swKind(a) && swKind(b) && ((wantsTrunk(a, pa) && (wantsTrunk(b, pb) || autoTrunk(b, pb))) || (autoTrunk(a, pa) && wantsTrunk(b, pb))));
+  const carries = (dev, port, v) => { const i = portIf(dev, port); return D[dev].cfg.vlans.has(v) && (!i.allowed || i.allowed.has(v)); };
+  const accessIn = (dev, port, v) => swKind(dev) && !portIf(dev, port).noSw && upPort(dev, port) && !wantsTrunk(dev, port) && accessVlan(D[dev].cfg, port) === v;
+  // enlaces entre switches que llevan la VLAN v: troncal que la permite o puertos access en la misma VLAN por los dos lados
+  const l2Links = v => lab.links.filter(l => {
+    const [a, pa, b, pb] = l;
+    if (!swKind(a) || !swKind(b) || !D[a].cfg.vlans.has(v) || !D[b].cfg.vlans.has(v)) return false;
+    return trunks.includes(l) ? carries(a, pa, v) && carries(b, pb, v) : accessIn(a, pa, v) && accessIn(b, pb, v);
+  });
+  // STP (PVST, 802.1D): por VLAN, raíz = menor (prioridad + VLAN, MAC); coste Fa 19, Gi 4; puerto raíz, designado o bloqueado (Altn)
+  const STP = {};
+  function stp(v) {
+    if (STP[v]) return STP[v];
+    const links = l2Links(v), sws = Object.keys(D).filter(n => swKind(n) && D[n].cfg.vlans.has(v));
+    const prio = n => (D[n].cfg.stp.prio[v] ?? 32768) + v, bid = n => [prio(n), D[n].mac];
+    const lt = (x, y) => { for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return x[k] < y[k]; return false; };
+    const pc = p => (p.startsWith('Fa') ? 19 : 4);
+    const S = { v, links, blocked: new Set(), root: {}, cost: {}, rport: {}, roles: {} };
+    const nb = n => links.flatMap(l => l[0] === n ? [[l[1], l[2], l[3], l]] : l[2] === n ? [[l[3], l[0], l[1], l]] : []);
+    const comp = {};
+    for (const s of sws) {
+      if (comp[s]) continue;
+      const mem = [s], seen = new Set([s]);
+      for (let k = 0; k < mem.length; k++) for (const [, t] of nb(mem[k])) if (!seen.has(t)) { seen.add(t); mem.push(t); }
+      const r = mem.reduce((a, b) => (lt(bid(b), bid(a)) ? b : a));
+      mem.forEach(m => { comp[m] = r; S.root[m] = r; });
+      // coste hasta la raíz (Dijkstra): se suma el coste del puerto que recibe
+      const cost = { [r]: 0 }, done = new Set();
+      for (;;) {
+        let u = null;
+        for (const k in cost) if (!done.has(k) && (u === null || cost[k] < cost[u])) u = k;
+        if (u === null) break;
+        done.add(u);
+        for (const [, t, pt] of nb(u)) if (cost[t] === undefined || cost[u] + pc(pt) < cost[t]) cost[t] = cost[u] + pc(pt);
+      }
+      Object.assign(S.cost, cost);
+      for (const m of mem) if (m !== r) {
+        let best = null;
+        for (const [p, t, pt] of nb(m)) {
+          const key = [cost[t] + pc(p), ...bid(t), portNo(pt), portNo(p)];
+          if (!best || lt(key, best.key)) best = { key, p };
+        }
+        if (best) S.rport[m] = best.p;
+      }
+    }
+    for (const l of links) {
+      const [a, pa, b, pb] = l, ka = [S.cost[a], ...bid(a), portNo(pa)], kb = [S.cost[b], ...bid(b), portNo(pb)];
+      const [dg, dp, ot, op] = lt(ka, kb) ? [a, pa, b, pb] : [b, pb, a, pa];
+      S.roles[dg + '|' + dp] = 'Desg';
+      S.roles[ot + '|' + op] = S.rport[ot] === op ? 'Root' : 'Altn';
+      if (S.roles[ot + '|' + op] === 'Altn') S.blocked.add(l);
+    }
+    return (STP[v] = S);
+  }
+  // dominio de la VLAN v visto desde dev (switch o punto de acceso): { equipo: equipo anterior }, sin cruzar puertos bloqueados por STP
   function vdom(dev, v) {
-    if (!D[dev].cfg.vlans.has(v)) return {};
-    const prev = { [dev]: null }, q = [dev];
+    if (swKind(dev) && !D[dev].cfg.vlans.has(v)) return {};
+    const S = v == null ? null : stp(v), prev = { [dev]: null }, q = [dev];
     while (q.length) {
       const x = q.shift();
-      for (const [a, pa, b, pb] of trunks) for (const [s, ps, t, pt] of [[a, pa, b, pb], [b, pb, a, pa]])
-        if (s === x && !(t in prev) && carries(s, ps, v) && carries(t, pt, v)) { prev[t] = x; q.push(t); }
+      for (const l of lab.links) for (const [s, ps, t, pt] of [[l[0], l[1], l[2], l[3]], [l[2], l[3], l[0], l[1]]]) {
+        if (s !== x || t in prev) continue;
+        const ok = swKind(s) && swKind(t) ? !!S && S.links.includes(l) && !S.blocked.has(l)
+          : swKind(s) && D[t].type === 'ap' ? accessIn(s, ps, v) : D[s].type === 'ap' && swKind(t) ? accessIn(t, pt, v) : false;
+        if (ok) { prev[t] = x; q.push(t); }
+      }
     }
     return prev;
   }
   const l2path = (prev, to) => { const p = []; for (let x = to; x != null; x = prev[x]) p.unshift(x); return p; };
-  const hostsIn = (dev, v) => Object.values(lab.hosts).some(h => h.at[0] === dev && accessVlan(D[dev].cfg, h.at[1]) === v);
-  const trunkHas = (dev, v) => trunks.some(([a, pa, b, pb]) => (a === dev || b === dev) && carries(a, pa, v) && carries(b, pb, v));
+  const between = (prev, x, y) => { const px = l2path(prev, x), py = l2path(prev, y); let k = 0; while (k < px.length && k < py.length && px[k] === py[k]) k++; return px.slice(k - 1).reverse().concat(py.slice(k)); };
+  // puertos de capa 3 (router o puerto no switchport) conectados a un dominio de capa 2
+  function attach(dom, v) {
+    const out = [];
+    for (const [a, pa, b, pb] of lab.links) for (const [s, ps, t, pt] of [[a, pa, b, pb], [b, pb, a, pa]])
+      if (s in dom && l3Port(t, pt) && (D[s].type === 'ap' || accessIn(s, ps, v))) out.push({ dev: t, port: pt, sw: s });
+    return out;
+  }
+  // una VLAN está activa en un switch si algún puerto conectado está en ella (access o troncal que la lleva)
+  const vlanUp = (dev, v) => Object.values(H).some(h => h.at[0] === dev && accessVlan(D[dev].cfg, h.at[1]) === v)
+    || lab.links.some(l => [[l[0], l[1]], [l[2], l[3]]].some(([x, p]) => x === dev && (trunks.includes(l) ? carries(x, p, v) : accessIn(x, p, v))));
+  // conexión inalámbrica: mismo SSID, misma seguridad y, con WPA2, la misma clave (de 8 caracteres o más)
+  function assoc(h) {
+    if (!h || h.at[1] !== 'wifi') return { ok: true };
+    const ap = D[h.at[0]].cfg.wifi, e = h.end;
+    if (!ap.ssid) return { ok: false, why: `${h.at[0]} no tiene SSID` };
+    if (e.ssid !== ap.ssid) return { ok: false, why: e.ssid ? `su SSID «${e.ssid}» no es el de ${h.at[0]}` : 'no tiene SSID (pestaña Inalámbrico)' };
+    if (ap.sec !== e.sec) return { ok: false, why: `la seguridad no coincide con ${h.at[0]} (abierta / WPA2-PSK)` };
+    if (ap.sec === 'wpa2' && (!ap.key || ap.key.length < 8)) return { ok: false, why: `${h.at[0]}: la clave WPA2 necesita 8 caracteres o más` };
+    if (ap.sec === 'wpa2' && e.key !== ap.key) return { ok: false, why: 'la clave WPA2 no coincide' };
+    return { ok: true };
+  }
 
   // interfaces de capa 3 activas
   for (const d of Object.values(D)) {
@@ -571,37 +716,51 @@ function build(lab, texts) {
       if (!i.ip) continue;
       let up;
       if (d.type === 'router') up = i.shut === false;
-      else if (i.name.startsWith('Vlan')) {
-        const v = +i.name.slice(4);
-        up = i.shut === false && c.vlans.has(v) && (hostsIn(d.name, v) || trunkHas(d.name, v));
-      } else up = i.noSw && i.shut !== true;
+      else if (i.name.startsWith('Vlan')) { const v = +i.name.slice(4); up = i.shut === false && c.vlans.has(v) && vlanUp(d.name, v); }
+      else up = d.type === 'mls' && i.noSw && i.shut !== true;
       if (!up) continue;
       const bwK = i.bw || (i.name.startsWith('Fa') ? 100000 : i.name.startsWith('Se') ? 1544 : 1000000);
       const ref = c.ospf ? c.ospf.ref : 100;
       d.l3.push({ dev: d.name, name: i.name, ip: i.ip, len: i.len, net: netOf(i.ip, i.len), cost: i.cost || Math.max(1, Math.floor(ref * 1000 / bwK)) });
     }
   }
-  // enlaces serie: protocolo up solo si coincide la encapsulación (HDLC por defecto) y, con PPP, pasa la autenticación
+  // enlaces serie: protocolo up solo si coincide la encapsulación (HDLC por defecto), con PPP pasa la autenticación y, si el laboratorio marca el DCE, este tiene clock rate
   const serial = {};
   for (const [a, pa, b, pb] of lab.links) {
     if (!pa.startsWith('Se') && !pb.startsWith('Se')) continue;
-    const st = serialState(D[a], pa, D[b], pb);
+    const dce = [[a, pa], [b, pb]].find(([x, px]) => (lab.dce || []).includes(x + '|' + px));
+    const st = dce && !portIf(...dce).clock ? `sin reloj: falta clock rate en el DCE (${dce[0]} ${dce[1]})` : serialState(D[a], pa, D[b], pb);
     serial[a + '|' + pa] = serial[b + '|' + pb] = st;
     if (st !== 'up') for (const [x, px] of [[a, pa], [b, pb]]) D[x].l3 = D[x].l3.filter(i => i.name !== px);
   }
-  function accessVlan(c, port) { const i = c.ifs[port]; return i ? (i.noSw ? null : i.vlan) : 1; }
   function l3For(dev, port) {
     const d = D[dev];
     if (d.type === 'router') return d.l3.find(i => i.name === port) || null;
+    if (d.type === 'ap') return null;
     const i = d.cfg.ifs[port];
     if (i && i.noSw) return d.l3.find(x => x.name === port) || null;
     return d.l3.find(x => x.name === 'Vlan' + accessVlan(d.cfg, port)) || null;
   }
-  // vecinos de capa 3 por cada enlace físico
+  // vecinos de capa 3: por cada enlace directo entre puertos de capa 3 y, dentro de cada dominio de capa 2, entre todas sus interfaces (mid = switches que se cruzan)
   const adj = [];
+  const pushAdj = (a, ia, b, ib, mid) => adj.push({ a, ia, b, ib, mid }, { a: b, ia: ib, b: a, ib: ia, mid: mid.slice().reverse() });
   for (const [a, pa, b, pb] of lab.links) {
+    if (!l3Port(a, pa) || !l3Port(b, pb)) continue;
     const ia = l3For(a, pa), ib = l3For(b, pb);
-    if (ia && ib && ia.net === ib.net && ia.len === ib.len) adj.push({ a, ia, b, ib }, { a: b, ia: ib, b: a, ib: ia });
+    if (ia && ib && ia.net === ib.net && ia.len === ib.len) pushAdj(a, ia, b, ib, []);
+  }
+  const seenDom = new Set();
+  for (const s of Object.keys(D).filter(swKind)) for (const v of D[s].cfg.vlans) {
+    const dom = vdom(s, v), key = v + ':' + Object.keys(dom).sort().join();
+    if (seenDom.has(key)) continue;
+    seenDom.add(key);
+    const eps = Object.keys(dom).filter(swKind).flatMap(x => D[x].l3.filter(i => i.name === 'Vlan' + v).map(i => ({ i, sw: x })))
+      .concat(attach(dom, v).map(t => ({ i: l3For(t.dev, t.port), sw: t.sw })).filter(e => e.i));
+    for (let x = 0; x < eps.length; x++) for (let y = x + 1; y < eps.length; y++) {
+      const E = eps[x], F = eps[y];
+      if (E.i.dev === F.i.dev || E.i.net !== F.i.net || E.i.len !== F.i.len) continue;
+      pushAdj(E.i.dev, E.i, F.i.dev, F.i, between(dom, E.sw, F.sw).filter(n => n !== E.i.dev && n !== F.i.dev));
+    }
   }
   const routes = {};
   for (const d of Object.values(D)) routes[d.name] = [];
@@ -671,8 +830,13 @@ function build(lab, texts) {
     if (orig.length) ospfRoutes[src.name].push({ net: 0, len: 0, m: 1, e2: true, via: orig.filter(r => dist[r] === near).flatMap(r => first[r]) });
   }
 
-  // tabla final: por cada red, la fuente de menor distancia administrativa
+  // tabla final: por cada red, la fuente de menor distancia administrativa (un 2960 solo tiene su ip default-gateway)
   for (const d of Object.values(D)) {
+    if (d.type === 'switch') {
+      const g = d.cfg.defGw, i = g && d.l3.find(x => inNet(g, x.net, x.len));
+      if (i) add(d.name, { t: 'S', net: 0, len: 0, nh: g, out: i.name, metric: 0, gw: true });
+      continue;
+    }
     const conn = new Set(routes[d.name].map(r => r.net + '/' + r.len));
     const cand = {};
     const offer = (k, r) => { if (!conn.has(k) && (!cand[k] || adOf(r) < adOf(cand[k][0]))) cand[k] = [r]; else if (cand[k] && adOf(r) === adOf(cand[k][0]) && cand[k][0].t !== 'S') cand[k].push(r); };
@@ -687,19 +851,26 @@ function build(lab, texts) {
   }
 
   /* ---- reenvío salto a salto ---- */
-  const hostAt = h => lab.hosts[h];
-  // VLAN y dominio de capa 2 de un equipo conectado a un switch (null si cuelga de un router o de un puerto enrutado)
+  // VLAN y dominio de capa 2 de un equipo final conectado a un switch o a un punto de acceso (null si cuelga de un router o de un puerto enrutado)
   function hostSide(h) {
-    const d = D[h.at[0]], i = d.cfg.ifs[h.at[1]];
+    const d = D[h.at[0]];
+    if (d.type === 'ap') {
+      if (!assoc(h).ok) return { v: null, dom: {} };
+      const w = lab.links.find(l => l[0] === d.name || l[2] === d.name), [s, ps] = !w ? [] : w[0] === d.name ? [w[2], w[3]] : [w[0], w[1]];
+      const v = s && swKind(s) ? accessVlan(D[s].cfg, ps) : null;
+      return { v, dom: vdom(d.name, v) };
+    }
+    const i = d.cfg.ifs[h.at[1]];
     if (d.type === 'router' || (i && i.noSw)) return null;
     const v = accessVlan(d.cfg, h.at[1]);
     return { v, dom: vdom(h.at[0], v) };
   }
-  // interfaces de capa 3 que ve el equipo y el camino de capa 2 hasta cada una
+  // interfaces de capa 3 que ve el equipo (SVI y puertos de router de su dominio) y el camino de capa 2 hasta cada una
   function hostGws(h) {
     const s = hostSide(h);
     if (!s) { const i = l3For(h.at[0], h.at[1]); return i ? [{ i, l2: [h.at[0]] }] : []; }
-    return Object.keys(s.dom).flatMap(dv => D[dv].l3.filter(x => x.name === 'Vlan' + s.v).map(i => ({ i, l2: l2path(s.dom, dv) })));
+    const svi = Object.keys(s.dom).filter(swKind).flatMap(dv => D[dv].l3.filter(x => x.name === 'Vlan' + s.v).map(i => ({ i, l2: l2path(s.dom, dv) })));
+    return svi.concat(attach(s.dom, s.v).map(t => ({ i: l3For(t.dev, t.port), l2: l2path(s.dom, t.sw).concat(t.dev) })).filter(x => x.i));
   }
   // NAT: traducciones creadas por el tráfico simulado (las ve show ip nat translations)
   const natLog = [];
@@ -732,32 +903,41 @@ function build(lab, texts) {
     return t ? t.local : dst;
   }
   const ownerOf = ip => Object.values(D).find(d => d.l3.some(i => i.ip === ip));
-  // ping ICMP salto a salto desde un PC; kind = echo (ida) o echo-reply (vuelta). Devuelve el camino, a quién llega y con qué origen
   // anota cada enlace entre equipos que cruza el paquete (para dibujar el enlace exacto si hay dos entre los mismos)
   let used = [];
-  function forward(...a) { used = []; const r = forward0(...a); r.used = used; return r; }
+  const wrap = f => (...a) => { used = []; const r = f(...a); r.used = used; return r; };
+  // ping ICMP salto a salto desde un equipo final; kind = echo (ida) o echo-reply (vuelta)
   function forward0(fromHost, dstIp, kind, srcIp) {
-    const h = hostAt(fromHost), path = [fromHost];
-    let src = srcIp || h.ip, dst = dstIp;
+    const h = H[fromHost], path = [fromHost];
+    const w = assoc(h);
+    if (!w.ok) return { ok: false, path, why: `${fromHost}: sin conexión inalámbrica: ${w.why}` };
+    if (!h.ip) return { ok: false, path, why: `${fromHost}: no tiene dirección IP` + (h.dhcp ? ` (DHCP: ${h.dhcpWhy || 'sin respuesta'})` : ' (configúrala en su Escritorio → Configuración IP)') };
+    let src = srcIp || h.ip;
+    const dst = dstIp;
     kind = kind || 'echo';
     const hl = h.len || 24;
     if (inNet(dst, netOf(h.ip, hl), hl)) {
-      const dstH = Object.entries(lab.hosts).find(([, x]) => x.ip === dst);
+      const dstH = Object.entries(H).find(([, x]) => x.ip === dst);
       const s = hostSide(h);
-      if (!dstH) { // la IP de su propia puerta de enlace u otra interfaz del router en su red
+      if (!dstH) { // la IP de su puerta de enlace, de un switch o de otra interfaz de router en su red
         const g = hostGws(h).find(x => x.i.ip === dst);
         return g ? { ok: true, path: path.concat(g.l2), to: g.i.dev, src } : { ok: false, path, why: 'No hay ningún equipo con ' + dst };
       }
       const sx = hostSide(dstH[1]);
       if (!s && !sx && h.at.join() === dstH[1].at.join()) return { ok: true, path: path.concat(dstH[0]), to: dstH[0], src };
       if (s && sx && s.v === sx.v && dstH[1].at[0] in s.dom) return { ok: true, path: path.concat(l2path(s.dom, dstH[1].at[0]), dstH[0]), to: dstH[0], src };
-      return { ok: false, path, why: `${fromHost} y ${dstH[0]} no están en la misma VLAN conectada (revisa VLAN, puertos access y troncal)` };
+      return { ok: false, path, why: `${fromHost} y ${dstH[0]} no están en la misma VLAN conectada (revisa VLAN, puertos access, troncal y Wi-Fi)` };
     }
+    if (!h.gw) return { ok: false, path, why: `${fromHost}: no tiene puerta de enlace (gateway) para salir de su red` };
     const g = hostGws(h).find(x => x.i.ip === h.gw);
-    if (!g) return { ok: false, path, why: `${fromHost}: su puerta de enlace ${h.gw} no responde ` + (lab.devices[h.at[0]].type === 'router'
-      ? `(¿${h.at[0]} ${h.at[1]} con ip address ${h.gw} y no shutdown?)` : '(¿SVI creada y activa, VLAN en el troncal?)') };
+    if (!g) return { ok: false, path, why: `${fromHost}: su puerta de enlace ${h.gw} no responde ` + (h.at[1] === 'wifi' || lab.devices[h.at[0]].type !== 'router'
+      ? '(¿interfaz del router o SVI con esa IP y no shutdown, en su misma red?)' : `(¿${h.at[0]} ${h.at[1]} con ip address ${h.gw} y no shutdown?)`) };
     path.push(...g.l2.slice(0, -1));
-    let dev = g.i.dev, inIf = g.i.name, ttl = 16;
+    return route(g.i.dev, g.i.name, src, dst, kind, path, false);
+  }
+  // reenvío desde un equipo de red; origin: el paquete nace en él (un switch de capa 2 solo puede enviar lo suyo, por su ip default-gateway)
+  function route(dev, inIf, src, dst, kind, path, origin) {
+    let ttl = 16;
     while (ttl--) {
       path.push(dev);
       const d = D[dev];
@@ -766,48 +946,86 @@ function build(lab, texts) {
       if (why) return { ok: false, path, why };
       dst = natIn(dev, inIf, dst, src);
       if (d.l3.some(i => i.ip === dst)) return { ok: true, path, to: dev, src }; // es una IP del propio equipo
-      if (d.type === 'mls' && !d.cfg.ipRouting) return { ok: false, path, why: `${dev}: sin «ip routing» el switch no enruta entre redes` };
+      if (!origin && d.type === 'switch') return { ok: false, path, why: `${dev}: un switch de capa 2 no enruta entre redes` };
+      if (!origin && d.type === 'mls' && !d.cfg.ipRouting) return { ok: false, path, why: `${dev}: sin «ip routing» el switch no enruta entre redes` };
+      origin = false;
       const r = routes[dev].filter(r => inNet(dst, r.net, r.len)).sort((a, b) => b.len - a.len || adOf(a) - adOf(b))[0];
-      if (!r) return { ok: false, path, why: `${dev}: no tiene ruta hacia ${dst}` };
+      if (!r) return { ok: false, path, why: `${dev}: no tiene ruta hacia ${dst}` + (d.type === 'switch' ? ' (¿ip default-gateway?)' : '') };
       src = natOut(dev, inIf, r.out, src, dst);
       why = aclDrop(dev, r.out, 'out', src, dst, kind);
       if (why) return { ok: false, path, why };
       if (r.t === 'C') {
-        for (const [n, x] of Object.entries(lab.hosts)) {
+        for (const [n, x] of Object.entries(H)) {
           if (x.ip !== dst) continue;
           const gx = hostGws(x).find(q => q.i.dev === dev && q.i.name === r.out);
           if (gx) return { ok: true, path: path.concat(gx.l2.slice(0, -1).reverse(), n), to: n, src };
         }
         const o = ownerOf(dst), e = o && adj.find(e => e.a === dev && e.ia.name === r.out && e.b === o.name);
-        if (e) { used.push(dev + '|' + e.ia.name); dev = e.b; inIf = e.ib.name; continue; } // la IP de un router vecino
+        if (e) { used.push(dev + '|' + e.ia.name); path.push(...e.mid); dev = e.b; inIf = e.ib.name; continue; } // la IP de un vecino
         return { ok: false, path, why: `${dev}: la red está conectada pero no llega a ${dst}` };
       }
       const e = adj.find(e => e.a === dev && e.ia.name === r.out && (!r.nh || e.ib.ip === r.nh));
       if (!e) return { ok: false, path, why: `${dev}: el siguiente salto ${r.nh} no responde` };
-      used.push(dev + '|' + e.ia.name); dev = e.b; inIf = e.ib.name;
+      used.push(dev + '|' + e.ia.name); path.push(...e.mid); dev = e.b; inIf = e.ib.name;
     }
     return { ok: false, path, why: 'Bucle de enrutamiento (TTL agotado)' };
   }
-  // ping desde un PC a una IP: ida (echo) y vuelta (echo-reply) hacia el origen con el que llegó (traducido si hubo NAT)
+  const forward = wrap(forward0);
+  const fromDev = wrap((dev, dst, kind, src) => route(dev, null, src || (D[dev].l3[0] || {}).ip, dst, kind || 'echo', [], true));
+  // ping desde un equipo final a una IP: ida (echo) y vuelta (echo-reply) hacia el origen con el que llegó (traducido si hubo NAT)
   function pingIp(a, ip) {
     const go = forward(a, ip, 'echo');
     if (!go.ok) return { ok: false, go, why: go.why };
-    if (!lab.hosts[go.to]) return { ok: true, go, back: { ok: true, path: go.path.slice().reverse(), used: go.used } }; // responde un router: vuelta por el mismo camino
-    const back = forward(go.to, go.src, 'echo-reply', ip);
+    const back = H[go.to] ? forward(go.to, go.src, 'echo-reply', ip) : fromDev(go.to, go.src, 'echo-reply', ip);
     return { ok: back.ok, go, back, why: back.ok ? '' : 'Falla la respuesta: ' + back.why };
   }
-  const ping = (a, b) => pingIp(a, hostAt(b).ip);
+
+  // DHCP: cada equipo con DHCP pide IP en su red; responde el router o SVI con un pool de esa red o, con ip helper-address, el servidor al que reenvía
+  const leases = [];
+  const poolFor = (dev, ip) => D[dev].type !== 'ap' && Object.values(D[dev].cfg.dhcp.pools).find(p => p.net && inNet(ip, ip2n(p.net), p.len));
+  const taken = new Set([...Object.values(D).flatMap(d => d.l3.map(i => i.ip)), ...Object.values(H).filter(h => !h.dhcp && h.ip).map(h => h.ip)]);
+  for (const [n, h] of Object.entries(H)) {
+    if (!h.dhcp) continue;
+    if (!assoc(h).ok) { h.dhcpWhy = 'sin conexión inalámbrica'; continue; }
+    let got = null, why = 'ningún servidor DHCP responde en su red (¿pool con network de esta red?)';
+    for (const g of hostGws(h)) {
+      let srv = poolFor(g.i.dev, g.i.ip) ? g.i.dev : null, relay = null;
+      const helper = ifOf(g.i.dev, g.i.name).helper;
+      if (!srv && helper) {
+        const o = ownerOf(helper);
+        if (!o || !poolFor(o.name, g.i.ip)) { why = `${g.i.dev} reenvía a ${helper} (ip helper-address), pero allí no hay un pool para ${n2ip(g.i.net)}/${g.i.len}`; continue; }
+        const r1 = fromDev(g.i.dev, helper, 'echo', g.i.ip), r2 = r1.ok ? fromDev(o.name, g.i.ip, 'echo-reply', helper) : null;
+        if (!r1.ok || !r2.ok) { why = `el reenvío de ${g.i.dev} a ${helper} no tiene ida y vuelta: ${(r2 || r1).why}`; continue; }
+        srv = o.name; relay = g.i.dev;
+      }
+      if (!srv) continue;
+      const p = poolFor(srv, g.i.ip), c = D[srv].cfg, size = 2 ** (32 - p.len), base = ip2n(p.net);
+      const excl = a => c.dhcp.excl.some(([x, y]) => ip2n(a) >= ip2n(x) && ip2n(a) <= ip2n(y));
+      let ip = null;
+      for (let k = 1; k < size - 1 && k < 65536 && !ip; k++) { const a = n2ip((base + k) >>> 0); if (!excl(a) && !taken.has(a)) ip = a; }
+      if (!ip) { why = `el pool ${p.name} de ${srv} no tiene direcciones libres`; break; }
+      taken.add(ip);
+      got = { ip, len: p.len, gw: p.gw, dns: p.dns[0] || null, server: srv, pool: p.name, relay, sip: relay ? helper : g.i.ip };
+      break;
+    }
+    if (got) { Object.assign(h, { ip: got.ip, len: got.len, gw: got.gw, dns: got.dns, lease: got }); leases.push(Object.assign({ host: n, mac: macOf(n) }, got)); }
+    else h.dhcpWhy = why;
+  }
+
+  const ping = (a, b) => H[b].ip ? pingIp(a, H[b].ip) : { ok: false, go: { path: [a], used: [] }, why: `${b} no tiene dirección IP` };
   const neighbors = dev => oAdj.filter(e => e.a === dev).map(e => e.b);
   // router-id: el configurado; si no, la IP más alta de una loopback y, si no hay, la más alta de las interfaces activas
   const rid = dev => {
     const d = D[dev], lo = d.l3.filter(i => i.name.startsWith('Lo')), pool = lo.length ? lo : d.l3;
     return (d.cfg.ospf && d.cfg.ospf.rid) || (pool.length ? n2ip(Math.max(...pool.map(i => ip2n(i.ip)))) : '0.0.0.0');
   };
-  return { D, routes, adj, oAdj, trunks, ping, pingIp, forward, neighbors, l3For, rid, serial, natLog, ospfOn: i => ospfOn(D[i.dev], i), ripOn: i => ripOn(D[i.dev], i) };
+  return { D, hosts: H, routes, adj, oAdj, trunks, ping, pingIp, forward, fromDev, neighbors, l3For, rid, serial, natLog, leases, stp, vdom,
+    assoc: n => assoc(H[n]), ownerOf: ip => (ownerOf(ip) || {}).name, ospfOn: i => ospfOn(D[i.dev], i), ripOn: i => ripOn(D[i.dev], i) };
 }
 
 /* ---------- show ip route ---------- */
 function showRoute(net, dev, only) {
+  if (net.D[dev].type === 'switch') { const g = net.D[dev].cfg.defGw; return `Default gateway is ${g || 'not set'}\n\nHost               Gateway           Last Use    Total Uses  Interface\nICMP redirect cache is empty`; }
   const rs = net.routes[dev].filter(r => !only || r.t === only);
   const def = net.routes[dev].find(r => r.len === 0);
   const L = ['Codes: L - local, C - connected, S - static, R - RIP, O - OSPF', '       E2 - OSPF external type 2, * - candidate default', '',
@@ -845,7 +1063,7 @@ function showOspfNb(net, dev) {
 }
 
 /* ---------- comandos show que escribe el alumno ---------- */
-const SHOWS = 'show ip route [rip|ospf|static|connected] · show ip interface brief · show interfaces [X] · show controllers serial X · show ip protocols · show ip ospf [neighbor | interface brief] · show ip rip database · show access-lists · show ip nat translations | statistics · show ip dhcp pool | binding · show ip ssh · show crypto key mypubkey rsa · show vlan brief · show interfaces trunk · show interfaces X switchport · show spanning-tree · show etherchannel summary · show port-security · show standby brief · show cdp neighbors · show users · show version · show clock · show running-config';
+const SHOWS = 'show ip route [rip|ospf|static|connected] · show ip interface brief · show interfaces [X] · show controllers serial X · show ip protocols · show ip ospf [neighbor | interface brief] · show ip rip database · show access-lists · show ip nat translations | statistics · show ip dhcp pool | binding · show ip ssh · show crypto key mypubkey rsa · show vlan brief · show interfaces trunk · show interfaces X switchport · show spanning-tree [vlan N] · show etherchannel summary · show port-security · show standby brief · show cdp neighbors · show users · show version · show clock · show running-config';
 const byIf = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 function portsOf(lab, dev) {
   const ps = new Set();
@@ -930,15 +1148,16 @@ function showOspf(net, dev) {
 // show running-config: se genera desde la configuración interpretada (estado final, nombres largos y sangría), como IOS
 function runningConfig(lab, dev, text) {
   const c = parse(text), type = lab.devices[dev].type, sw = type !== 'router', out = [], add = (...l) => out.push(...l);
-  const mask = len => n2ip(lenMask(len)), hx = p => Array.from(p).map(ch => ch.charCodeAt(0).toString(16)).join('').toUpperCase();
-  const sec = (k, p) => k ? `secret 5 $1$mERr$${hx(p).slice(0, 22)}` : c.encrypt ? `password 7 ${hx(p)}` : `password ${p}`;
+  const mask = len => n2ip(lenMask(len));
+  const sec = (k, p, h) => k ? `secret 5 ${h || hash5(p)}` : c.encrypt ? `password 7 ${to7(p)}` : `password ${p}`;
   const sep = () => { if (out[out.length - 1] !== '!') add('!'); };
   add('Building configuration...', '', `Current configuration : ${(text || '').length * 3 + 600} bytes`, '!', 'version 15.2');
   if (c.encrypt) add('service password-encryption');
   sep(); add('hostname ' + (c.hostname || dev)); sep();
-  if (c.enable) add('enable ' + sec(c.enable.secret, c.enable.pass));
-  Object.entries(c.users).forEach(([u, x]) => add(`username ${u}${x.priv !== 1 ? ' privilege ' + x.priv : ''} ${sec(x.secret, x.pass)}`));
+  if (c.enable) add('enable ' + sec(c.enable.secret || !!c.enable.hash, c.enable.pass, c.enable.hash));
+  Object.entries(c.users).forEach(([u, x]) => add(`username ${u}${x.priv !== 1 ? ' privilege ' + x.priv : ''} ${sec(x.secret || !!x.hash, x.pass, x.hash)}`));
   if (c.domain) add('ip domain-name ' + c.domain);
+  if (c.defGw) add('ip default-gateway ' + c.defGw);
   c.dhcp.excl.forEach(([a, b]) => add(`ip dhcp excluded-address ${a}${a !== b ? ' ' + b : ''}`));
   Object.values(c.dhcp.pools).forEach(P => { sep(); add('ip dhcp pool ' + P.name); if (P.net) add(` network ${P.net} ${mask(P.len)}`); if (P.gw) add(' default-router ' + P.gw);
     if (P.dns.length) add(' dns-server ' + P.dns.join(' ')); if (P.domain) add(' domain-name ' + P.domain); (P.extra || []).forEach(l => add(' ' + l)); });
@@ -964,6 +1183,8 @@ function runningConfig(lab, dev, text) {
     if (i.hsrp) { const h = i.hsrp; if (h.ip) add(` standby ${h.group} ip ${h.ip}`); if (h.prio !== 100) add(` standby ${h.group} priority ${h.prio}`); if (h.preempt) add(` standby ${h.group} preempt`); }
     if (i.encapS === 'ppp') add(' encapsulation ppp');
     if (i.ppp) add(' ppp authentication ' + i.ppp.join(' '));
+    if (i.chapHost) add(' ppp chap hostname ' + i.chapHost);
+    if (i.chapPass) add(' ppp chap password 0 ' + i.chapPass);
     if (i.papSent) add(` ppp pap sent-username ${i.papSent.u} password 0 ${i.papSent.p}`);
     if (i.bw) add(' bandwidth ' + i.bw);
     if (i.clock) add(' clock rate ' + i.clock);
@@ -1000,7 +1221,7 @@ function runningConfig(lab, dev, text) {
     sep(); add(`line ${k} ${L.range}`);
     if (L.acl) add(` access-class ${L.acl} in`);
     if (L.pass) add(' ' + sec(false, L.pass));
-    if (L.login) add(L.login === 'local' ? ' login local' : ' login');
+    if (L.login) add(L.login === 'local' ? ' login local' : L.login === 'none' ? ' no login' : ' login');
     if (L.input) add(' transport input ' + L.input.join(' '));
     (L.extra || []).forEach(l => add(' ' + l));
   }
@@ -1032,11 +1253,13 @@ function showNat(net, dev, stats) {
 }
 function showDhcp(net, dev, binding) {
   const c = net.D[dev].cfg, pools = Object.values(c.dhcp.pools);
-  if (binding) return 'Bindings from all pools not associated with VRF:\nIP address      Client-ID/              Lease expiration        Type\n                Hardware address\n' +
-    (pools.length ? '(ninguna: los PC de este laboratorio tienen IP fija)' : '% No hay pools DHCP');
+  const ls = (net.leases || []).filter(l => l.server === dev);
+  if (binding) return 'Bindings from all pools not associated with VRF:\n' + pad('IP address', 20) + pad('Client-ID/', 24) + pad('Lease expiration', 24) + 'Type\n' + pad('', 20) + 'Hardware address\n' +
+    (ls.length ? ls.map(l => pad(l.ip, 20) + pad('01' + l.mac.replace(/\./g, '').toLowerCase().replace(/(....)/g, '$1.').replace(/\.$/, ''), 24) + pad('--', 24) + 'Automatic').join('\n')
+      : pools.length ? '(ninguna: ningún equipo ha recibido IP de este router)' : '% No hay pools DHCP');
   if (!pools.length) return '% No hay pools DHCP (ip dhcp pool NOMBRE)';
   return pools.map(p => [`Pool ${p.name} :`, ` Network ${p.net ? p.net + '/' + p.len : '(sin network)'}`, ` Default router ${p.gw || '(sin default-router)'}`,
-    ` DNS server ${p.dns.join(' ') || '-'}`, ` Domain ${p.domain || '-'}`, ' Excluded addresses: ' + (c.dhcp.excl.map(x => x[0] === x[1] ? x[0] : x.join(' - ')).join(', ') || '-')].join('\n')).join('\n\n');
+    ` DNS server ${p.dns.join(' ') || '-'}`, ` Domain ${p.domain || '-'}`, ` Leased addresses ${ls.filter(l => l.pool === p.name).length}`, ' Excluded addresses: ' + (c.dhcp.excl.map(x => x[0] === x[1] ? x[0] : x.join(' - ')).join(', ') || '-')].join('\n')).join('\n\n');
 }
 function showSsh(net, dev) {
   const c = net.D[dev].cfg;
@@ -1065,8 +1288,7 @@ function showCdp(lab, dev) {
 }
 function showMisc(net, lab, dev, w, k) {
   const d = net.D[dev], c = d.cfg, ifs = Object.values(c.ifs);
-  if (k(0, 'spanning-tree', 2)) return [`Switch is in ${c.stp.mode} mode`, ...[...c.vlans].sort((a, b) => a - b).map(v => `VLAN${String(v).padStart(4, '0')}  Bridge priority ${(c.stp.prio[v] ?? 32768) + v} (priority ${c.stp.prio[v] ?? 32768} sys-id-ext ${v})${c.stp.prio[v] <= 24576 ? '  ← raíz configurada' : ''}`),
-    'Portfast: ' + (ifs.filter(i => i.portfast).map(i => i.name).join(', ') || '-'), 'BPDU Guard: ' + (ifs.filter(i => i.bpdu).map(i => i.name).join(', ') || '-')].join('\n');
+  if (k(0, 'spanning-tree', 2)) return showStp(net, lab, dev, k(1, 'vlan', 1) ? +w[2] : null);
   if (k(0, 'etherchannel', 3)) {
     const g = {};
     ifs.filter(i => i.chan).forEach(i => { (g[i.chan.n] = g[i.chan.n] || []).push(i); });
@@ -1083,7 +1305,8 @@ function showMisc(net, lab, dev, w, k) {
     const n = normIf(w.slice(1).join('').replace(/^serial/i, 'se')) || normIf(w.slice(2).join(''));
     const i = n && c.ifs[n];
     if (!n || !n.startsWith('Se')) return '% Indica la interfaz serie: show controllers serial 0/0/0';
-    return `Interface ${ifLong(n)}\nHardware is PowerQUICC MPC860\n${i && i.clock ? 'DCE V.35, clock rate ' + i.clock : 'DTE V.35 (sin clock rate: en Packet Tracer el extremo DCE necesita clock rate)'}`;
+    const dce = lab.dce ? lab.dce.includes(dev + '|' + n) : !!(i && i.clock);
+    return `Interface ${ifLong(n)}\nHardware is PowerQUICC MPC860\n${dce ? (i && i.clock ? 'DCE V.35, clock rate ' + i.clock : 'DCE V.35, no clock (falta clock rate)') : 'DTE V.35 TX and RX clocks detected'}`;
   }
   if (k(0, 'crypto', 2)) return c.rsa ? `% Key pair was generated at: 10:00:00 UTC\nKey name: ${c.hostname}.${c.domain}\n Storage Device: not specified\n Usage: General Purpose Key\n Key is not exportable.\n Key Data: (${c.rsa} bits)` : '% No hay claves RSA (crypto key generate rsa)';
   if (k(0, 'users', 2)) return '    Line       User       Host(s)              Idle       Location\n*  0 con 0                idle                 00:00:00';
@@ -1138,6 +1361,171 @@ function runShow1(net, lab, dev, line, text) {
   return `% El simulador no muestra «show ${w.join(' ')}».\n  Disponibles: ${SHOWS}`;
 }
 
+/* show spanning-tree [vlan N]: raíz, coste, puerto raíz y papel de cada puerto conectado (Root, Desg, Altn = bloqueado) */
+function showStp(net, lab, dev, only) {
+  const d = net.D[dev];
+  if (d.type === 'router' || d.type === 'ap') return '% Invalid input detected: show spanning-tree es un comando de switch';
+  const prio = (x, v) => net.D[x].cfg.stp.prio[v] ?? 32768;
+  const ports = [...portsOf(lab, dev)].sort(byIf);
+  const out = [];
+  for (const v of [...d.cfg.vlans].sort((a, b) => a - b)) {
+    if (only != null && v !== only) continue;
+    const S = net.stp(v), tr = l => net.trunks.includes(l);
+    const rows = ports.filter(p => { const i = d.cfg.ifs[p] || {}; if (i.noSw || i.shut === true) return false;
+      const l = lab.links.find(l => (l[0] === dev && l[1] === p) || (l[2] === dev && l[3] === p));
+      return l && tr(l) ? (!i.allowed || i.allowed.has(v)) : !(i.mode === 'trunk') && (i.vlan || 1) === v; });
+    if (!rows.length) continue;
+    const root = S.root[dev] || dev, rp = S.rport[dev];
+    out.push(`VLAN${String(v).padStart(4, '0')}`, `  Spanning tree enabled protocol ${d.cfg.stp.mode === 'rapid-pvst' ? 'rstp' : 'ieee'}`,
+      `  Root ID    Priority    ${prio(root, v) + v}`, `             Address     ${net.D[root].mac}`,
+      ...(root === dev ? ['             This bridge is the root'] : [`             Cost        ${S.cost[dev]}`, `             Port        ${portNo(rp)} (${ifLong(rp)})`]),
+      '             Hello Time  2 sec  Max Age 20 sec  Forward Delay 15 sec', '',
+      `  Bridge ID  Priority    ${prio(dev, v) + v}  (priority ${prio(dev, v)} sys-id-ext ${v})`, `             Address     ${d.mac}`,
+      '             Hello Time  2 sec  Max Age 20 sec  Forward Delay 15 sec', '             Aging Time  20', '',
+      'Interface        Role Sts Cost      Prio.Nbr Type', '---------------- ---- --- --------- -------- --------------------------------',
+      ...rows.map(p => { const r = S.roles[dev + '|' + p] || 'Desg'; return pad(p, 17) + pad(r, 5) + pad(r === 'Altn' ? 'BLK' : 'FWD', 4) + pad(p.startsWith('Fa') ? 19 : 4, 10) + pad('128.' + portNo(p), 9) + 'P2p'; }), '');
+  }
+  return out.join('\n').trimEnd() || '% No hay VLAN con puertos activos';
+}
+
+/* ---------- acceso remoto (Telnet / SSH) a un router o switch desde un equipo final ---------- */
+// abre la conexión: devuelve { err, why } si no llega o la vty no lo admite; si no, { dev, login: local|line|none, vty }
+function vtyOpen(net, host, ip, proto) {
+  const p = net.pingIp(host, ip);
+  if (!p.ok) return { err: '% Connection timed out; remote host not responding', why: p.why };
+  const dev = net.ownerOf(ip);
+  if (!dev) return { err: '% Connection refused by remote host', why: ip + ' es un equipo final: no acepta ' + proto };
+  const c = net.D[dev].cfg, vty = c.lines.vty || {}, input = vty.input || ['all']; // sin transport input, la vty acepta telnet y ssh
+  if (!input.some(x => x === proto || x === 'all')) return { dev, err: proto === 'ssh' ? '% Connection refused by remote host' : `[Connection to ${ip} closed by foreign host]`, why: `${dev}: line vty con transport input ${input.join(' ')} (no admite ${proto})` };
+  if (proto === 'ssh' && !c.rsa) return { dev, err: '% Connection refused by remote host', why: `${dev} no tiene claves RSA (hostname, ip domain-name y crypto key generate rsa)` };
+  const login = vty.login === 'local' ? 'local' : vty.login === 'none' ? 'none' : 'line';
+  if (proto === 'ssh' && login !== 'local') return { dev, err: '% Connection refused by remote host', why: `${dev}: SSH necesita login local en line vty y un username` };
+  if (login === 'line' && !vty.pass) return { dev, err: `Password required, but none set\n[Connection to ${ip} closed by foreign host]`, why: `${dev}: line vty sin password (o sin login local)` };
+  return { dev, login, vty };
+}
+const vtyAuth = (net, o, user, pass) => { const u = net.D[o.dev].cfg.users[user]; return o.login === 'none' || (o.login === 'line' ? o.vty.pass === pass : passOk(u, pass)); };
+// para las comprobaciones: '' si el acceso funciona; si no, el motivo
+function remoteOk(net, host, ip, proto, user, pass) {
+  const o = vtyOpen(net, host, ip, proto);
+  return o.err ? (o.why || o.err) : vtyAuth(net, o, user, pass) ? '' : `${o.dev}: el usuario ${user} o su contraseña no son los pedidos`;
+}
+/* ---------- DNS y web desde un equipo final ---------- */
+function resolve(net, host, name) {
+  if (ip2n(name) !== null) return { ip: name };
+  const h = net.hosts[host];
+  if (!h.dns) return { err: `${host} no tiene servidor DNS` };
+  const p = net.pingIp(host, h.dns);
+  if (!p.ok) return { err: `el servidor DNS ${h.dns} no responde`, why: p.why, server: h.dns };
+  const srv = Object.values(net.hosts).find(x => x.ip === h.dns);
+  if (!srv || !srv.end.dnsOn) return { err: `${h.dns} no tiene el servicio DNS activo`, server: h.dns };
+  const r = srv.end.records.find(r => r.name === name.toLowerCase());
+  return r ? { ip: r.ip, server: h.dns } : { err: `el DNS no tiene el registro ${name}`, server: h.dns };
+}
+const DEF_INDEX = 'Cisco Packet Tracer · página de ejemplo';
+function browse(net, host, url) {
+  const name = String(url).replace(/^https?:\/\//i, '').split('/')[0];
+  if (!name) return { err: 'Escribe una URL: http://nombre' };
+  const r = resolve(net, host, name);
+  if (r.err) return { err: 'Host Name Unresolved: ' + r.err };
+  const p = net.pingIp(host, r.ip);
+  if (!p.ok) return { err: 'Request Timeout: ' + p.why };
+  const srv = Object.values(net.hosts).find(x => x.ip === r.ip);
+  if (!srv || !srv.end.httpOn) return { err: `Server Reset Connection: ${r.ip} no tiene el servicio HTTP` };
+  return { ip: r.ip, page: srv.end.index || DEF_INDEX };
+}
+
+/* ---------- símbolo del sistema de un PC: ipconfig, ping, tracert, nslookup, ssh, telnet; dentro de una sesión, la CLI del equipo remoto ---------- */
+const pcPrompt = ps => ps.wait ? ps.wait.prompt : ps.sess ? promptOf(ps.sess.dev, ps.sess.st) : 'C:\\>';
+const PC_HELP = 'ipconfig · ipconfig /all · ipconfig /renew · ping IP|NOMBRE · tracert IP|NOMBRE · nslookup NOMBRE · ssh -l USUARIO IP · telnet IP · exit (cierra la sesión remota)';
+// ps = { sess, wait }: estado del PC. devST(d) da el estado de la terminal del equipo remoto ({ text }): lo escrito por Telnet/SSH cambia su configuración
+function pcLine(lab, host, ps, line, getNet, devST) {
+  const out = [], say = (x, c) => out.push([x, c || '']), net = getNet();
+  const t = line.trim().split(/\s+/), c0 = (t[0] || '').toLowerCase();
+  if (ps.wait) { // usuario o contraseña de la sesión que se está abriendo, o la de enable
+    const w = ps.wait; ps.wait = null;
+    if (w.type === 'user') { ps.wait = Object.assign({}, w, { type: 'pass', prompt: 'Password: ', user: line.trim() }); return out; }
+    if (w.type === 'enable') {
+      const en = net.D[ps.sess.dev].cfg.enable;
+      if (passOk(en, line)) ps.sess.st.mode = 'priv'; else say('% Access denied', 'err');
+      return out;
+    }
+    if (vtyAuth(net, w.o, w.user, line)) {
+      const u = net.D[w.o.dev].cfg.users[w.user], b = net.D[w.o.dev].cfg.banner;
+      ps.sess = { dev: w.o.dev, ip: w.ip, proto: w.proto, st: { text: '', mode: w.o.login === 'local' && u && u.priv === 15 ? 'priv' : 'user' } };
+      if (b) say(b);
+      return out;
+    }
+    if (w.tries < 2) { say('% Login invalid', 'err'); ps.wait = Object.assign({}, w, { tries: w.tries + 1, type: w.o.login === 'local' && w.proto === 'telnet' ? 'user' : 'pass', prompt: w.o.login === 'local' && w.proto === 'telnet' ? 'Username: ' : 'Password: ' }); return out; }
+    say(`% Login invalid\n[Connection to ${w.ip} closed by foreign host]`, 'err');
+    return out;
+  }
+  if (ps.sess) { // sesión remota: la CLI del router o switch
+    const S = ps.sess, mode = S.st.mode;
+    if (mode === 'user' && is(c0, 'enable', 2)) {
+      if (!net.D[S.dev].cfg.enable) { say('% No password set', 'err'); return out; }
+      ps.wait = { type: 'enable', prompt: 'Password: ' }; return out;
+    }
+    if ((mode === 'user' || mode === 'priv') && (is(c0, 'exit', 2) || is(c0, 'logout', 4) || is(c0, 'quit', 4))) { say(`\n[Connection to ${S.ip} closed by foreign host]`); ps.sess = null; return out; }
+    const R = devST(S.dev);
+    S.st.text = R.text;
+    cliLine(lab, S.dev, S.st, line, getNet).forEach(x => out.push(x));
+    out.changed = S.st.text !== R.text; R.text = S.st.text;
+    return out;
+  }
+  if (!c0) return out;
+  const H = net.hosts[host], wifi = H.at[1] === 'wifi';
+  const target = x => { if (!x) return null; const r = resolve(net, host, x); return r; };
+  if (c0 === '?' || c0 === 'help') say('Comandos: ' + PC_HELP, 'info');
+  else if (c0 === 'ipconfig') {
+    const all = /all/i.test(t[1] || ''), renew = /renew/i.test(t[1] || '');
+    if (renew && !H.dhcp) { say('La configuración IP es estática: elige DHCP en Escritorio → Configuración IP.', 'info'); return out; }
+    if (H.dhcp && !H.ip) { say('DHCP request failed. ' + (H.dhcpWhy || ''), 'err'); if (renew) return out; }
+    const L = [`${wifi ? 'Wireless0' : 'FastEthernet0'} Connection:(default port)`, '', `   Connection-specific DNS Suffix..: `,
+      `   IPv4 Address....................: ${H.ip || '0.0.0.0'}`, `   Subnet Mask.....................: ${H.ip ? n2ip(lenMask(H.len || 24)) : '0.0.0.0'}`,
+      `   Default Gateway.................: ${H.gw || '0.0.0.0'}`];
+    if (all || renew) L.push(`   DNS Servers.....................: ${H.dns || '0.0.0.0'}`, `   DHCP Servers....................: ${H.lease ? H.lease.sip : '0.0.0.0'}`,
+      `   DHCP Enabled....................: ${H.dhcp ? 'Yes' : 'No'}`);
+    say(L.join('\n'), 'o');
+  } else if (c0 === 'ping' || c0 === 'tracert' || c0 === 'nslookup') {
+    const x = t[t.length - 1];
+    if (t.length < 2) { say(`Uso: ${c0} IP o nombre`, 'info'); return out; }
+    const r = target(x);
+    if (c0 === 'nslookup') {
+      say(`Server: [${r.server || H.dns || '-'}]\nAddress:  ${r.server || H.dns || '-'}\n`, 'o');
+      if (r.err) say(`*** ${r.server || 'DNS'} can't find ${x}: ${r.err}`, 'err'); else say(`Non-authoritative answer:\nName:   ${x}\nAddress:  ${r.ip}`, 'o');
+      return out;
+    }
+    if (r.err) { say(`Ping request could not find host ${x}. Please check the name and try again.`, 'err'); say('  ' + r.err + (r.why ? ': ' + r.why : ''), 'info'); return out; }
+    const p = net.pingIp(host, r.ip);
+    out.ping = r.ip;
+    if (c0 === 'tracert') {
+      say(`Tracing route to ${x === r.ip ? r.ip : x + ' [' + r.ip + ']'} over a maximum of 30 hops:\n`, 'o');
+      const hops = (p.go.path || []).slice(1).filter(n => lab.devices[n] ? lab.devices[n].type === 'router' || lab.devices[n].type === 'mls' : true);
+      hops.forEach((n, k) => say(`  ${k + 1}   0 ms      0 ms      0 ms      ${n}`, 'o'));
+      if (!p.ok) say(`  ${hops.length + 1}   *         *         *         Request timed out.`, 'err'); else say('\nTrace complete.', 'o');
+      return out;
+    }
+    say(`Pinging ${x === r.ip ? r.ip : x + ' [' + r.ip + ']'} with 32 bytes of data:\n`, 'o');
+    for (let k = 0; k < 4; k++) say(p.ok ? `Reply from ${r.ip}: bytes=32 time<1ms TTL=${255 - (p.go.path.length - 2)}` : 'Request timed out.', p.ok ? 'o' : 'err');
+    say(`\nPing statistics for ${r.ip}:\n    Packets: Sent = 4, Received = ${p.ok ? 4 : 0}, Lost = ${p.ok ? 0 : 4} (${p.ok ? 0 : 100}% loss),`, 'o');
+    if (!p.ok) say('  Motivo (simulador): ' + p.why, 'info');
+  } else if (c0 === 'ssh' || c0 === 'telnet') {
+    const li = t.findIndex(x => x === '-l'), user = li > 0 ? t[li + 1] : null, x = t.length > 1 ? t[t.length - 1] : null;
+    if (c0 === 'ssh' && (!user || !x || li === t.length - 2)) { say('Invalid Command.\n\nUsage: ssh -l username target', 'err'); return out; }
+    if (c0 === 'telnet' && !x) { say('Uso: telnet IP', 'info'); return out; }
+    const r = target(x);
+    if (r.err) { say(`% Unknown command or computer name, or unable to find computer address (${r.err})`, 'err'); return out; }
+    if (c0 === 'telnet') say(`Trying ${r.ip} ...`, 'o');
+    const o = vtyOpen(net, host, r.ip, c0);
+    if (o.err) { say(o.err, 'err'); if (o.why) say('  Motivo (simulador): ' + o.why, 'info'); return out; }
+    if (c0 === 'telnet') say('Open\n\n\nUser Access Verification\n', 'o');
+    if (o.login === 'none') { ps.sess = { dev: o.dev, ip: r.ip, proto: c0, st: { text: '', mode: 'user' } }; return out; }
+    ps.wait = { type: c0 === 'telnet' && o.login === 'local' ? 'user' : 'pass', prompt: c0 === 'telnet' && o.login === 'local' ? 'Username: ' : 'Password: ', o, user, ip: r.ip, proto: c0, tries: 0 };
+  } else if (c0 === 'exit') say('(no hay ninguna sesión remota abierta)', 'info');
+  else say('Invalid Command. Escribe help para ver los comandos.', 'err');
+  return out;
+}
+
 /* ---------- laboratorios ---------- */
 const BASE_TRI = {
   R1: `hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface fa0/1\n ip address 10.0.13.1 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown`,
@@ -1158,6 +1546,73 @@ const TRI = {
   links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R1', 'Fa0/1', 'R3', 'Fa0/1'], ['R2', 'Gi0/1', 'R3', 'Gi0/1']],
   labels: [[385, 192, 'Gi · 10.0.12.0/30'], [615, 192, 'Gi · 10.0.23.0/30'], [500, 95, 'Fa · 10.0.13.0/30']]
 };
+/* ---------- ayudas para los laboratorios del reto 1 (Packet Tracer: routers, switches 2960, Wi-Fi, DHCP, SSH, STP, PPP) ---------- */
+const cidr = s => { const [ip, l] = s.split('/'); return `${ip} ${n2ip(lenMask(+l))}`; };
+// configuración básica de un router o switch: hostname y, por interfaz, IP y no shutdown
+const rb = (name, ifs) => [`hostname ${name}`, ...(ifs || []).map(([n, a]) => `interface ${n}\n ip address ${cidr(a)}\n no shutdown`)].join('\n');
+// configuración IP de un equipo final (Escritorio → Configuración IP)
+const pcCfg = (a, gw, dns, more) => [`ip ${cidr(a)}`, gw && 'gateway ' + gw, dns && 'dns ' + dns, more].filter(Boolean).join('\n');
+// ruta estática instalada: por siguiente salto o por interfaz de salida
+const sroute = (net, dev, pfx, nh, out) => { const [a, l] = pfx.split('/'); return net.routes[dev].some(r => r.t === 'S' && n2ip(r.net) === a && r.len === +l && (r.nh === nh || (!r.nh && r.out === out))); };
+const routeChk = (net, dev, pfx, nh, out, txt) => [sroute(net, dev, pfx, nh, out), `${dev}: ${pfx === '0.0.0.0/0' ? 'ruta por defecto' : 'ruta estática a ' + pfx} ${txt || 'por ' + nh}`];
+const pingChk = (net, a, b, t) => { const p = net.ping(a, b); return [p.ok, `Ping ${a} → ${b}${t ? ' (' + t + ')' : ''}` + (p.ok ? '' : ': ' + p.why)]; };
+const enableChk = (net, devs, p) => [devs.every(d => passOk(net.D[d].cfg.enable, p)), `${devs.join(', ')}: enable secret ${p}`];
+// pool DHCP de una red (el nombre del pool da igual) y direcciones que reparte de verdad (las de su red menos las excluidas)
+const poolOf = (net, dev, pfx) => { const [a, l] = pfx.split('/'); return Object.values(net.D[dev].cfg.dhcp.pools).find(p => p.net === a && p.len === +l); };
+function poolChk(net, dev, pfx, gw, dns) {
+  const p = poolOf(net, dev, pfx);
+  return [!!p && p.gw === gw && (!dns || p.dns[0] === dns), `${dev}: pool DHCP de ${pfx} con default-router ${gw}${dns ? ' y dns-server ' + dns : ''}`];
+}
+function exclChk(net, dev, pfx, a, b) {
+  const p = poolOf(net, dev, pfx), c = net.D[dev].cfg, free = [];
+  if (p) for (let k = 1, base = ip2n(p.net), size = 2 ** (32 - p.len); k < size - 1 && k < 4096; k++) {
+    const x = (base + k) >>> 0;
+    if (!c.dhcp.excl.some(([e, f]) => x >= ip2n(e) && x <= ip2n(f))) free.push(x);
+  }
+  const ok = !!p && free.length === ip2n(b) - ip2n(a) + 1 && free[0] === ip2n(a);
+  return [ok, `${dev}: excluded-address para que el pool solo reparta de ${a} a ${b}`];
+}
+function pppChk(net, a, pa, b, pb) {
+  const i = (d, p) => net.D[d].cfg.ifs[p] || {}, ok = (d, p) => i(d, p).encapS === 'ppp' && (i(d, p).ppp || [])[0] === 'chap', st = net.serial[a + '|' + pa];
+  return [ok(a, pa) && ok(b, pb) && st === 'up', `PPP ${a}–${b}: encapsulation ppp y ppp authentication chap en los dos extremos, enlace up` + (st !== 'up' ? ` (ahora: ${st})` : '')];
+}
+const clockChk = (net, dev, ports) => [ports.every(p => +(net.D[dev].cfg.ifs[p] || {}).clock > 0), `${dev}: clock rate en ${ports.join(', ')} (es el DCE de los enlaces serie)`];
+const remoteChk = (net, proto, host, ip, dev, user, pass) => { const r = remoteOk(net, host, ip, proto, user, pass); return [!r, `${proto === 'ssh' ? 'SSH' : 'Telnet'} ${host} → ${dev} (${proto === 'ssh' ? 'ssh -l ' + user + ' ' + ip : 'telnet ' + ip + ' · ' + user}${r ? '): ' + r : ')'}`]; };
+// SSH en un router: dominio, claves RSA, usuario y vty con login local y solo SSH
+function sshChks(net, dev, dom, bits, user) {
+  const c = net.D[dev].cfg, vty = c.lines.vty || {};
+  return [[c.domain === dom && c.rsa === bits, `${dev}: dominio ${dom} y claves RSA de ${bits} bits (ip domain-name, crypto key generate rsa)`],
+    [!!c.users[user] && vty.login === 'local', `${dev}: usuario ${user} y line vty 0 4 con login local`],
+    [!!vty.input && vty.input.length === 1 && vty.input[0] === 'ssh', `${dev}: solo SSH en las vty (transport input ssh)`]];
+}
+const telnetChks = (net, dev, user) => { const c = net.D[dev].cfg, vty = c.lines.vty || {};
+  return [[!!c.users[user] && vty.login === 'local' && !!vty.input && vty.input.some(x => x === 'telnet' || x === 'all'), `${dev}: usuario ${user} y line vty 0 4 con login local y transport input telnet`]]; };
+const stpRootChk = (net, dev, v) => { const S = net.stp(v); return [S.root[dev] === dev && net.D[dev].cfg.stp.prio[v] < 32768, `${dev}: raíz de STP en la VLAN ${v} (spanning-tree vlan ${v} root primary)` + (S.root[dev] && S.root[dev] !== dev ? ` (ahora la raíz es ${S.root[dev]})` : '')]; };
+const dnsChk = (net, dns, recs) => { const e = net.hosts[dns].end; return [e.dnsOn && recs.every(([n, a]) => e.records.some(r => r.name === n && r.ip === a)), `${dns}: servicio DNS activo con ${recs.map(r => r[0]).join(', ')}`]; };
+const webChk = (net, web, txt) => { const e = net.hosts[web].end; return [e.httpOn && (e.index || '').includes(txt), `${web}: index.html con «${txt}» (Servicios → HTTP)`]; };
+const nsChk = (net, host, name, ip) => { const r = resolve(net, host, name); return [r.ip === ip, `${host}: nslookup ${name} → ${ip}` + (r.err ? ': ' + r.err : '')]; };
+const webGetChk = (net, host, name, txt) => { const r = browse(net, host, 'http://' + name); return [!!r.page && r.page.includes(txt), `${host}: navegador http://${name} → «${txt}»` + (r.err ? ': ' + r.err : '')]; };
+// equipos finales y puntos de acceso: lo que se configura en su Escritorio (IP estática o DHCP, Wi-Fi)
+function endChecks(net, lab) {
+  const out = [];
+  for (const [n, d] of Object.entries(lab.devices)) if (d.type === 'ap' && lab.sol[n]) {
+    const s = parseEnd(lab.sol[n]), e = net.D[n].cfg.wifi;
+    out.push([e.ssid === s.ssid && e.sec === s.sec && (s.sec === 'open' || e.key === s.key), `${n}: Wi-Fi con SSID ${s.ssid}${s.sec === 'wpa2' ? ', WPA2-PSK y clave ' + s.key : ''}`]);
+  }
+  for (const [n, h] of Object.entries(lab.hosts)) {
+    const s = parseEnd(lab.sol[n]), H = net.hosts[n], e = H.end;
+    if (h.at[1] === 'wifi') { const w = net.assoc(n); out.push([w.ok, `${n}: conectado a la Wi-Fi ${s.ssid} (Inalámbrico: SSID, WPA2-PSK y clave)` + (w.ok ? '' : ': ' + w.why)]); }
+    if (s.dhcp) {
+      const [a, b] = h.range || [], ok = !!H.lease && (!a || (ip2n(H.ip) >= ip2n(a) && ip2n(H.ip) <= ip2n(b))) && (!h.gw || H.gw === h.gw) && (!h.dns || H.dns === h.dns);
+      out.push([ok, `${n}: recibe por DHCP una IP${a ? ` entre ${a} y ${b}` : ''}${h.gw ? `, gateway ${h.gw}` : ''}${h.dns ? ` y DNS ${h.dns}` : ''}` + (H.ip ? ` (tiene ${H.ip})` : e.dhcp ? ` (${H.dhcpWhy || 'sin respuesta'})` : ' (elige DHCP en Configuración IP)')]);
+    } else out.push([e.ip === s.ip && e.len === s.len && e.gw === s.gw && e.dns === s.dns, `${n}: IP estática ${s.ip}/${s.len}, gateway ${s.gw}${s.dns ? ', DNS ' + s.dns : ''}`]);
+  }
+  return out;
+}
+// el mismo texto de misión para nombre e IP de routers y switches
+const M_RED = (devs, hint) => ({ t: 'Nombre e IP de routers y switches', m: /^(R\d|SW\d|ISP): (hostname|IP y no shutdown|ip default-gateway)/, d: `Los equipos empiezan vacíos. En ${devs}: hostname y, en cada interfaz, la IP de la topología y no shutdown.`, hint });
+const M_PING = { t: 'Comprueba con ping', m: /^(Ping|Conectividad)/, d: 'Lanza los ping desde el panel de arriba (o desde el símbolo del sistema de un PC) y mira el recorrido. Si falla, el motivo dice dónde se pierde.', hint: '! En un PC: Escritorio → Símbolo del sistema\nping 192.168.20.10\n! En los routers:\nshow ip route\nshow ip interface brief' };
+
 const has = (net, dev, t, ip) => net.routes[dev].some(r => r.t === t && n2ip(r.net) === ip);
 const pathTxt = p => p.join(' → ');
 
@@ -1511,7 +1966,381 @@ const LABS = {
         ...pings.map(([a, b, t]) => { const p = net.ping(a, b); return [p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]; })
       ];
     }
+  },
+  /* ===================== RETO 1 (Packet Tracer): de más fácil a más difícil ===================== */
+  // R1-1: dos routers, IP de PC y rutas estáticas
+  r1rutas: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 330, y: 130, base: rb('R1', [['gi0/0', '10.0.0.1/30'], ['gi0/1', '192.168.10.1/24']]) },
+      R2: { type: 'router', x: 780, y: 130, base: rb('R2', [['gi0/0', '10.0.0.2/30'], ['gi0/1', '192.168.20.1/24']]) },
+      SW1: { type: 'switch', x: 330, y: 330 },
+      SW2: { type: 'switch', x: 780, y: 330 }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 190, y: 520, at: ['SW1', 'Fa0/1'] },
+      PC2: { kind: 'pc', x: 470, y: 520, at: ['SW1', 'Fa0/2'] },
+      PC3: { kind: 'pc', x: 780, y: 520, at: ['SW2', 'Fa0/1'] }
+    },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW2', 'Gi0/1']],
+    labels: [[555, 100, 'Gi · 10.0.0.0/30'], [120, 330, 'LAN A · 192.168.10.0/24'], [1000, 330, 'LAN B · 192.168.20.0/24']],
+    traces: [['PC1', 'PC3'], ['PC1', 'PC2'], ['PC3', 'PC2']],
+    sol: {
+      R1: 'ip route 192.168.20.0 255.255.255.0 10.0.0.2',
+      R2: 'ip route 192.168.10.0 255.255.255.0 10.0.0.1',
+      PC1: pcCfg('192.168.10.10/24', '192.168.10.1'), PC2: pcCfg('192.168.10.11/24', '192.168.10.1'), PC3: pcCfg('192.168.20.10/24', '192.168.20.1')
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'Los routers empiezan vacíos. En cada uno: hostname y, en cada interfaz, la IP de la topología y no shutdown. Los switches 2960 funcionan sin configurar.', hint: 'enable\nconfigure terminal\nhostname R1\ninterface gi0/0\n ip address 10.0.0.1 255.255.255.252\n no shutdown' },
+      { t: 'IP de los PC', m: /^PC\d: IP/, d: 'En cada PC (pestaña del PC → Configuración IP): Estática, su IP, la máscara y la puerta de enlace (la IP del router en su LAN).', hint: 'PC1: IP 192.168.10.10 · máscara 255.255.255.0 · gateway 192.168.10.1' },
+      { t: 'Rutas estáticas', m: /^R\d: ruta/, d: 'Cada router conoce solo sus redes conectadas. Añade en cada uno una ruta estática hacia la LAN del otro, por la IP del vecino.', hint: 'ip route RED MÁSCARA SIGUIENTE_SALTO\n! R1:\nip route 192.168.20.0 255.255.255.0 10.0.0.2' },
+      M_PING
+    ],
+    checks: net => [routeChk(net, 'R1', '192.168.20.0/24', '10.0.0.2', 'Gi0/0', 'hacia la LAN B por R2 (10.0.0.2)'), routeChk(net, 'R2', '192.168.10.0/24', '10.0.0.1', 'Gi0/0', 'hacia la LAN A por R1 (10.0.0.1)'),
+      pingChk(net, 'PC1', 'PC2', 'misma LAN, por el switch'), pingChk(net, 'PC1', 'PC3', 'de la LAN A a la LAN B'), pingChk(net, 'PC3', 'PC2')]
+  },
+  // R1-2: tres routers, ruta por defecto en el router de la punta, ruta por defecto hacia Internet y ruta de vuelta en el ISP
+  r1defecto: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 230, y: 130, base: rb('R1', [['gi0/0', '10.0.12.1/30'], ['gi0/1', '192.168.1.1/24']]) },
+      R2: { type: 'router', x: 620, y: 130, base: rb('R2', [['gi0/0', '10.0.12.2/30'], ['gi0/1', '192.168.2.1/24'], ['gi0/2', '1.1.1.2/30']]) },
+      ISP: { type: 'router', x: 1010, y: 130, base: rb('ISP', [['gi0/0', '1.1.1.1/30'], ['gi0/1', '200.100.50.1/24']]) },
+      SW1: { type: 'switch', x: 230, y: 330 },
+      SW2: { type: 'switch', x: 620, y: 330 }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 230, y: 510, at: ['SW1', 'Fa0/1'] },
+      PC2: { kind: 'pc', x: 620, y: 510, at: ['SW2', 'Fa0/1'] },
+      SRV: { kind: 'server', x: 1010, y: 360, at: ['ISP', 'Gi0/1'] }
+    },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW2', 'Gi0/1'], ['R2', 'Gi0/2', 'ISP', 'Gi0/0']],
+    labels: [[425, 100, 'Gi · 10.0.12.0/30'], [815, 100, 'Internet · 1.1.1.0/30'], [1010, 560, 'Internet · 200.100.50.0/24']],
+    traces: [['PC1', 'SRV'], ['PC2', 'SRV'], ['PC1', 'PC2']],
+    sol: {
+      R1: 'ip route 0.0.0.0 0.0.0.0 10.0.12.2',
+      R2: 'ip route 0.0.0.0 0.0.0.0 1.1.1.1\nip route 192.168.1.0 255.255.255.0 10.0.12.1',
+      ISP: 'ip route 192.168.0.0 255.255.0.0 1.1.1.2',
+      PC1: pcCfg('192.168.1.10/24', '192.168.1.1'), PC2: pcCfg('192.168.2.10/24', '192.168.2.1'), SRV: pcCfg('200.100.50.10/24', '200.100.50.1')
+    },
+    missions: [
+      M_RED('R1, R2 e ISP', 'hostname ISP\ninterface gi0/0\n ip address 1.1.1.1 255.255.255.252\n no shutdown'),
+      { t: 'IP de los PC y del servidor', m: /^(PC\d|SRV): IP/, d: 'Configuración IP estática en PC1, PC2 y el servidor de Internet (SRV): IP, máscara y puerta de enlace.', hint: 'SRV: IP 200.100.50.10 · máscara 255.255.255.0 · gateway 200.100.50.1' },
+      { t: 'R1: ruta por defecto', m: /^R1: ruta/, d: 'R1 es un router «de punta»: todo lo que no es suyo sale por R2. Basta una ruta por defecto (0.0.0.0/0).', hint: 'ip route 0.0.0.0 0.0.0.0 10.0.12.2' },
+      { t: 'R2: salida a Internet y ruta a la LAN de R1', m: /^R2: ruta/, d: 'R2 sale a Internet con una ruta por defecto hacia el ISP. Para llegar a la LAN de R1 necesita además una ruta estática concreta: la ruta por defecto apunta al ISP.', hint: 'ip route 0.0.0.0 0.0.0.0 1.1.1.1\nip route 192.168.1.0 255.255.255.0 10.0.12.1' },
+      { t: 'ISP: ruta de vuelta', m: /^ISP: ruta/, d: 'El ISP no conoce las redes de la empresa: añade una ruta resumida 192.168.0.0/16 hacia R2 (1.1.1.2). Cubre las dos LAN.', hint: 'ip route 192.168.0.0 255.255.0.0 1.1.1.2' },
+      M_PING
+    ],
+    checks: net => {
+      const back = ['192.168.1.10', '192.168.2.10'].every(ip => { const r = net.routes.ISP.filter(r => inNet(ip, r.net, r.len)).sort((a, b) => b.len - a.len)[0]; return r && r.nh === '1.1.1.2'; });
+      return [routeChk(net, 'R1', '0.0.0.0/0', '10.0.12.2', 'Gi0/0', 'hacia R2 (10.0.12.2)'), routeChk(net, 'R2', '0.0.0.0/0', '1.1.1.1', 'Gi0/2', 'hacia el ISP (1.1.1.1)'),
+        routeChk(net, 'R2', '192.168.1.0/24', '10.0.12.1', 'Gi0/0', 'hacia la LAN de R1 por 10.0.12.1'),
+        [back, 'ISP: ruta de vuelta hacia las LAN de la empresa por R2 (ip route 192.168.0.0 255.255.0.0 1.1.1.2)'],
+        pingChk(net, 'PC1', 'SRV', 'a Internet'), pingChk(net, 'PC2', 'SRV', 'a Internet'), pingChk(net, 'PC1', 'PC2')];
+    }
+  },
+  // R1-3: DHCP en los dos routers con un rango limitado por excluded-address
+  r1dhcp: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 300, y: 130, base: rb('R1', [['gi0/0', '10.0.0.1/30'], ['gi0/1', '172.16.10.254/24']]) },
+      R2: { type: 'router', x: 780, y: 130, base: rb('R2', [['gi0/0', '10.0.0.2/30'], ['gi0/1', '172.16.20.254/24']]) },
+      SW1: { type: 'switch', x: 300, y: 330 },
+      SW2: { type: 'switch', x: 780, y: 330 }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 160, y: 520, at: ['SW1', 'Fa0/1'], dhcp: true, range: ['172.16.10.100', '172.16.10.149'], gw: '172.16.10.254', dns: '172.16.20.10' },
+      PC2: { kind: 'pc', x: 440, y: 520, at: ['SW1', 'Fa0/2'], dhcp: true, range: ['172.16.10.100', '172.16.10.149'], gw: '172.16.10.254', dns: '172.16.20.10' },
+      PC3: { kind: 'pc', x: 680, y: 520, at: ['SW2', 'Fa0/2'], dhcp: true, range: ['172.16.20.50', '172.16.20.59'], gw: '172.16.20.254', dns: '172.16.20.10' },
+      SRV: { kind: 'server', x: 920, y: 520, at: ['SW2', 'Fa0/1'] }
+    },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW2', 'Gi0/1']],
+    labels: [[540, 100, 'Gi · 10.0.0.0/30'], [95, 330, '172.16.10.0/24'], [1000, 330, '172.16.20.0/24']],
+    traces: [['PC1', 'SRV'], ['PC3', 'PC1'], ['PC2', 'PC3']],
+    sol: {
+      R1: 'ip dhcp excluded-address 172.16.10.1 172.16.10.99\nip dhcp excluded-address 172.16.10.150 172.16.10.254\nip dhcp pool LAN10\n network 172.16.10.0 255.255.255.0\n default-router 172.16.10.254\n dns-server 172.16.20.10\nip route 172.16.20.0 255.255.255.0 10.0.0.2',
+      R2: 'ip dhcp excluded-address 172.16.20.1 172.16.20.49\nip dhcp excluded-address 172.16.20.60 172.16.20.254\nip dhcp pool LAN20\n network 172.16.20.0 255.255.255.0\n default-router 172.16.20.254\n dns-server 172.16.20.10\nip route 172.16.10.0 255.255.255.0 10.0.0.1',
+      PC1: 'dhcp', PC2: 'dhcp', PC3: 'dhcp', SRV: pcCfg('172.16.20.10/24', '172.16.20.254')
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'En R1 y R2: hostname y la IP de cada interfaz con no shutdown. La puerta de enlace de cada LAN es la .254.', hint: 'hostname R1\ninterface gi0/1\n ip address 172.16.10.254 255.255.255.0\n no shutdown' },
+      { t: 'Servidor con IP estática', m: /^SRV: IP/, d: 'El servidor no usa DHCP: IP 172.16.20.10/24 y gateway 172.16.20.254. Es la dirección que los pool darán como DNS.', hint: 'SRV: IP 172.16.20.10 · máscara 255.255.255.0 · gateway 172.16.20.254' },
+      { t: 'DHCP en R1: de .100 a .149', m: /^(R1: (pool|excluded)|PC[12]: recibe)/, d: 'R1 reparte IP a su LAN, pero solo de la .100 a la .149: excluye el resto (también la .254 del router). El pool da la puerta de enlace y el DNS. En PC1 y PC2 elige DHCP y comprueba con ipconfig en el símbolo del sistema.', hint: 'ip dhcp excluded-address 172.16.10.1 172.16.10.99\nip dhcp excluded-address 172.16.10.150 172.16.10.254\nip dhcp pool LAN10\n network 172.16.10.0 255.255.255.0\n default-router 172.16.10.254\n dns-server 172.16.20.10' },
+      { t: 'DHCP en R2: de .50 a .59', m: /^(R2: (pool|excluded)|PC3: recibe)/, d: 'R2 hace lo mismo en su LAN con el rango .50 – .59. El servidor (.10) queda fuera del rango. En el router: show ip dhcp binding muestra qué IP ha dado a quién.', hint: 'ip dhcp excluded-address 172.16.20.1 172.16.20.49\nip dhcp excluded-address 172.16.20.60 172.16.20.254\nip dhcp pool LAN20\n network 172.16.20.0 255.255.255.0\n default-router 172.16.20.254\n dns-server 172.16.20.10\ndo show ip dhcp binding' },
+      { t: 'Rutas estáticas', m: /^R\d: ruta/, d: 'Cada router necesita una ruta hacia la LAN del otro.', hint: '! R1:\nip route 172.16.20.0 255.255.255.0 10.0.0.2' },
+      M_PING
+    ],
+    checks: net => [poolChk(net, 'R1', '172.16.10.0/24', '172.16.10.254', '172.16.20.10'), exclChk(net, 'R1', '172.16.10.0/24', '172.16.10.100', '172.16.10.149'),
+      poolChk(net, 'R2', '172.16.20.0/24', '172.16.20.254', '172.16.20.10'), exclChk(net, 'R2', '172.16.20.0/24', '172.16.20.50', '172.16.20.59'),
+      routeChk(net, 'R1', '172.16.20.0/24', '10.0.0.2', 'Gi0/0'), routeChk(net, 'R2', '172.16.10.0/24', '10.0.0.1', 'Gi0/0'),
+      pingChk(net, 'PC1', 'SRV'), pingChk(net, 'PC3', 'PC1'), pingChk(net, 'PC2', 'PC3')]
+  },
+  // R1-4: punto de acceso configurado en su ventana, portátiles por Wi-Fi y DHCP en el rango .150–.179 (como en el examen)
+  r1wifi: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 250, y: 130, base: rb('R1', [['gi0/0', '10.10.10.1/30'], ['gi0/1', '172.26.44.254/24']]) },
+      R2: { type: 'router', x: 680, y: 130, base: rb('R2', [['gi0/0', '10.10.10.2/30'], ['gi0/1', '172.26.42.254/24']]) },
+      SW1: { type: 'switch', x: 250, y: 330 },
+      SW2: { type: 'switch', x: 680, y: 330 },
+      AP1: { type: 'ap', x: 960, y: 330 }
+    },
+    hosts: {
+      PC0: { kind: 'pc', x: 250, y: 520, at: ['SW1', 'Fa0/1'] },
+      PC1: { kind: 'pc', x: 540, y: 520, at: ['SW2', 'Fa0/1'] },
+      PC2: { kind: 'pc', x: 760, y: 520, at: ['SW2', 'Fa0/2'] },
+      Laptop1: { kind: 'laptop', x: 960, y: 520, at: ['AP1', 'wifi'], dhcp: true, range: ['172.26.42.150', '172.26.42.179'], gw: '172.26.42.254' },
+      Laptop2: { kind: 'laptop', x: 1180, y: 470, at: ['AP1', 'wifi'], dhcp: true, range: ['172.26.42.150', '172.26.42.179'], gw: '172.26.42.254' }
+    },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW2', 'Gi0/1'], ['SW2', 'Fa0/3', 'AP1', 'Port0']],
+    labels: [[465, 100, 'Gi · 10.10.10.0/30'], [60, 330, '172.26.44.0/24'], [930, 120, 'LAN CLIENTES2 · 172.26.42.0/24']],
+    traces: [['Laptop1', 'PC0'], ['Laptop2', 'PC1'], ['PC0', 'Laptop2']],
+    sol: {
+      R1: 'ip route 172.26.42.0 255.255.255.0 10.10.10.2',
+      R2: 'ip dhcp excluded-address 172.26.42.1 172.26.42.149\nip dhcp excluded-address 172.26.42.180 172.26.42.254\nip dhcp pool WIFI\n network 172.26.42.0 255.255.255.0\n default-router 172.26.42.254\nip route 172.26.44.0 255.255.255.0 10.10.10.1',
+      AP1: 'ssid ASIR-WIFI\nsecurity wpa2\nkey Sanluis123',
+      PC0: pcCfg('172.26.44.1/24', '172.26.44.254'), PC1: pcCfg('172.26.42.1/24', '172.26.42.254'), PC2: pcCfg('172.26.42.2/24', '172.26.42.254'),
+      Laptop1: 'dhcp\nssid ASIR-WIFI\nsecurity wpa2\nkey Sanluis123', Laptop2: 'dhcp\nssid ASIR-WIFI\nsecurity wpa2\nkey Sanluis123'
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, d: 'En R1 y R2: hostname y la IP de cada interfaz con no shutdown. La puerta de enlace de cada LAN es la .254.', hint: 'hostname R2\ninterface gi0/1\n ip address 172.26.42.254 255.255.255.0\n no shutdown' },
+      { t: 'IP estática de los PC', m: /^PC\d: IP/, d: 'Los PC de sobremesa tienen IP fija (las .1 y .2 quedan fuera del rango DHCP).', hint: 'PC1: IP 172.26.42.1 · máscara 255.255.255.0 · gateway 172.26.42.254' },
+      { t: 'Punto de acceso y Wi-Fi de los portátiles', m: /^(AP1|Laptop\d): (Wi-Fi|conectado)/, d: 'AP1 (pestaña AP1 → Puerto 1): SSID ASIR-WIFI, WPA2-PSK, clave Sanluis123. En cada portátil (Inalámbrico): el mismo SSID, WPA2-PSK y la misma clave. En Packet Tracer, antes hay que cambiar la tarjeta del portátil por una inalámbrica (WPC300N) con el equipo apagado.', hint: 'AP1 → Puerto 1: SSID ASIR-WIFI · WPA2-PSK · clave Sanluis123\nLaptop1 → Inalámbrico: SSID ASIR-WIFI · WPA2-PSK · clave Sanluis123' },
+      { t: 'DHCP en R2 para los portátiles: de .150 a .179', m: /^(R2: (pool|excluded)|Laptop\d: recibe)/, d: 'R2 reparte solo de la .150 a la .179 (excluye 1–149 y 180–254). Los portátiles en DHCP: comprueba con ipconfig que la IP está en el rango.', hint: 'ip dhcp excluded-address 172.26.42.1 172.26.42.149\nip dhcp excluded-address 172.26.42.180 172.26.42.254\nip dhcp pool WIFI\n network 172.26.42.0 255.255.255.0\n default-router 172.26.42.254' },
+      { t: 'Rutas estáticas', m: /^R\d: ruta/, d: 'Cada router necesita una ruta hacia la LAN del otro.', hint: '! R2:\nip route 172.26.44.0 255.255.255.0 10.10.10.1' },
+      M_PING
+    ],
+    checks: net => [poolChk(net, 'R2', '172.26.42.0/24', '172.26.42.254'), exclChk(net, 'R2', '172.26.42.0/24', '172.26.42.150', '172.26.42.179'),
+      routeChk(net, 'R1', '172.26.42.0/24', '10.10.10.2', 'Gi0/0'), routeChk(net, 'R2', '172.26.44.0/24', '10.10.10.1', 'Gi0/0'),
+      pingChk(net, 'Laptop1', 'PC0', 'Wi-Fi → otra LAN'), pingChk(net, 'Laptop2', 'PC1', 'Wi-Fi → cable, misma LAN'), pingChk(net, 'PC0', 'Laptop2')]
+  },
+  // R1-5: gestión remota: Telnet al switch 2960 (SVI y default-gateway) y SSH a un router lejano; enable secret
+  r1remoto: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 230, y: 130, base: rb('R1', [['gi0/0', '10.0.12.1/30'], ['gi0/1', '192.168.1.254/24']]) },
+      R2: { type: 'router', x: 590, y: 130, base: rb('R2', [['gi0/0', '10.0.12.2/30'], ['gi0/1', '10.0.23.1/30']]) },
+      R3: { type: 'router', x: 950, y: 130, base: rb('R3', [['gi0/0', '10.0.23.2/30'], ['gi0/1', '192.168.3.254/24']]) },
+      SW1: { type: 'switch', x: 230, y: 330 },
+      SW3: { type: 'switch', x: 950, y: 330, base: rb('SW3', [['vlan 1', '192.168.3.253/24']]) }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 100, y: 520, at: ['SW1', 'Fa0/1'] },
+      Laptop0: { kind: 'laptop', x: 360, y: 520, at: ['SW1', 'Fa0/2'] },
+      SRV: { kind: 'server', x: 950, y: 520, at: ['SW3', 'Fa0/2'] }
+    },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/0'], ['R3', 'Gi0/1', 'SW3', 'Gi0/1']],
+    labels: [[410, 100, 'Gi · 10.0.12.0/30'], [770, 100, 'Gi · 10.0.23.0/30'], [45, 330, '192.168.1.0/24'], [1150, 330, '192.168.3.0/24']],
+    traces: [['PC1', 'SRV'], ['Laptop0', 'SRV']],
+    sol: {
+      R1: 'ip route 0.0.0.0 0.0.0.0 10.0.12.2',
+      R2: 'ip route 192.168.1.0 255.255.255.0 10.0.12.1\nip route 192.168.3.0 255.255.255.0 10.0.23.2',
+      R3: 'ip route 0.0.0.0 0.0.0.0 10.0.23.1\nenable secret enable\nip domain-name alumno.com\ncrypto key generate rsa modulus 1024\nusername ssh-user secret Sanluis123\nip ssh version 2\nline vty 0 4\n login local\n transport input ssh',
+      SW3: 'ip default-gateway 192.168.3.254\nenable secret enable\nusername telnet-user secret Sanluis123\nline vty 0 4\n password telnet\n login local\n transport input telnet',
+      PC1: pcCfg('192.168.1.10/24', '192.168.1.254'), Laptop0: pcCfg('192.168.1.11/24', '192.168.1.254'), SRV: pcCfg('192.168.3.10/24', '192.168.3.254')
+    },
+    missions: [
+      M_RED('R1, R2, R3 y SW3 (el switch lleva la IP en interface vlan 1)', 'hostname SW3\ninterface vlan 1\n ip address 192.168.3.253 255.255.255.0\n no shutdown'),
+      { t: 'IP de los PC y del servidor', m: /^(PC\d|Laptop\d|SRV): IP/, d: 'IP estática, máscara y puerta de enlace (.254 en cada LAN).', hint: 'Laptop0: IP 192.168.1.11 · máscara 255.255.255.0 · gateway 192.168.1.254' },
+      { t: 'Rutas: por defecto en las puntas, estáticas en el centro', m: /^R\d: (ruta|sin ruta)/, d: 'R1 y R3 salen por R2 con una ruta por defecto. R2 no tiene ruta por defecto: necesita una ruta estática hacia cada LAN.', hint: '! R1:\nip route 0.0.0.0 0.0.0.0 10.0.12.2\n! R2:\nip route 192.168.1.0 255.255.255.0 10.0.12.1\nip route 192.168.3.0 255.255.255.0 10.0.23.2' },
+      { t: 'Telnet al switch SW3', m: /^(SW3: (enable|usuario|line)|Telnet)/, d: 'Para gestionar SW3 desde otra red: IP en la vlan 1 (ya hecha), ip default-gateway (un 2960 no enruta: sin ella no sabe responder a otra red), enable secret y las vty con usuario local. Prueba desde PC1: telnet 192.168.3.253.', hint: 'ip default-gateway 192.168.3.254\nenable secret enable\nusername telnet-user secret Sanluis123\nline vty 0 4\n password telnet\n login local\n transport input telnet' },
+      { t: 'SSH al router R3', m: /^(R3: (enable|dominio|usuario|solo)|SSH|R3 rechaza)/, d: 'SSH cifra la sesión: necesita hostname, dominio, claves RSA (1024 bits), un usuario local y las vty con login local y solo SSH. Prueba desde PC1: ssh -l ssh-user 10.0.23.2.', hint: 'enable secret enable\nip domain-name alumno.com\ncrypto key generate rsa modulus 1024\nusername ssh-user secret Sanluis123\nip ssh version 2\nline vty 0 4\n login local\n transport input ssh' },
+      M_PING
+    ],
+    checks: net => [routeChk(net, 'R1', '0.0.0.0/0', '10.0.12.2', 'Gi0/0'), routeChk(net, 'R3', '0.0.0.0/0', '10.0.23.1', 'Gi0/0'),
+      routeChk(net, 'R2', '192.168.1.0/24', '10.0.12.1', 'Gi0/0'), routeChk(net, 'R2', '192.168.3.0/24', '10.0.23.2', 'Gi0/1'),
+      [net.D.R2.cfg.statics.length > 0 && !net.D.R2.cfg.statics.some(s => s.len === 0), 'R2: sin ruta por defecto (solo rutas estáticas concretas)'],
+      [net.D.SW3.cfg.defGw === '192.168.3.254', 'SW3: ip default-gateway 192.168.3.254'],
+      enableChk(net, ['SW3'], 'enable'), ...telnetChks(net, 'SW3', 'telnet-user'),
+      remoteChk(net, 'telnet', 'PC1', '192.168.3.253', 'SW3', 'telnet-user', 'Sanluis123'), remoteChk(net, 'telnet', 'Laptop0', '192.168.3.253', 'SW3', 'telnet-user', 'Sanluis123'),
+      enableChk(net, ['R3'], 'enable'), ...sshChks(net, 'R3', 'alumno.com', 1024, 'ssh-user'),
+      remoteChk(net, 'ssh', 'PC1', '10.0.23.2', 'R3', 'ssh-user', 'Sanluis123'), remoteChk(net, 'ssh', 'Laptop0', '10.0.23.2', 'R3', 'ssh-user', 'Sanluis123'),
+      [!!vtyOpen(net, 'PC1', '10.0.23.2', 'telnet').err && !!net.D.R3.cfg.lines.vty, 'R3 rechaza Telnet (con transport input ssh solo se entra por SSH)'],
+      pingChk(net, 'PC1', 'SRV'), pingChk(net, 'Laptop0', 'SRV')]
+  },
+  // R1-6: LAN de servidores con tres switches en triángulo: STP (SW3 raíz), DNS y servidores web
+  r1stp: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 160, y: 130, base: rb('R1', [['gi0/0', '10.0.0.1/30'], ['gi0/1', '192.168.1.254/24']]) },
+      R2: { type: 'router', x: 520, y: 130, base: rb('R2', [['gi0/0', '10.0.0.2/30'], ['gi0/1', '172.16.200.254/24']]) },
+      SW4: { type: 'switch', x: 160, y: 330, base: rb('SW4') },
+      SW3: { type: 'switch', x: 780, y: 300, mac: '000D.BD33.3333', base: rb('SW3', [['vlan 1', '172.16.200.253/24']]) },
+      SW1: { type: 'switch', x: 640, y: 520, mac: '0001.4311.1111', base: rb('SW1') },
+      SW2: { type: 'switch', x: 960, y: 520, mac: '0001.4322.2222', base: rb('SW2') }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 160, y: 510, at: ['SW4', 'Fa0/1'] },
+      PC0: { kind: 'pc', x: 1060, y: 190, at: ['SW3', 'Fa0/2'] },
+      WEB1: { kind: 'server', x: 1110, y: 360, at: ['SW3', 'Fa0/3'] },
+      WEB2: { kind: 'server', x: 640, y: 700, at: ['SW1', 'Fa0/1'] },
+      DNS: { kind: 'server', x: 960, y: 700, at: ['SW2', 'Fa0/1'] }
+    },
+    links: [['R1', 'Gi0/1', 'SW4', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW3', 'Fa0/1'],
+      ['SW3', 'Gi0/1', 'SW1', 'Gi0/1'], ['SW3', 'Gi0/2', 'SW2', 'Gi0/1'], ['SW1', 'Gi0/2', 'SW2', 'Gi0/2']],
+    labels: [[340, 100, 'Gi · 10.0.0.0/30'], [-10, 330, '192.168.1.0/24'], [1180, 560, 'LAN SERVIDORES · 172.16.200.0/24']],
+    traces: [['PC1', 'DNS'], ['PC1', 'WEB2'], ['PC0', 'DNS']],
+    sol: {
+      R1: 'ip route 172.16.200.0 255.255.255.0 10.0.0.2',
+      R2: 'ip route 192.168.1.0 255.255.255.0 10.0.0.1',
+      SW3: 'ip default-gateway 172.16.200.254\nspanning-tree vlan 1 root primary',
+      PC1: pcCfg('192.168.1.10/24', '192.168.1.254', '172.16.200.12'), PC0: pcCfg('172.16.200.1/24', '172.16.200.254', '172.16.200.12'),
+      WEB1: pcCfg('172.16.200.10/24', '172.16.200.254', '172.16.200.12', 'index WEB1 de alumno'),
+      WEB2: pcCfg('172.16.200.11/24', '172.16.200.254', '172.16.200.12', 'index WEB2 de alumno'),
+      DNS: pcCfg('172.16.200.12/24', '172.16.200.254', '172.16.200.12', 'dns-service on\nrecord web1.alumno.com 172.16.200.10\nrecord web2.alumno.com 172.16.200.11\nrecord r2.alumno.com 10.0.0.2\nrecord sw3.alumno.com 172.16.200.253')
+    },
+    missions: [
+      M_RED('R1, R2 y los cuatro switches (SW3 lleva la IP de gestión en interface vlan 1 y su ip default-gateway)', 'hostname SW3\ninterface vlan 1\n ip address 172.16.200.253 255.255.255.0\n no shutdown\nip default-gateway 172.16.200.254'),
+      { t: 'IP, gateway y DNS de PC y servidores', m: /^(PC\d|WEB\d|DNS): IP/, d: 'Todos con IP estática, puerta de enlace .254 de su LAN y servidor DNS 172.16.200.12.', hint: 'WEB1: IP 172.16.200.10 · máscara 255.255.255.0 · gateway 172.16.200.254 · DNS 172.16.200.12' },
+      { t: 'Rutas estáticas', m: /^R\d: ruta/, d: 'Cada router necesita una ruta hacia la LAN del otro.', hint: '! R1:\nip route 172.16.200.0 255.255.255.0 10.0.0.2' },
+      { t: 'STP: SW3 switch raíz', m: /^(SW3: raíz|STP)/, d: 'Los tres switches forman un bucle: STP bloquea un puerto. Sin configurar, la raíz es el switch de MAC más baja (SW1). Haz raíz a SW3 por comando y mira en show spanning-tree «This bridge is the root» y qué puerto queda bloqueado (Altn BLK). Mira también cómo cambia el recorrido del ping.', hint: '! en SW3:\nspanning-tree vlan 1 root primary\ndo show spanning-tree\n! en SW2:\nshow spanning-tree' },
+      { t: 'Servidores web y DNS', m: /^(WEB\d: index|DNS: |PC1: (nslookup|navegador))/, d: 'WEB1 y WEB2: en Servicios → HTTP, el index.html con «WEB1 de alumno» y «WEB2 de alumno». DNS: activa el servicio y crea los registros A de web1, web2, r2 (IP del enlace) y sw3 en alumno.com. Prueba desde PC1: nslookup y el navegador.', hint: 'DNS → Servicios → DNS: On\n  web1.alumno.com  A  172.16.200.10\n  web2.alumno.com  A  172.16.200.11\n  r2.alumno.com    A  10.0.0.2\n  sw3.alumno.com   A  172.16.200.253\nPC1> nslookup web1.alumno.com' },
+      M_PING
+    ],
+    checks: net => {
+      const S = net.stp(1);
+      return [routeChk(net, 'R1', '172.16.200.0/24', '10.0.0.2', 'Gi0/0'), routeChk(net, 'R2', '192.168.1.0/24', '10.0.0.1', 'Gi0/0'),
+        [net.D.SW3.cfg.defGw === '172.16.200.254', 'SW3: ip default-gateway 172.16.200.254'],
+        stpRootChk(net, 'SW3', 1), [S.roles['SW2|Gi0/2'] === 'Altn', 'STP: con SW3 raíz queda bloqueado el puerto Gi0/2 de SW2 (enlace SW1–SW2)'],
+        webChk(net, 'WEB1', 'WEB1 de alumno'), webChk(net, 'WEB2', 'WEB2 de alumno'),
+        dnsChk(net, 'DNS', [['web1.alumno.com', '172.16.200.10'], ['web2.alumno.com', '172.16.200.11'], ['r2.alumno.com', '10.0.0.2'], ['sw3.alumno.com', '172.16.200.253']]),
+        nsChk(net, 'PC1', 'web1.alumno.com', '172.16.200.10'), webGetChk(net, 'PC1', 'web2.alumno.com', 'WEB2 de alumno'),
+        pingChk(net, 'PC1', 'DNS'), pingChk(net, 'PC1', 'WEB2'), pingChk(net, 'PC0', 'DNS', 'dentro de la LAN, por STP')];
+    }
+  },
+  // R1-7: estrella de enlaces serie con PPP y CHAP; R2 es el DCE y no tiene ruta por defecto
+  r1ppp: {
+    endCfg: true,
+    dce: ['R2|Se0/0/0', 'R2|Se0/0/1', 'R2|Se0/1/0'],
+    devices: {
+      R4: { type: 'router', x: 620, y: 40, base: rb('R4', [['s0/0/0', '1.1.1.1/30'], ['gi0/0', '8.8.8.1/24']]) },
+      R1: { type: 'router', x: 240, y: 250, base: rb('R1', [['s0/0/0', '10.1.12.1/30'], ['gi0/0', '172.26.44.254/24']]) },
+      R2: { type: 'router', x: 620, y: 300, base: rb('R2', [['s0/0/0', '10.1.12.2/30'], ['s0/0/1', '10.1.23.1/30'], ['s0/1/0', '1.1.1.2/30']]) },
+      R3: { type: 'router', x: 1000, y: 250, base: rb('R3', [['s0/0/0', '10.1.23.2/30'], ['gi0/0', '172.16.200.254/24']]) },
+      SW1: { type: 'switch', x: 240, y: 450 },
+      SW3: { type: 'switch', x: 1000, y: 450 }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 240, y: 620, at: ['SW1', 'Fa0/1'] },
+      SRV: { kind: 'server', x: 1000, y: 620, at: ['SW3', 'Fa0/1'] },
+      INET: { kind: 'server', x: 960, y: 40, at: ['R4', 'Gi0/0'] }
+    },
+    links: [['R1', 'Se0/0/0', 'R2', 'Se0/0/0'], ['R2', 'Se0/0/1', 'R3', 'Se0/0/0'], ['R2', 'Se0/1/0', 'R4', 'Se0/0/0'],
+      ['R1', 'Gi0/0', 'SW1', 'Gi0/1'], ['R3', 'Gi0/0', 'SW3', 'Gi0/1']],
+    labels: [[400, 330, 'Serie · 10.1.12.0/30'], [840, 330, 'Serie · 10.1.23.0/30'], [470, 160, 'Serie · 1.1.1.0/30'],
+      [60, 450, '172.26.44.0/24'], [1190, 450, '172.16.200.0/24'], [960, 140, 'Internet · 8.8.8.0/24']],
+    traces: [['PC1', 'SRV'], ['PC1', 'INET'], ['SRV', 'INET']],
+    sol: (() => {
+      const ppp = ports => 'username ppp-user password ppp1asir\n' + ports.map(p => `interface ${p}${p.clock ? '\n clock rate 64000' : ''}\n encapsulation ppp\n ppp authentication chap\n ppp chap hostname ppp-user`).join('\n');
+      const dce = p => Object.assign(new String(p), { clock: true });
+      return {
+        R1: ppp(['s0/0/0']) + '\nip route 0.0.0.0 0.0.0.0 10.1.12.2',
+        R2: ppp([dce('s0/0/0'), dce('s0/0/1'), dce('s0/1/0')]) + '\nip route 172.26.44.0 255.255.255.0 10.1.12.1\nip route 172.16.200.0 255.255.255.0 10.1.23.2\nip route 8.8.8.0 255.255.255.0 1.1.1.1',
+        R3: ppp(['s0/0/0']) + '\nip route 0.0.0.0 0.0.0.0 10.1.23.1',
+        R4: ppp(['s0/0/0']) + '\nip route 0.0.0.0 0.0.0.0 1.1.1.2',
+        PC1: pcCfg('172.26.44.10/24', '172.26.44.254'), SRV: pcCfg('172.16.200.10/24', '172.16.200.254'), INET: pcCfg('8.8.8.8/24', '8.8.8.1')
+      };
+    })(),
+    missions: [
+      M_RED('los cuatro routers (también los serie)', 'hostname R2\ninterface s0/0/0\n ip address 10.1.12.2 255.255.255.252\n no shutdown'),
+      { t: 'IP de los equipos finales', m: /^(PC\d|SRV|INET): IP/, d: 'IP estática, máscara y puerta de enlace en PC1, SRV e INET.', hint: 'INET: IP 8.8.8.8 · máscara 255.255.255.0 · gateway 8.8.8.1' },
+      { t: 'R2 es el DCE: reloj de los enlaces serie', m: /^R2: clock/, d: 'En un enlace serie, el extremo DCE marca el sincronismo. Sin clock rate en R2, el protocolo de los tres serie queda caído. Compruébalo con show controllers serial.', hint: 'interface s0/0/0\n clock rate 64000\ninterface s0/0/1\n clock rate 64000\ninterface s0/1/0\n clock rate 64000\ndo show controllers serial 0/0/0' },
+      { t: 'PPP con autenticación CHAP', m: /^PPP/, d: 'En los dos extremos de cada serie: encapsulation ppp y ppp authentication chap. Usuario PPP ppp-user con contraseña ppp1asir: cada router se presenta como ppp-user (ppp chap hostname) y tiene ese usuario. Si un lado no coincide, el enlace cae: compruébalo con show interfaces serial.', hint: 'username ppp-user password ppp1asir\ninterface s0/0/0\n encapsulation ppp\n ppp authentication chap\n ppp chap hostname ppp-user\ndo show interfaces s0/0/0' },
+      { t: 'Rutas: por defecto en R1, R3 y R4; estáticas en R2', m: /^R\d: (ruta|sin ruta)/, d: 'Como en el examen: R1, R3 y R4 (Internet) pueden tener ruta por defecto hacia R2. R2 no puede: necesita una ruta estática hacia cada LAN.', hint: '! R1:\nip route 0.0.0.0 0.0.0.0 10.1.12.2\n! R2:\nip route 172.26.44.0 255.255.255.0 10.1.12.1\nip route 172.16.200.0 255.255.255.0 10.1.23.2\nip route 8.8.8.0 255.255.255.0 1.1.1.1' },
+      M_PING
+    ],
+    checks: net => [clockChk(net, 'R2', ['Se0/0/0', 'Se0/0/1', 'Se0/1/0']),
+      pppChk(net, 'R1', 'Se0/0/0', 'R2', 'Se0/0/0'), pppChk(net, 'R2', 'Se0/0/1', 'R3', 'Se0/0/0'), pppChk(net, 'R2', 'Se0/1/0', 'R4', 'Se0/0/0'),
+      routeChk(net, 'R1', '0.0.0.0/0', '10.1.12.2', 'Se0/0/0'), routeChk(net, 'R3', '0.0.0.0/0', '10.1.23.1', 'Se0/0/0'), routeChk(net, 'R4', '0.0.0.0/0', '1.1.1.2', 'Se0/0/0'),
+      routeChk(net, 'R2', '172.26.44.0/24', '10.1.12.1', 'Se0/0/0'), routeChk(net, 'R2', '172.16.200.0/24', '10.1.23.2', 'Se0/0/1'), routeChk(net, 'R2', '8.8.8.0/24', '1.1.1.1', 'Se0/1/0'),
+      [net.D.R2.cfg.statics.length > 0 && !net.D.R2.cfg.statics.some(s => s.len === 0), 'R2: sin ruta por defecto (lo pide el examen)'],
+      pingChk(net, 'PC1', 'SRV'), pingChk(net, 'PC1', 'INET', 'a Internet'), pingChk(net, 'SRV', 'INET', 'a Internet')]
+  },
+  // R1-8: simulacro del examen: la misma estructura que el reto 1 con otras direcciones
+  r1examen: {
+    endCfg: true,
+    dce: ['R2|Se0/0/0', 'R2|Se0/0/1', 'R2|Se0/1/0'],
+    devices: {
+      R4: { type: 'router', x: 700, y: 40, base: rb('R4', [['s0/0/0', '1.1.1.1/30'], ['gi0/0', '8.8.8.1/24']]) },
+      R1: { type: 'router', x: 280, y: 200, base: rb('R1', [['s0/0/0', '10.20.20.1/30'], ['gi0/0', '172.30.44.254/24']]) },
+      R2: { type: 'router', x: 700, y: 250, base: rb('R2', [['s0/0/0', '10.20.20.2/30'], ['s0/0/1', '62.62.62.1/30'], ['s0/1/0', '1.1.1.2/30'], ['gi0/0', '172.30.42.254/24']]) },
+      R3: { type: 'router', x: 1150, y: 250, base: rb('R3', [['s0/0/0', '62.62.62.2/30'], ['gi0/0', '172.20.200.254/24']]) },
+      SW5: { type: 'switch', x: 280, y: 400, base: rb('SW5') },
+      SW4: { type: 'switch', x: 700, y: 440, base: rb('SW4') },
+      AP1: { type: 'ap', x: 930, y: 540 },
+      SW3: { type: 'switch', x: 1330, y: 390, mac: '000D.BD33.3333', base: rb('SW3', [['vlan 1', '172.20.200.253/24']]) },
+      SW1: { type: 'switch', x: 1230, y: 580, mac: '0001.4311.1111', base: rb('SW1') },
+      SW2: { type: 'switch', x: 1500, y: 580, mac: '0001.4322.2222', base: rb('SW2') }
+    },
+    hosts: {
+      Laptop0: { kind: 'laptop', x: 280, y: 580, at: ['SW5', 'Fa0/1'] },
+      PC1: { kind: 'pc', x: 560, y: 620, at: ['SW4', 'Fa0/1'] },
+      PC2: { kind: 'pc', x: 760, y: 640, at: ['SW4', 'Fa0/2'] },
+      Laptop1: { kind: 'laptop', x: 900, y: 730, at: ['AP1', 'wifi'], dhcp: true, range: ['172.30.42.150', '172.30.42.179'], gw: '172.30.42.254', dns: '172.20.200.12' },
+      Laptop2: { kind: 'laptop', x: 1080, y: 700, at: ['AP1', 'wifi'], dhcp: true, range: ['172.30.42.150', '172.30.42.179'], gw: '172.30.42.254', dns: '172.20.200.12' },
+      PC0: { kind: 'pc', x: 1560, y: 250, at: ['SW3', 'Fa0/1'] },
+      WEB1: { kind: 'server', x: 1600, y: 410, at: ['SW3', 'Fa0/2'] },
+      WEB2: { kind: 'server', x: 1230, y: 760, at: ['SW1', 'Fa0/1'] },
+      DNS: { kind: 'server', x: 1500, y: 760, at: ['SW2', 'Fa0/1'] },
+      INET: { kind: 'server', x: 1030, y: 40, at: ['R4', 'Gi0/0'] }
+    },
+    links: [['R1', 'Se0/0/0', 'R2', 'Se0/0/0'], ['R2', 'Se0/0/1', 'R3', 'Se0/0/0'], ['R2', 'Se0/1/0', 'R4', 'Se0/0/0'],
+      ['R1', 'Gi0/0', 'SW5', 'Gi0/1'], ['R2', 'Gi0/0', 'SW4', 'Gi0/1'], ['SW4', 'Fa0/3', 'AP1', 'Port0'], ['R3', 'Gi0/0', 'SW3', 'Fa0/24'],
+      ['SW3', 'Gi0/1', 'SW1', 'Gi0/1'], ['SW3', 'Gi0/2', 'SW2', 'Gi0/1'], ['SW1', 'Gi0/2', 'SW2', 'Gi0/2']],
+    labels: [[470, 190, 'Serie · 10.20.20.0/30'], [930, 215, 'Serie · 62.62.62.0/30'], [560, 140, 'Serie · 1.1.1.0/30'],
+      [90, 400, 'LAN CLIENTES · 172.30.44.0/24'], [470, 470, 'LAN CLIENTES2 · 172.30.42.0/24'], [1390, 880, 'LAN SERVIDORES · 172.20.200.0/24'], [1030, 140, 'Internet · 8.8.8.0/24']],
+    traces: [['Laptop0', 'WEB1'], ['PC1', 'WEB2'], ['Laptop1', 'INET']],
+    sol: (() => {
+      const ppp = ports => 'enable secret enable\nusername ppp-user password ppp1asir\n' + ports.map(([p, clock]) => `interface ${p}${clock ? '\n clock rate 64000' : ''}\n encapsulation ppp\n ppp authentication chap\n ppp chap hostname ppp-user`).join('\n');
+      const srv = (ip, more) => pcCfg(ip + '/24', '172.20.200.254', '172.20.200.12', more);
+      return {
+        R1: ppp([['s0/0/0']]) + '\nip dhcp excluded-address 172.30.42.1 172.30.42.149\nip dhcp excluded-address 172.30.42.180 172.30.42.254\nip dhcp pool CLIENTES2\n network 172.30.42.0 255.255.255.0\n default-router 172.30.42.254\n dns-server 172.20.200.12\nip route 0.0.0.0 0.0.0.0 10.20.20.2',
+        R2: ppp([['s0/0/0', 1], ['s0/0/1', 1], ['s0/1/0', 1]]) + '\ninterface gi0/0\n ip helper-address 10.20.20.1\nip route 172.30.44.0 255.255.255.0 10.20.20.1\nip route 172.20.200.0 255.255.255.0 62.62.62.2\nip route 8.8.8.0 255.255.255.0 1.1.1.1',
+        R3: ppp([['s0/0/0']]) + '\nip route 0.0.0.0 0.0.0.0 62.62.62.1\nip domain-name alumno.com\ncrypto key generate rsa modulus 1024\nusername ssh-user secret Sanluis123\nip ssh version 2\nline vty 0 4\n login local\n transport input ssh',
+        R4: ppp([['s0/0/0']]) + '\nip route 0.0.0.0 0.0.0.0 1.1.1.2',
+        SW3: 'ip default-gateway 172.20.200.254\nenable secret enable\nusername telnet-user secret Sanluis123\nline vty 0 4\n password telnet\n login local\n transport input telnet\nspanning-tree vlan 1 root primary',
+        AP1: 'ssid alumno\nsecurity wpa2\nkey Sanluis123',
+        Laptop0: pcCfg('172.30.44.1/24', '172.30.44.254', '172.20.200.12'), PC1: pcCfg('172.30.42.1/24', '172.30.42.254', '172.20.200.12'), PC2: pcCfg('172.30.42.2/24', '172.30.42.254', '172.20.200.12'),
+        Laptop1: 'dhcp\nssid alumno\nsecurity wpa2\nkey Sanluis123', Laptop2: 'dhcp\nssid alumno\nsecurity wpa2\nkey Sanluis123',
+        PC0: srv('172.20.200.1'), WEB1: srv('172.20.200.10', 'index WEB1 de alumno'), WEB2: srv('172.20.200.11', 'index WEB2 de alumno'),
+        DNS: srv('172.20.200.12', 'dns-service on\nrecord web1.alumno.com 172.20.200.10\nrecord web2.alumno.com 172.20.200.11\nrecord r3.alumno.com 62.62.62.2\nrecord sw3.alumno.com 172.20.200.253'),
+        INET: pcCfg('8.8.8.8/24', '8.8.8.1')
+      };
+    })(),
+    missions: [
+      M_RED('los cuatro routers y los switches (SW3: IP de gestión en interface vlan 1 e ip default-gateway)', 'hostname R2\ninterface s0/0/0\n ip address 10.20.20.2 255.255.255.252\n no shutdown'),
+      { t: '1 · IP estáticas de PC y servidores', m: /^(Laptop0|PC\d|WEB\d|DNS|INET): IP/, d: 'IP, máscara, gateway y DNS (172.20.200.12) de todos los equipos con IP fija. En el examen además se etiquetan en el pkt.', hint: 'PC1: IP 172.30.42.1 · máscara 255.255.255.0 · gateway 172.30.42.254 · DNS 172.20.200.12' },
+      { t: '2 · Servidores web y DNS', m: /^(WEB\d: index|DNS: |Laptop0: (nslookup|navegador))/, d: 'index.html de WEB1 y WEB2 con «WEB1 de alumno» y «WEB2 de alumno». En el DNS, registros A de web1, web2, r3 (IP de su enlace serie) y sw3 en alumno.com.', hint: 'DNS → Servicios → DNS: On\n  web1.alumno.com  172.20.200.10\n  web2.alumno.com  172.20.200.11\n  r3.alumno.com    62.62.62.2\n  sw3.alumno.com   172.20.200.253' },
+      { t: '3 · STP: SW3 switch raíz', m: /^SW3: raíz/, d: 'Por comando en SW3. Captura de show spanning-tree: «This bridge is the root» y Root ID igual al Bridge ID.', hint: 'spanning-tree vlan 1 root primary\ndo show spanning-tree' },
+      { t: '4 · Wi-Fi y DHCP en R1 (rango .150 a .179)', m: /^(AP1|Laptop[12]|R1: (pool|excluded)|DHCP)/, d: 'AP1: SSID alumno, WPA2-PSK, clave Sanluis123; los portátiles igual y en DHCP. El servidor DHCP está en R1, pero la LAN CLIENTES2 cuelga de R2: R2 reenvía las peticiones con ip helper-address hacia R1. Captura: ipconfig /all en los portátiles.', hint: '! R1:\nip dhcp excluded-address 172.30.42.1 172.30.42.149\nip dhcp excluded-address 172.30.42.180 172.30.42.254\nip dhcp pool CLIENTES2\n network 172.30.42.0 255.255.255.0\n default-router 172.30.42.254\n dns-server 172.20.200.12\n! R2:\ninterface gi0/0\n ip helper-address 10.20.20.1' },
+      { t: '5 · Enlaces serie PPP con CHAP (R2 es el DCE)', m: /^(PPP|R2: clock)/, d: 'clock rate en los tres serie de R2; en los dos extremos de cada enlace: encapsulation ppp, ppp authentication chap, usuario ppp-user y contraseña ppp1asir. Captura: show interfaces serial en R2 (LCP Open).', hint: 'username ppp-user password ppp1asir\ninterface s0/0/0\n clock rate 64000\n encapsulation ppp\n ppp authentication chap\n ppp chap hostname ppp-user' },
+      { t: '6 · Enrutamiento estático (debe funcionar al 100 %)', m: /^(R\d: (ruta|sin ruta)|Ping|Conectividad)/, d: 'R1, R3 y R4 con ruta por defecto hacia R2; R2 sin ruta por defecto, con una estática a cada red que no tiene conectada. Todos los equipos deben hacerse ping entre sí. Capturas: show ip route de cada router; ping de Laptop0 a WEB1 y de PC1 a WEB2.', hint: '! R2:\nip route 172.30.44.0 255.255.255.0 10.20.20.1\nip route 172.20.200.0 255.255.255.0 62.62.62.2\nip route 8.8.8.0 255.255.255.0 1.1.1.1' },
+      { t: '7 · Telnet a SW3 y SSH a R3', m: /^(SSH|Telnet|(R|SW)\d(, (R|SW)\d)*: enable|R3: (dominio|usuario|solo)|SW3: (enable|usuario|line))/, d: 'enable secret enable en todos. SW3: vty con password telnet, usuario telnet-user (Sanluis123) y login local. R3: dominio alumno.com, claves de 1024 bits, usuario ssh-user y solo SSH. Laptop0 y PC1 deben entrar desde el símbolo del sistema.', hint: 'PC1> telnet 172.20.200.253\nPC1> ssh -l ssh-user 62.62.62.2' }
+    ],
+    checks: net => {
+      const hs = Object.keys(net.hosts), bad = [];
+      for (const a of hs) for (const b of hs) if (a !== b && !net.ping(a, b).ok) bad.push(a + ' → ' + b);
+      const l = net.hosts.Laptop1.lease;
+      return [webChk(net, 'WEB1', 'WEB1 de alumno'), webChk(net, 'WEB2', 'WEB2 de alumno'),
+        dnsChk(net, 'DNS', [['web1.alumno.com', '172.20.200.10'], ['web2.alumno.com', '172.20.200.11'], ['r3.alumno.com', '62.62.62.2'], ['sw3.alumno.com', '172.20.200.253']]),
+        nsChk(net, 'Laptop0', 'web1.alumno.com', '172.20.200.10'), webGetChk(net, 'Laptop0', 'web2.alumno.com', 'WEB2 de alumno'),
+        stpRootChk(net, 'SW3', 1),
+        poolChk(net, 'R1', '172.30.42.0/24', '172.30.42.254', '172.20.200.12'), exclChk(net, 'R1', '172.30.42.0/24', '172.30.42.150', '172.30.42.179'),
+        [!!l && l.server === 'R1' && l.relay === 'R2', 'DHCP: los portátiles reciben la IP de R1, reenviada por R2 (ip helper-address 10.20.20.1 en gi0/0)'],
+        clockChk(net, 'R2', ['Se0/0/0', 'Se0/0/1', 'Se0/1/0']),
+        pppChk(net, 'R1', 'Se0/0/0', 'R2', 'Se0/0/0'), pppChk(net, 'R2', 'Se0/0/1', 'R3', 'Se0/0/0'), pppChk(net, 'R2', 'Se0/1/0', 'R4', 'Se0/0/0'),
+        routeChk(net, 'R1', '0.0.0.0/0', '10.20.20.2', 'Se0/0/0'), routeChk(net, 'R3', '0.0.0.0/0', '62.62.62.1', 'Se0/0/0'), routeChk(net, 'R4', '0.0.0.0/0', '1.1.1.2', 'Se0/0/0'),
+        routeChk(net, 'R2', '172.30.44.0/24', '10.20.20.1', 'Se0/0/0'), routeChk(net, 'R2', '172.20.200.0/24', '62.62.62.2', 'Se0/0/1'), routeChk(net, 'R2', '8.8.8.0/24', '1.1.1.1', 'Se0/1/0'),
+        [net.D.R2.cfg.statics.length > 0 && !net.D.R2.cfg.statics.some(s => s.len === 0), 'R2: sin ruta por defecto (lo pide el examen)'],
+        pingChk(net, 'Laptop0', 'WEB1'), pingChk(net, 'PC1', 'WEB2'),
+        [!bad.length, 'Conectividad total: todos los equipos se hacen ping entre sí' + (bad.length ? ` (fallan ${bad.length}, p. ej. ${bad[0]})` : '')],
+        enableChk(net, ['R1', 'R2', 'R3', 'R4', 'SW3'], 'enable'),
+        ...telnetChks(net, 'SW3', 'telnet-user'), ...sshChks(net, 'R3', 'alumno.com', 1024, 'ssh-user'),
+        remoteChk(net, 'telnet', 'Laptop0', '172.20.200.253', 'SW3', 'telnet-user', 'Sanluis123'), remoteChk(net, 'telnet', 'PC1', '172.20.200.253', 'SW3', 'telnet-user', 'Sanluis123'),
+        remoteChk(net, 'ssh', 'Laptop0', '62.62.62.2', 'R3', 'ssh-user', 'Sanluis123'), remoteChk(net, 'ssh', 'PC1', '62.62.62.2', 'R3', 'ssh-user', 'Sanluis123')];
+    }
   }
+
 };
 
 /* La configuración de partida (base) ya no viene cargada: la escribe el alumno. La solución es base + lo del tema,
@@ -1540,7 +2369,7 @@ for (const lab of Object.values(LABS)) {
   lab.sol = Object.assign({}, lab.sol);
   lab.devices = Object.fromEntries(Object.entries(lab.devices).map(([n, d]) => { const { base, ...rest } = d; return [n, rest]; }));
   for (const [n, base] of bases) lab.sol[n] = base + (lab.sol[n] ? '\n' + lab.sol[n] : '');
-  lab.checks = net => bases.flatMap(([n, base]) => baseChecks(net, n, base)).concat(own(net));
+  lab.checks = net => bases.flatMap(([n, base]) => baseChecks(net, n, base)).concat(lab.endCfg ? endChecks(net, lab) : [], own(net));
 }
 
 /* ---------- terminal IOS (sin DOM, para poder probarla): modos user > priv # config (config-if)... ---------- */
@@ -1549,8 +2378,8 @@ const PR = { g: '(config)', if: '(config-if)', subif: '(config-subif)', ifrange:
 const HELP = {
   user: 'enable · show … · exit',
   priv: 'configure terminal · show … · write · copy running-config startup-config · disable',
-  g: 'hostname · interface X · ip routing · ip route … · router rip · router ospf N · vlan N · access-list N … · ip access-list standard|extended NOMBRE · ip nat inside source … · ip nat pool … · ip dhcp excluded-address … · ip dhcp pool NOMBRE · ip domain-name · crypto key generate rsa · ip ssh version 2 · username U secret P · enable secret · service password-encryption · banner motd #…# · line console 0 · line vty 0 4 · spanning-tree mode|vlan … · do show … · end',
-  if: 'ip address IP MÁSCARA | dhcp · no shutdown · description · encapsulation ppp|hdlc|dot1Q N · clock rate N · ppp authentication chap|pap · ppp pap sent-username U password P · bandwidth · ip ospf cost · ip access-group ACL in|out · ip nat inside|outside · ip helper-address IP · switchport mode access|trunk · switchport access vlan N · switchport trunk … · switchport port-security … · channel-group N mode … · spanning-tree portfast|bpduguard enable · standby N ip|priority|preempt · no switchport · exit',
+  g: 'hostname · interface X · ip routing · ip route … · router rip · router ospf N · vlan N · access-list N … · ip access-list standard|extended NOMBRE · ip nat inside source … · ip nat pool … · ip dhcp excluded-address … · ip dhcp pool NOMBRE · ip domain-name · crypto key generate rsa [modulus N] · ip ssh version 2 · username U secret P · username U privilege N secret P · enable secret · service password-encryption · banner motd #…# · line console 0 · line vty 0 4 · ip default-gateway IP · spanning-tree mode pvst|rapid-pvst · spanning-tree vlan N root primary|secondary · spanning-tree vlan N priority N · do show … · end',
+  if: 'ip address IP MÁSCARA | dhcp · no shutdown · description · encapsulation ppp|hdlc|dot1Q N · clock rate N · ppp authentication chap|pap · ppp chap hostname NOMBRE · ppp chap password P · ppp pap sent-username U password P · bandwidth · ip ospf cost · ip access-group ACL in|out · ip nat inside|outside · ip helper-address IP · switchport mode access|trunk · switchport access vlan N · switchport trunk … · switchport port-security … · channel-group N mode … · spanning-tree portfast|bpduguard enable · standby N ip|priority|preempt · no switchport · exit',
   rip: 'version 2 · no auto-summary · network RED · passive-interface X|default · redistribute static · default-information originate · exit',
   ospf: 'router-id · network RED WILDCARD area N · passive-interface · auto-cost reference-bandwidth N · redistribute static subnets · default-information originate · exit',
   vlan: 'name NOMBRE · exit',
@@ -1626,6 +2455,11 @@ function cliLine(lab, dev, st, line, getNet) {
   }
   if (t[0] === 'do') { if (!is(ex[0], 'clear', 3)) bad(); return out; }
   if (is(t[0], 'end', 3) || (is(t[0], 'exit', 2) && parse(st.text).ctx === 'g')) { st.text += (st.text ? '\n' : '') + 'end'; st.mode = 'priv'; return out; }
+  // comandos de otro tipo de equipo: el 2960 no enruta; el router no tiene puertos de switch
+  const typ = (lab.devices[dev] || {}).type, w1 = t[0] === 'no' ? t.slice(1) : t;
+  if (typ === 'switch' && ((w1[0] === 'ip' && (is(w1[1], 'routing', 4) || is(w1[1], 'route', 5))) || is(w1[0], 'router', 3) || (t[0] === 'no' && is(w1[0], 'switchport', 2) && t.length === 2)
+    || (is(w1[0], 'switchport', 2) && is(w1[1], 'trunk', 2) && is(w1[2], 'encapsulation', 2)))) { bad('El 2960 es un switch de capa 2: no enruta (sin ip routing, ip route, router ni no switchport) y su troncal es siempre 802.1Q.'); return out; }
+  if (typ === 'router' && (is(w1[0], 'switchport', 2) || (is(w1[0], 'vlan', 2) && /^\d/.test(w1[1] || '')) || is(w1[0], 'spanning-tree', 3))) { bad('Comando de switch: un router no tiene VLAN ni puertos de switch.'); return out; }
   // línea de configuración: se acepta solo si el analizador la reconoce en el modo actual
   const next = (st.text ? st.text + '\n' : '') + line.trim(), w0 = parse(st.text).warn.length, w = parse(next).warn;
   if (w.length > w0) { bad('El simulador no la reconoce en este modo: ' + w[w.length - 1]); return out; }
@@ -1640,61 +2474,125 @@ function cliLine(lab, dev, st, line, getNet) {
 /* ---------- interfaz: como el laboratorio VLAN (arriba topología y ping; abajo tareas y terminal) ---------- */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// ventana gráfica de un equipo final o punto de acceso (como en Packet Tracer): Configuración IP, Inalámbrico, Servicios y Puerto 1 del AP
+const KIND = { router: 'router', mls: 'switch multicapa', switch: 'switch 2960', ap: 'punto de acceso', pc: 'PC', laptop: 'portátil', server: 'servidor' };
+function guiForm(lab, n, uid) {
+  const ap = !!lab.devices[n], h = lab.hosts[n], f = (k, lbl, v, ph) => `<label>${lbl} <input data-g="${k}" value="${esc(v || '')}" placeholder="${ph || ''}" autocomplete="off" spellcheck="false"></label>`;
+  const sec = v => `<label>Seguridad <select data-g="sec"><option value="open"${v !== 'wpa2' ? ' selected' : ''}>Disabled (abierta)</option><option value="wpa2"${v === 'wpa2' ? ' selected' : ''}>WPA2-PSK</option></select></label>`;
+  return e => {
+    if (ap) return `<fieldset><legend>${n} · Puerto 1 (inalámbrico)</legend>${f('ssid', 'SSID', e.ssid)}${sec(e.sec)}${f('key', 'Clave WPA2 (PSK)', e.key, '8 caracteres o más')}
+      <label>Canal <select data-g="channel">${[1, 6, 11].map(c => `<option${e.channel === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label></fieldset>`;
+    let s = `<fieldset><legend>Configuración IP</legend><span class="lr-radio"><label><input type="radio" name="${uid}" data-g="mode" value="dhcp"${e.dhcp ? ' checked' : ''}> DHCP</label>
+      <label><input type="radio" name="${uid}" data-g="mode" value="static"${e.dhcp ? '' : ' checked'}> Estática</label></span>
+      ${f('ip', 'Dirección IP', e.ip)}${f('mask', 'Máscara', e.ip && e.len !== null ? n2ip(lenMask(e.len)) : '')}${f('gw', 'Puerta de enlace', e.gw)}${f('dns', 'Servidor DNS', e.dns)}<span class="lr-gst"></span></fieldset>`;
+    if (h.at[1] === 'wifi') s += `<fieldset><legend>Inalámbrico (tarjeta WPC300N)</legend>${f('ssid', 'SSID', e.ssid)}${sec(e.sec)}${f('key', 'Clave WPA2 (PSK)', e.key)}<span class="lr-wst"></span></fieldset>`;
+    if (h.kind === 'server') s += `<fieldset><legend>Servicios</legend><label><input type="checkbox" data-g="httpOn"${e.httpOn ? ' checked' : ''}> HTTP</label>
+      <label class="lr-wide">index.html <input data-g="index" value="${esc(e.index || '')}" placeholder="${esc(DEF_INDEX)}"></label>
+      <label><input type="checkbox" data-g="dnsOn"${e.dnsOn ? ' checked' : ''}> DNS</label>
+      <span class="lr-recs">${e.records.map((r, k) => `<span class="lr-rec">${esc(r.name)} · A · ${esc(r.ip)} <button type="button" class="btn" data-del="${k}" aria-label="Borrar registro">✕</button></span>`).join('')}</span>
+      <span class="lr-recadd"><input data-r="name" placeholder="nombre (web1.alumno.com)"><input data-r="ip" placeholder="dirección IP"><button type="button" class="btn" data-add>Añadir registro A</button></span></fieldset>`;
+    return s;
+  };
+}
+// lee la ventana gráfica y la guarda con el formato de parseEnd (la máscara por defecto es la de su clase, como en Packet Tracer)
+function guiRead(box, old) {
+  const g = k => box.querySelector(`[data-g="${k}"]`), v = k => (g(k) ? g(k).value.trim() : ''), L = [];
+  if (!g('mode')) return endText(Object.assign(parseEnd(''), { ssid: v('ssid') || null, sec: v('sec'), key: v('key') || null, channel: +v('channel') || 1 }));
+  const dhcp = box.querySelector('[data-g="mode"][value="dhcp"]').checked;
+  if (!dhcp && v('ip') && !v('mask') && ip2n(v('ip')) !== null) { const a = +v('ip').split('.')[0]; g('mask').value = n2ip(lenMask(a < 128 ? 8 : a < 192 ? 16 : 24)); }
+  if (dhcp) L.push('dhcp'); else { if (v('ip')) L.push(`ip ${v('ip')} ${v('mask')}`); if (v('gw')) L.push('gateway ' + v('gw')); if (v('dns')) L.push('dns ' + v('dns')); }
+  if (g('ssid')) { if (v('ssid')) L.push('ssid ' + v('ssid')); if (v('sec') === 'wpa2') L.push('security wpa2'); if (v('key')) L.push('key ' + v('key')); }
+  if (g('httpOn')) {
+    if (g('dnsOn').checked) L.push('dns-service on');
+    old.records.forEach(r => L.push(`record ${r.name} ${r.ip}`));
+    if (!g('httpOn').checked) L.push('http off');
+    if (v('index')) L.push('index ' + v('index'));
+  }
+  return L.join('\n');
+}
+
 function mount(el, id) {
-  const lab = LABS[id], devs = Object.keys(lab.devices), hosts = Object.keys(lab.hosts), key = 'lab-red:' + id;
+  const lab = LABS[id], devs = iosDevs(lab), hosts = Object.keys(lab.hosts), key = 'lab-red:' + id;
+  const gui = Object.keys(lab.devices).filter(d => lab.devices[d].type === 'ap').concat(lab.endCfg ? hosts : []), all = devs.concat(gui);
+  const isHost = d => !!lab.hosts[d], uid = 'lr' + Math.random().toString(36).slice(2, 8);
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { saved = {}; }
-  const ST = Object.fromEntries(devs.map(d => [d, { text: saved[d] || '', mode: 'user', out: [], hist: [], hi: 0 }]));
+  const ST = Object.fromEntries(all.map(d => [d, { text: saved[d] || '', mode: 'user', out: [], hist: [], hi: 0 }]));
+  const PS = Object.fromEntries(hosts.map(h => [h, { sess: null, wait: null }])); // símbolo del sistema de cada equipo final
   let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null, last = null;
-  const kind = d => ({ router: 'router', mls: 'switch multicapa' }[lab.devices[d].type]);
-  const hasSe = lab.links.some(l => l[1].startsWith('Se'));
+  const kind = d => KIND[lab.devices[d] ? lab.devices[d].type : lab.hosts[d].kind || 'pc'];
+  const hasSe = lab.links.some(l => l[1].startsWith('Se')), hasWl = hosts.some(h => lab.hosts[h].at[1] === 'wifi');
+  const forms = Object.fromEntries(gui.map(d => [d, guiForm(lab, d, uid + d)]));
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
-        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
+        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}${hasWl ? '<span><i class="wl"></i>Wi-Fi</span>' : ''}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
       <section class="lr-card"><h3>Enviar un ping</h3>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <button type="button" class="btn primary" data-a="ping">▶ Ping</button></div>
         <pre class="lr-pout" aria-live="polite">Elige origen y destino y pulsa Ping: verás el camino de ida y vuelta en la red.</pre>
-        <table class="lr-hosts"><tr><th>Equipo</th><th>IP</th><th>Gateway</th></tr>${hosts.map(h => `<tr><th>${h}</th><td>${lab.hosts[h].ip}</td><td>${lab.hosts[h].gw}</td></tr>`).join('')}</table></section>
+        <table class="lr-hosts"></table></section>
     </div>
     <div class="lr-row lr-bottom">
       <section class="lr-card"><div class="lr-head"><h3>Misiones</h3><span class="lr-count"></span></div>
-        <p class="lr-lead">Abre una misión y escribe los comandos en la terminal: las comprobaciones se marcan solas.</p>
+        <p class="lr-lead">Abre una misión y configura los equipos: las comprobaciones se marcan solas.</p>
         <div class="lr-bar"><i></i></div>
         <div class="lr-ms"></div><p class="warnings" hidden></p>
         <div class="lab-actions"><button type="button" class="btn" data-a="sol">Solución completa</button><button type="button" class="btn" data-a="clear">↺ Reiniciar</button></div>
-        <div class="lr-sol" hidden>${devs.filter(d => lab.sol[d]).map(d => `<p><b>${d}</b> (configuración completa, en modo configuración):</p><pre>${esc(lab.sol[d])}</pre>`).join('')}
+        <div class="lr-sol" hidden>${all.filter(d => lab.sol[d]).map(d => `<p><b>${d}</b> ${isHost(d) || !devs.includes(d) ? '(en su ventana gráfica)' : '(configuración completa, en modo configuración)'}:</p><pre>${esc(lab.sol[d])}</pre>`).join('')}
           <button type="button" class="btn primary" data-a="apply">Aplicar la solución</button></div>
 </section>
-      <section class="lr-card lr-term"><div class="lr-head"><h3>Terminal IOS</h3><button type="button" class="btn" data-zoom-term aria-pressed="false">⛶ Ampliar terminal</button></div>
-        <div class="lab-tabs" role="tablist">${devs.map(d => `<button type="button" role="tab" data-d="${d}">${d}</button>`).join('')}</div>
+      <section class="lr-card lr-term"><div class="lr-head"><h3>Terminal IOS${gui.length ? ' y equipos' : ''}</h3><button type="button" class="btn" data-zoom-term aria-pressed="false">⛶ Ampliar terminal</button></div>
+        <div class="lab-tabs" role="tablist">${all.map(d => `<button type="button" role="tab" data-d="${d}"${gui.includes(d) ? ' class="gui"' : ''}>${d}</button>`).join('')}</div>
+        <div class="lr-gui" hidden></div>
         <pre class="lr-screen" aria-live="polite"></pre>
-        <div class="lr-in"><span class="lr-prompt"></span><input aria-label="Comando IOS" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+        <div class="lr-in"><span class="lr-prompt"></span><input aria-label="Comando" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
         <p class="lr-next"></p></section>
     </div>`;
-  const $ = s => el.querySelector(s), screen = $('.lr-screen'), input = $('.lr-in input');
+  const $ = s => el.querySelector(s), screen = $('.lr-screen'), input = $('.lr-in input'), gbox = $('.lr-gui');
   const OPEN = new Set(), HINT = new Set(); let ms = [], prevDone = null;
   const [selA, selB] = [$('[data-p=a]'), $('[data-p=b]')];
   [selA.value, selB.value] = lab.traces[0];
   const print = (d, x, c) => { ST[d].out.push([x, c || '']); if (ST[d].out.length > 600) ST[d].out.shift(); };
   const intro = d => {
+    if (lab.devices[d] && lab.devices[d].type === 'ap') return;
+    if (isHost(d)) { const h = lab.hosts[d]; print(d, `${d} · ${kind(d)} (simulado). Arriba, su ventana gráfica: Configuración IP${h.at[1] === 'wifi' ? ', Inalámbrico' : ''}${h.kind === 'server' ? ', Servicios (HTTP y DNS)' : ''}. Aquí, el símbolo del sistema: ${PC_HELP}.`, 'info'); return; }
     print(d, `${d} · ${kind(d)} (simulado), sin configurar. Escribe "enable" para empezar; "?" muestra ayuda.`, 'info');
     if (ST[d].text) print(d, 'Recuperada la configuración que escribiste antes en este navegador.', 'info');
     // trabajos guardados cuando la configuración básica venía cargada: avisar de que ahora la escribe el alumno
     if (ST[d].text && !/hostname/i.test(ST[d].text)) print(d, 'Ahora la configuración básica (hostname, IP, VLAN…) también la escribes tú: mira la misión 1.', 'info');
   };
-  devs.forEach(intro);
-  function save() { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(devs.map(d => [d, ST[d].text])))); } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ } }
+  devs.concat(lab.endCfg ? hosts : []).forEach(intro);
+  function save() { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(all.map(d => [d, ST[d].text])))); } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ } }
+  const prompt = () => isHost(cur) ? pcPrompt(PS[cur]) : promptOf(cur, ST[cur]);
   function renderTerm() {
+    const g = gui.includes(cur), apTab = g && !isHost(cur);
+    gbox.hidden = !g; screen.hidden = apTab; $('.lr-in').hidden = apTab;
+    if (g && gbox.dataset.d !== cur) { gbox.dataset.d = cur; gbox.innerHTML = forms[cur](parseEnd(ST[cur].text)); guiStatus(); }
     screen.innerHTML = ST[cur].out.map(([x, c]) => c ? `<span class="${c}">${esc(x)}</span>` : esc(x)).join('\n');
     screen.scrollTop = screen.scrollHeight;
-    $('.lr-prompt').textContent = promptOf(cur, ST[cur]);
+    $('.lr-prompt').textContent = prompt();
+    input.type = isHost(cur) && PS[cur].wait && /Password/.test(PS[cur].wait.prompt) ? 'password' : 'text';
     el.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.d === cur));
   }
+  // estado de la ventana gráfica: lo que da el DHCP y si el portátil está conectado a la Wi-Fi
+  function guiStatus() {
+    if (!isHost(cur) || gbox.hidden || !net) return;
+    const H = net.hosts[cur], st = gbox.querySelector('.lr-gst'), ws = gbox.querySelector('.lr-wst');
+    if (H.dhcp) {
+      ['ip', 'mask', 'gw', 'dns'].forEach(k => { const i = gbox.querySelector(`[data-g="${k}"]`); i.disabled = true; i.value = k === 'ip' ? H.ip || '' : k === 'mask' ? (H.ip ? n2ip(lenMask(H.len)) : '') : k === 'gw' ? H.gw || '' : H.dns || ''; });
+      st.textContent = H.lease ? `✔ DHCP: IP recibida de ${H.lease.server}${H.lease.relay ? ' (reenviada por ' + H.lease.relay + ')' : ''}` : '✘ DHCP request failed: ' + (H.dhcpWhy || 'sin respuesta');
+      st.className = 'lr-gst ' + (H.lease ? 'ok' : 'ko');
+    } else { ['ip', 'mask', 'gw', 'dns'].forEach(k => { gbox.querySelector(`[data-g="${k}"]`).disabled = false; }); st.textContent = ''; }
+    if (ws) { const a = net.assoc(cur); ws.textContent = a.ok ? '✔ Conectado al punto de acceso' : '✘ Sin conexión: ' + a.why; ws.className = 'lr-wst ' + (a.ok ? 'ok' : 'ko'); }
+  }
+  function hostTable() {
+    $('.lr-hosts').innerHTML = '<tr><th>Equipo</th><th>IP</th><th>Gateway</th></tr>' + hosts.map(h => { const H = net.hosts[h];
+      return `<tr><th>${h}</th><td>${H.ip ? H.ip + (H.dhcp ? ' (DHCP)' : '') : H.dhcp ? 'DHCP: sin IP' : 'sin IP'}</td><td>${H.gw || '-'}</td></tr>`; }).join('');
+  }
   function refresh() {
-    net = build(lab, Object.fromEntries(devs.map(d => [d, ST[d].text])));
+    net = build(lab, Object.fromEntries(all.map(d => [d, ST[d].text])));
     const warns = devs.flatMap(d => net.D[d].cfg.warn.map(w => `${d}: ${w}`));
     ms = missionsOf(lab, lab.checks(net));
     const done = ms.map(m => m.done), k = done.indexOf(false);
@@ -1703,12 +2601,13 @@ function mount(el, id) {
     prevDone = done;
     const w = $('.warnings'); w.hidden = !warns.length; w.textContent = 'Líneas guardadas que el simulador no reconoce: ' + warns.join(' · ');
     if (last) showPing();
-    drawMissions(); drawTopo($('.lab-topo'), lab, path);
+    hostTable(); guiStatus();
+    drawMissions(); drawTopo($('.lab-topo'), lab, path, net);
   }
   // el último ping se repite al cambiar la configuración: así se ve cómo cambia el recorrido (por ejemplo, con ip ospf cost)
   function showPing() {
-    const [a, b] = last, q = path = net.ping(a, b);
-    $('.lr-pout').innerHTML = `${a}> ping ${lab.hosts[b].ip}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
+    const [a, b] = last, ip = lab.hosts[b] ? net.hosts[b].ip : b, q = path = ip ? net.pingIp(a, ip) : net.ping(a, b);
+    $('.lr-pout').innerHTML = `${a}> ping ${ip || b}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
       : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
   }
   function drawMissions() {
@@ -1726,9 +2625,30 @@ function mount(el, id) {
     const [set, i] = b.dataset.m !== undefined ? [OPEN, +b.dataset.m] : [HINT, +b.dataset.h];
     set.has(i) ? set.delete(i) : set.add(i); drawMissions();
   };
+  // ventana gráfica: cada cambio se guarda y se vuelve a comprobar todo
+  const guiSave = () => { ST[cur].text = guiRead(gbox, parseEnd(ST[cur].text)); save(); refresh(); };
+  gbox.addEventListener('change', e => { if (e.target.closest('[data-g]')) guiSave(); });
+  gbox.addEventListener('click', e => {
+    const del = e.target.closest('[data-del]'), addB = e.target.closest('[data-add]');
+    if (!del && !addB) return;
+    const E = parseEnd(ST[cur].text);
+    if (del) E.records.splice(+del.dataset.del, 1);
+    else { const nm = gbox.querySelector('[data-r=name]').value.trim().toLowerCase(), ip = gbox.querySelector('[data-r=ip]').value.trim(); if (!nm || ip2n(ip) === null) return; E.records = E.records.filter(r => r.name !== nm).concat({ name: nm, ip }); }
+    ST[cur].text = guiRead(gbox, E); gbox.dataset.d = ''; save(); refresh(); renderTerm();
+  });
   function exec(line) {
     const st = ST[cur], before = st.text;
-    print(cur, promptOf(cur, st) + ' ' + line, 'echo');
+    if (isHost(cur)) {
+      const ps = PS[cur], pw = ps.wait && /Password/.test(ps.wait.prompt);
+      print(cur, prompt() + (pw ? '' : ' ' + line), 'echo');
+      if (line.trim() && !ps.wait) { st.hist.push(line); st.hi = st.hist.length; }
+      const out = pcLine(lab, cur, ps, line, () => net, d => ST[d]);
+      out.forEach(([x, c]) => print(cur, x, c));
+      if (out.changed) { save(); refresh(); }
+      if (out.ping) { last = [cur, out.ping]; showPing(); drawTopo($('.lab-topo'), lab, path, net); }
+      renderTerm(); return;
+    }
+    print(cur, prompt() + ' ' + line, 'echo');
     if (line.trim()) { st.hist.push(line); st.hi = st.hist.length; }
     for (const [x, c] of cliLine(lab, cur, st, line, () => net)) print(cur, x, c);
     if (st.text !== before) { save(); refresh(); }
@@ -1736,33 +2656,34 @@ function mount(el, id) {
   }
   input.onkeydown = e => {
     const st = ST[cur];
-    if (e.key === 'Tab' && !e.shiftKey && input.value.trim()) {
+    if (e.key === 'Tab' && !e.shiftKey && input.value.trim() && !isHost(cur)) {
       e.preventDefault();
       const c = complete(st, input.value);
       if (c && c.line) input.value = c.line;
-      else if (c) { print(cur, promptOf(cur, st) + ' ' + input.value, 'echo'); print(cur, c.list.join('  '), 'info'); renderTerm(); }
+      else if (c) { print(cur, prompt() + ' ' + input.value, 'echo'); print(cur, c.list.join('  '), 'info'); renderTerm(); }
     } else if (e.key === 'Enter') { exec(input.value); input.value = ''; }
     else if (e.key === 'ArrowUp' && st.hi > 0) { input.value = st.hist[--st.hi]; e.preventDefault(); }
     else if (e.key === 'ArrowDown' && st.hi < st.hist.length) { input.value = st.hist[++st.hi] || ''; e.preventDefault(); }
   };
   screen.onclick = () => input.focus();
-  el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); input.focus(); });
+  el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); if (!gui.includes(cur) || isHost(cur)) input.focus(); });
   $('[data-a=ping]').onclick = () => {
-    last = [selA.value, selB.value]; showPing(); drawTopo($('.lab-topo'), lab, path);
+    last = [selA.value, selB.value]; showPing(); drawTopo($('.lab-topo'), lab, path, net);
   };
   $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Solución completa' : 'Ocultar solución'; };
   $('[data-a=apply]').onclick = () => {
-    devs.filter(d => lab.sol[d]).forEach(d => { ST[d].text = lab.sol[d]; ST[d].mode = 'priv'; print(d, '! Solución aplicada: compruébala con show running-config', 'lab'); });
-    save(); refresh(); renderTerm();
+    all.filter(d => lab.sol[d]).forEach(d => { ST[d].text = lab.sol[d]; ST[d].mode = 'priv'; if (devs.includes(d)) print(d, '! Solución aplicada: compruébala con show running-config', 'lab'); });
+    gbox.dataset.d = ''; save(); refresh(); renderTerm();
   };
   $('[data-a=clear]').onclick = () => {
     if (!confirm('¿Borrar todo lo que has configurado en este laboratorio?')) return;
-    devs.forEach(d => { Object.assign(ST[d], { text: '', mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
-    path = last = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); prevDone = null;
+    all.forEach(d => { Object.assign(ST[d], { text: '', mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
+    hosts.forEach(h => { PS[h] = { sess: null, wait: null }; });
+    path = last = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); prevDone = null; gbox.dataset.d = '';
     save(); refresh(); renderTerm();
   };
   $('.lab-topo').dataset.k = 'lab-red-textos:' + id;
-  $('.lr-etq').onclick = () => { try { localStorage.removeItem('lab-red-textos:' + id); } catch (e) { /* sin almacenamiento */ } drawTopo($('.lab-topo'), lab, path); };
+  $('.lr-etq').onclick = () => { try { localStorage.removeItem('lab-red-textos:' + id); } catch (e) { /* sin almacenamiento */ } drawTopo($('.lab-topo'), lab, path, net); };
   refresh(); renderTerm();
   // pantalla grande (proyector): los 4 paneles llenan lo que queda de ventana bajo la barra, las pestañas y el enunciado
   const fit = () => {
@@ -1776,7 +2697,7 @@ function mount(el, id) {
 }
 
 /* topología (SVG claro) con el recorrido del último ping: ida en verde, vuelta en naranja si va por otro camino, y un paquete animado */
-function drawTopo(box, lab, q) {
+function drawTopo(box, lab, q, net) {
   const NSs = 'http://www.w3.org/2000/svg';
   const mk = (tag, a, p, txt) => { const e = document.createElementNS(NSs, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; p.appendChild(e); return e; };
   box.innerHTML = '';
@@ -1790,8 +2711,8 @@ function drawTopo(box, lab, q) {
   const twin = (a, b) => lab.links.filter(l => (l[0] === a && l[2] === b) || (l[0] === b && l[2] === a)).length > 1;
   const onSeq = (seq, used, a, pa, b, pb) => !!seq && seq.some((x, k) => (x === a && seq[k + 1] === b) || (x === b && seq[k + 1] === a))
     && (!pa || !twin(a, b) || (used || []).some(u => u === a + '|' + pa || u === b + '|' + pb));
-  const edges = lab.links.map(([a, pa, b, pb, bend]) => [a, b, pa.slice(0, 2), bend || 0, pa, pb]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], 'LAN', 0]));
-  const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'] };
+  const edges = lab.links.map(([a, pa, b, pb, bend]) => [a, b, pa.slice(0, 2), bend || 0, pa, pb]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], x.at[1] === 'wifi' ? (net && !net.assoc(h).ok ? 'WX' : 'WL') : 'LAN', 0]));
+  const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'], WL: ['#7c3aed', 4, '3 9'], WX: ['#9aa7b4', 3, '3 9'] };
   // lo que ya ocupa sitio (cajas de equipos, PCs y textos; puntos de las líneas), para buscar huecos a los textos
   const boxes = [], pts = [], W = Math.max(...X) + 150 - x0, H = Math.max(...Y) + 80 - y0;
   const curve = (A, B, bend) => {
@@ -1807,19 +2728,24 @@ function drawTopo(box, lab, q) {
     for (let i = 0, n = Math.ceil(k.len / 12); i <= n; i++) { const p = k.at(i / n); pts.push([p.x, p.y]); }
   }
   for (const [n, d] of Object.entries(lab.devices)) {
-    boxes.push(d.type === 'mls' ? [d.x - 96, d.y - 36, d.x + 96, d.y + 36] : [d.x - 40, d.y - 40, d.x + 40, d.y + 40]);
+    const hw = { mls: 96, switch: 78, ap: 62 }[d.type] || 40;
+    boxes.push([d.x - hw, d.y - 36, d.x + hw, d.y + 36]);
     const g = mk('g', { transform: `translate(${d.x},${d.y})` }, svg);
     if (d.type === 'router') mk('circle', { r: 36, fill: '#0769ad' }, g);
-    else mk('rect', { x: -92, y: -32, width: 184, height: 64, rx: 6, fill: '#054a7a' }, g);
-    mk('text', { y: d.type === 'mls' ? -2 : 8, 'text-anchor': 'middle', class: 't', style: 'fill:#fff' }, g, n);
-    if (d.type === 'mls') mk('text', { y: 21, 'text-anchor': 'middle', class: 'xs', style: 'fill:#cfe6f5' }, g, 'switch multicapa');
+    else if (d.type === 'ap') { mk('rect', { x: -58, y: -26, width: 116, height: 52, rx: 14, fill: '#6b3fa0' }, g); [14, 24].forEach(r => mk('path', { d: `M${-r * 0.7},${-30 - r * 0.45} A${r},${r} 0 0 1 ${r * 0.7},${-30 - r * 0.45}`, fill: 'none', stroke: '#6b3fa0', 'stroke-width': 4, 'stroke-linecap': 'round' }, g)); }
+    else mk('rect', { x: -hw + 4, y: -32, width: 2 * hw - 8, height: 64, rx: 6, fill: d.type === 'mls' ? '#054a7a' : '#1f5f7a' }, g);
+    mk('text', { y: d.type === 'router' || d.type === 'ap' ? 8 : -2, 'text-anchor': 'middle', class: 't', style: 'fill:#fff' }, g, n);
+    if (d.type === 'mls' || d.type === 'switch') mk('text', { y: 21, 'text-anchor': 'middle', class: 'xs', style: 'fill:#cfe6f5' }, g, d.type === 'mls' ? 'switch multicapa' : '2960');
   }
   for (const [n, h] of Object.entries(lab.hosts)) {
     boxes.push([h.x - 72, h.y - 20, h.x + 72, h.y + 76]);
-    const g = mk('g', { transform: `translate(${h.x},${h.y})` }, svg);
-    mk('rect', { x: -22, y: -16, width: 44, height: 30, rx: 4, fill: '#fff', stroke: '#0b2742', 'stroke-width': 2 }, g);
+    const g = mk('g', { transform: `translate(${h.x},${h.y})` }, svg), ln = { fill: '#fff', stroke: '#0b2742', 'stroke-width': 2 };
+    if (h.kind === 'server') { mk('rect', Object.assign({ x: -16, y: -24, width: 32, height: 44, rx: 3 }, ln), g); [-12, -4, 4].forEach(y => mk('line', { x1: -9, x2: 9, y1: y, y2: y, stroke: '#0b2742', 'stroke-width': 2 }, g)); }
+    else if (h.kind === 'laptop') { mk('rect', Object.assign({ x: -20, y: -18, width: 40, height: 26, rx: 3 }, ln), g); mk('path', Object.assign({ d: 'M-28,14 L28,14 L22,8 L-22,8 Z' }, ln), g); }
+    else mk('rect', Object.assign({ x: -22, y: -16, width: 44, height: 30, rx: 4 }, ln), g);
     mk('text', { y: 40, 'text-anchor': 'middle', class: 't sm' }, g, n);
-    mk('text', { y: 62, 'text-anchor': 'middle', class: 'tm xs mono' }, g, h.ip);
+    const hip = lab.endCfg ? (h.dhcp ? 'DHCP' : parseEnd(lab.sol[n]).ip) : h.ip;
+    mk('text', { y: 62, 'text-anchor': 'middle', class: 'tm xs mono' }, g, hip || '');
   }
   // textos movibles con el ratón: su desplazamiento se guarda por laboratorio en este navegador
   let moved = {};
@@ -1850,7 +2776,7 @@ function drawTopo(box, lab, q) {
     lines.forEach(([tx, cl], i) => mk('text', { x: best.x, y: best.y + 20 * i, 'text-anchor': best.anchor, class: cl }, g, tx));
   };
   // interfaz e IP a configurar en cada extremo de enlace, sacadas de la solución (así coinciden con lo que se corrige)
-  const cfgs = lab._cfgs || (lab._cfgs = Object.fromEntries(Object.entries(lab.sol).map(([n, t]) => [n, parse(t)])));
+  const cfgs = lab._cfgs || (lab._cfgs = Object.fromEntries(iosDevs(lab).filter(n => lab.sol[n]).map(n => [n, parse(lab.sol[n])])));
   const ifOf = (d, p) => cfgs[d] && cfgs[d].ifs[p];
   const ends = lab.links.map(([a, pa, b, pb, bend]) => [a, pa, b, pb, bend || 0])
     .concat(Object.entries(lab.hosts).map(([h, x]) => [x.at[0], x.at[1], h, null, 0]));
@@ -1860,13 +2786,15 @@ function drawTopo(box, lab, q) {
     const M = cv.at(0.5), near = (lab.labels || []).map(l => [Math.hypot(l[0] - M.x, l[1] - M.y), l]).filter(([d]) => d < 110).sort((p, q) => p[0] - q[0]);
     const L = near.length ? near[0][1] : null;
     const side = bend ? Math.sign(bend) : L ? -Math.sign(nx * (L[0] - M.x) + ny * (L[1] - M.y)) || 1 : ny > 0 ? -1 : 1;
-    const gap = d => (lab.devices[d] && lab.devices[d].type === 'mls' ? 135 : 92);
+    const gap = d => (lab.devices[d] ? { mls: 135, switch: 118, ap: 100 }[lab.devices[d].type] || 92 : 92);
     const along = (d, rev) => [0, 30, 60, 95, 140, 190].map(e => Math.min(0.45, (gap(d) + e) / cv.len)).map(t => rev ? 1 - t : t);
     const put = (dev, port, ts) => {
       const i = ifOf(dev, port); if (!i || !i.ip) return null;
       place(`${dev}.${port}`, cv, ts, side, [[port, 't ep', 17], [i.ip, 'tm ep mono', 17]]);
       return i;
     };
+    const sw2 = pb && [a, b].every(x => lab.devices[x] && /^(switch|mls)$/.test(lab.devices[x].type)) && !(ifOf(a, pa) || {}).ip; // entre switches: solo el puerto (lo usa STP)
+    if (sw2) { place(`${a}.${pa}`, cv, along(a, false), side, [[pa, 't ep', 17]]); place(`${b}.${pb}`, cv, along(b, true), side, [[pb, 't ep', 17]]); continue; }
     const ia = put(a, pa, along(a, false));
     if (pb) put(b, pb, along(b, true));
     if (!pb && ia && !L) place('red.' + b, cv, [0.7, 0.6, 0.8, 0.5], -side, [[`${n2ip(netOf(ia.ip, ia.len))}/${ia.len}`, 'tm lk', 20]]);
@@ -1875,7 +2803,7 @@ function drawTopo(box, lab, q) {
   const svis = Object.keys(lab.devices).flatMap(d => Object.values((cfgs[d] || { ifs: {} }).ifs).filter(i => i.name.startsWith('Vlan') && i.ip).map(i => `${d} ${i.name}: ${i.ip}/${i.len}`));
   if (svis.length) {
     const xr = Math.max(...X) + 140, yb = Math.max(...Y) + 60 - 24 * svis.length, g = grp('svi');
-    mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, g, 'SVI · puertas de enlace');
+    mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, g, 'SVI · gestión y puertas de enlace');
     svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, g, t));
   }
   if (q) {
@@ -1928,7 +2856,9 @@ function drawTopo(box, lab, q) {
   box.addEventListener('click', e => { if (dragged) { dragged = false; e.stopPropagation(); } }, true);
 }
 
-const api = { complete, parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
+// equipos con terminal IOS (routers y switches; no el punto de acceso ni los equipos finales)
+const iosDevs = lab => Object.keys(lab.devices).filter(d => lab.devices[d].type !== 'ap');
+const api = { iosDevs, parseEnd, endText, pcLine, pcPrompt, vtyOpen, remoteOk, resolve, browse, showStp, complete, parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else {
   root.LabRed = api;

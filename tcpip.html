@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modelo TCP/IP · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 1 · Conceptos</div>
+  <h1>El modelo TCP/IP de cinco capas</h1>
+  <p class="lead">Para estudiar una red se divide la comunicación en <b>capas</b>. Cada capa resuelve un problema, usa sus <b>protocolos</b> y añade su propia <b>cabecera</b> al mensaje. El nombre del mensaje en cada capa es su <b>PDU</b> (unidad de datos del protocolo).</p>
+  <div class="tw"><table>
+    <tr><th>Capa</th><th>Qué hace</th><th>PDU</th><th>Protocolos</th><th>Dirección</th><th>Equipo</th></tr>
+    <tr><td><b>5 · Aplicación</b></td><td>Servicios para el usuario</td><td>Datos</td><td>HTTP, HTTPS, DNS, DHCP, SSH, Telnet, FTP, SMTP</td><td>nombre (web1.alumno.com)</td><td>PC, servidor</td></tr>
+    <tr><td><b>4 · Transporte</b></td><td>Comunicación entre aplicaciones, de extremo a extremo</td><td>Segmento (TCP) / datagrama (UDP)</td><td>TCP, UDP</td><td><b>puerto</b> (80, 53, 22…)</td><td>PC, servidor</td></tr>
+    <tr><td><b>3 · Red</b></td><td>Llevar el paquete de una red a otra: encaminamiento</td><td>Paquete</td><td>IP, ICMP (ping), ARP*</td><td><b>IP</b> (192.168.1.10)</td><td>router, switch multicapa</td></tr>
+    <tr><td><b>2 · Enlace</b></td><td>Llevar la trama dentro de una misma red; detectar errores</td><td>Trama</td><td>Ethernet, 802.11 (Wi-Fi), PPP, HDLC, STP</td><td><b>MAC</b> (00E0.F7A1.0001)</td><td>switch, punto de acceso</td></tr>
+    <tr><td><b>1 · Física</b></td><td>Enviar los bits por el medio</td><td>Bits</td><td>cobre (RJ45), fibra, radio, serie V.35</td><td>—</td><td>cable, hub, repetidor</td></tr>
+  </table></div>
+  <p class="meta">* ARP está entre la capa 2 y la 3: pregunta «¿qué MAC tiene esta IP?».</p>
+  <div class="cards">
+    <div class="card tint"><h2>Encapsulación</h2>Al enviar, el mensaje <b>baja</b> por las capas y cada una añade su cabecera: datos → segmento → paquete → trama → bits.</div>
+    <div class="card tint"><h2>Desencapsulación</h2>Al recibir, el mensaje <b>sube</b>: cada capa lee su cabecera, comprueba que es para ella y la quita antes de pasar el resto a la capa de arriba.</div>
+    <div class="card tint"><h2>Puertos conocidos</h2>HTTP 80 · HTTPS 443 · DNS 53 · DHCP 67/68 (UDP) · SSH 22 · Telnet 23 · FTP 20/21 · SMTP 25.</div>
+    <div class="card tint"><h2>TCP o UDP</h2><b>TCP</b>: conexión, numeración y confirmación (web, SSH, Telnet). <b>UDP</b>: sin conexión, más rápido (DNS, DHCP, vídeo).</div>
+  </div>
+  <div class="callout"><p><b>Hasta qué capa llega cada equipo</b>: un <b>switch</b> lee hasta la capa 2 (MAC); un <b>router</b> hasta la capa 3 (IP): quita la trama, lee la IP, busca en su tabla de rutas y crea una trama nueva; el <b>PC y el servidor</b> llegan hasta la capa 5.</p></div>
+</section>
+
+<section class="slide" id="encapsulacion" data-tab="Encapsulación">
+  <div class="kicker">Animación</div>
+  <h2>Encapsulación y desencapsulación capa a capa</h2>
+  <div data-scene="tcpip-enc"></div>
+</section>
+
+<section class="slide" id="viaje" data-tab="El viaje de una trama">
+  <div class="kicker">Animación</div>
+  <h2>La MAC cambia en cada red; la IP, no</h2>
+  <div data-scene="tcpip-viaje"></div>
+  <div class="cols">
+    <div class="callout ok"><p><b>Se mantienen</b> de extremo a extremo: IP origen e IP destino del paquete (sin NAT), los puertos y los datos.</p></div>
+    <div class="callout warn"><p><b>Cambian en cada red</b>: MAC origen, MAC destino y FCS (cada router regenera la trama), y el TTL baja 1 en cada router. En un enlace serie la trama es PPP o HDLC, sin direcciones MAC.</p></div>
+  </div>
+</section>
+
+<section class="slide" id="pc" data-tab="Desde el PC">
+  <div class="kicker">Comprobaciones</div>
+  <h2>Ver las capas desde el símbolo del sistema</h2>
+<pre>ipconfig /all            <span class="c">! capa 2 y 3: MAC, IP, máscara, puerta de enlace, DNS</span>
+arp -a                   <span class="c">! tabla ARP: IP ↔ MAC de los vecinos de mi red</span>
+ping 192.168.2.10        <span class="c">! ICMP (capa 3): ¿llego y vuelvo?</span>
+tracert 192.168.2.10     <span class="c">! routers que atraviesa el paquete (TTL 1, 2, 3…)</span>
+nslookup web1.alumno.com <span class="c">! DNS (capa 5): nombre → IP</span></pre>
+  <p>En el router: <code>show ip route</code> (capa 3), <code>show arp</code> (capa 2/3), <code>show interfaces</code> (capas 1 y 2: «is up, line protocol is up»). En el switch: <code>show mac address-table</code> (capa 2).</p>
+  <div class="callout"><p><code>Gi0/0 is up, line protocol is up</code>: el primer <b>up</b> es la capa 1 (hay señal); el segundo, la capa 2 (el protocolo de enlace funciona). En un serie sin <code>clock rate</code> o con PPP mal autenticado queda <code>up, line protocol is down</code>.</p></div>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de modelo TCP/IP</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="tcpip">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="reto1.html">← Reto 1</a><a href="estaticas.html">Siguiente: Rutas estáticas →</a></footer>
+</main>
+<script src="engine.js?v=4"></script>
+<script src="escenas-red.js?v=7"></script>
+<script src="escenas-reto1.js?v=1"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

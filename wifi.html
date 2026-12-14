@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 4 · Conceptos</div>
+  <h1>Wi-Fi: punto de acceso y portátiles</h1>
+  <p class="lead">Un <b>punto de acceso</b> (AP) une la red inalámbrica con la cableada: es un <b>puente</b> de capa 2, sin IP propia que configurar. Los portátiles se asocian a él si coinciden el <b>SSID</b>, la <b>seguridad</b> y la <b>clave</b>; después piden su IP por DHCP como cualquier PC de esa LAN.</p>
+  <div class="cards">
+    <div class="card tint"><h2>SSID</h2>Nombre de la red Wi-Fi (en el examen, tu nombre). Distingue mayúsculas y minúsculas.</div>
+    <div class="card tint"><h2>Seguridad WPA2-PSK</h2>Clave compartida (PSK) de 8 a 63 caracteres; cifrado AES. Una red abierta (Disabled) no pide clave: no se usa en una empresa.</div>
+    <div class="card tint"><h2>Canal</h2>1, 6 u 11 en 2,4 GHz para no solaparse con los AP vecinos.</div>
+    <div class="card tint"><h2>Mismo dominio de broadcast</h2>El AP no enruta: los portátiles quedan en la LAN del switch al que se conecta el AP, con su DHCP y su puerta de enlace.</div>
+  </div>
+  <h2>En Packet Tracer</h2>
+  <ol>
+    <li><b>AP</b> (Access Point-PT): pestaña <i>Config → Port 1</i>: SSID, <i>WPA2-PSK</i> y <i>PSK Pass Phrase</i>.</li>
+    <li><b>Portátil</b>: apágalo, quita la tarjeta Ethernet y pon la <b>WPC300N</b>; enciéndelo. <i>Config → Wireless0</i>: el mismo SSID, WPA2-PSK y la clave. <i>Config → Global/FastEthernet → IP Configuration</i>: <b>DHCP</b>.</li>
+    <li>Cuando se asocia aparece la línea punteada entre el AP y el portátil. Comprueba en <i>Desktop → Command Prompt</i>: <code>ipconfig</code>.</li>
+  </ol>
+  <div class="callout"><p>En el laboratorio la ventana gráfica del AP y la de cada portátil hacen lo mismo: debajo del formulario se ve si el portátil está <b>conectado al punto de acceso</b> o por qué no (SSID distinto, seguridad distinta o clave incorrecta).</p></div>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 4">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 4</span><h2>LAN CLIENTES2: punto de acceso y portátiles por DHCP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Como en el examen: la LAN CLIENTES2 (172.26.42.0/24) tiene PC con IP fija y un punto de acceso; los portátiles reciben por DHCP una IP de la .150 a la .179. El servidor DHCP es R2.</p>
+  <ol>
+    <li>Nombre, IP y <code>no shutdown</code> en R1 y R2; IP estática en PC0, PC1 y PC2.</li>
+    <li>AP1: SSID <code>ASIR-WIFI</code>, WPA2-PSK, clave <code>Sanluis123</code>.</li>
+    <li>Laptop1 y Laptop2: mismo SSID, WPA2-PSK y clave; configuración IP en DHCP.</li>
+    <li>R2: pool de la LAN CLIENTES2 que reparte solo de la .150 a la .179.</li>
+    <li>Rutas estáticas y ping desde un portátil a PC0.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1wifi"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">AP1</span> (Puerto 1)   SSID ASIR-WIFI · WPA2-PSK · clave Sanluis123
+<span class="p">Laptop1/2</span>       Inalámbrico: ASIR-WIFI · WPA2-PSK · Sanluis123 · IP por DHCP
+<span class="p">R2</span>
+ip dhcp excluded-address 172.26.42.1 172.26.42.149
+ip dhcp excluded-address 172.26.42.180 172.26.42.254
+ip dhcp pool WIFI
+ network 172.26.42.0 255.255.255.0
+ default-router 172.26.42.254
+ip route 172.26.44.0 255.255.255.0 10.10.10.1
+<span class="p">R1</span>  ip route 172.26.42.0 255.255.255.0 10.10.10.2</pre>
+  </details>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de Wi-Fi</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="wifi">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="dhcp.html">← DHCP</a><a href="remoto.html">Siguiente: Telnet y SSH →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

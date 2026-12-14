@@ -91,6 +91,71 @@
       { q: 'Hay una ruta S [1/0] y otra O [110/3] a la misma red. ¿Cuál se usa?', options: ['La estática (DA 1)', 'La OSPF (métrica 3)', 'Las dos', 'Ninguna'], answer: 0, why: 'Una ruta estática (DA 1) gana a cualquier protocolo dinámico.' },
       { q: '¿Qué es una ruta estática flotante?', options: ['Una estática con distancia administrativa mayor que la del protocolo, que solo se usa si este falla', 'Una ruta que cambia de interfaz sola', 'La ruta por defecto', 'Una ruta RIP'], answer: 0, why: 'Ejemplo: ip route 192.168.3.0 255.255.255.0 10.0.31.2 130 queda de respaldo de OSPF (110).' },
       { q: 'La tabla tiene O 192.168.3.0/24 y S* 0.0.0.0/0. ¿Qué ruta usa un paquete hacia 192.168.3.10?', options: ['La S*, porque es estática', 'La O 192.168.3.0/24: gana la máscara más larga', 'Las dos', 'Ninguna'], answer: 1, why: 'La ruta por defecto (gateway of last resort) solo se usa si no hay otra coincidencia.' }
+    ],
+    tcpip: [
+      { q: '¿Cómo se llama la PDU de la capa de red (capa 3)?', options: ['Trama', 'Paquete', 'Segmento', 'Bits'], answer: 1, why: 'Capa 4: segmento; capa 3: paquete; capa 2: trama; capa 1: bits.' },
+      { q: '¿Qué dirección usa la capa de enlace para entregar la trama dentro de una red?', options: ['La dirección IP', 'El puerto', 'La dirección MAC', 'El nombre DNS'], answer: 2, why: 'La capa 2 (Ethernet, Wi-Fi) usa direcciones MAC; la capa 3 usa IP y la 4, puertos.' },
+      { q: 'Un paquete de PC1 cruza dos routers hasta el servidor. ¿Qué cambia en cada red?', options: ['La IP de destino', 'Las MAC de origen y destino de la trama', 'El puerto de destino', 'Nada'], answer: 1, why: 'Cada router quita la trama y crea una nueva con sus MAC. Las IP y los puertos se mantienen (sin NAT); el TTL baja 1.' },
+      { q: 'PC1 envía a un servidor de otra red. ¿Qué MAC de destino lleva la trama que sale de PC1?', options: ['La del servidor', 'La de su puerta de enlace (router)', 'FFFF.FFFF.FFFF', 'La del switch'], answer: 1, why: 'La MAC solo sirve dentro de la red: la trama va al router, que la regenera hacia la red siguiente.' },
+      { q: '¿Qué hace la capa de transporte?', options: ['Elegir el camino entre redes', 'Comunicar aplicaciones de extremo a extremo mediante puertos', 'Convertir bits en señales', 'Traducir nombres a IP'], answer: 1, why: 'TCP y UDP identifican la aplicación con el puerto (80 HTTP, 53 DNS, 22 SSH…).' },
+      { q: '¿Hasta qué capa desencapsula un router para reenviar un paquete?', options: ['Capa 1', 'Capa 2', 'Capa 3', 'Capa 5'], answer: 2, why: 'Lee la IP de destino (capa 3), busca la ruta y vuelve a encapsular en una trama nueva.' },
+      { q: '¿Qué protocolo y puerto usa SSH?', options: ['UDP 53', 'TCP 23', 'TCP 22', 'UDP 67'], answer: 2, why: 'SSH: TCP 22. Telnet: TCP 23. DNS: 53. DHCP: UDP 67/68.' },
+      { q: '¿Qué campo de la trama permite detectar errores?', options: ['TTL', 'FCS', 'Puerto origen', 'SSID'], answer: 1, why: 'El FCS (secuencia de comprobación) va al final de la trama; si no coincide, la trama se descarta.' }
+    ],
+    estaticas: [
+      { q: '¿Qué indica el siguiente salto en «ip route 192.168.20.0 255.255.255.0 10.0.0.2»?', options: ['La IP del PC de destino', 'La IP del router vecino al que se envía el paquete', 'La IP de mi propia interfaz', 'La máscara'], answer: 1, why: 'Es la IP del router vecino en la red que comparten.' },
+      { q: '¿Cómo se escribe una ruta por defecto?', options: ['ip route 255.255.255.255 0.0.0.0 X', 'ip route 0.0.0.0 0.0.0.0 X', 'ip default-route X', 'ip route default X'], answer: 1, why: 'Red 0.0.0.0 con máscara 0.0.0.0: coincide con cualquier destino. Aparece como S*.' },
+      { q: 'Un router tiene S 192.168.1.0/24 y S* 0.0.0.0/0. ¿Por dónde va un paquete a 192.168.1.20?', options: ['Por la ruta por defecto', 'Por la ruta 192.168.1.0/24', 'Se descarta', 'Por las dos'], answer: 1, why: 'Gana la ruta más concreta (máscara más larga).' },
+      { q: 'El ping de PC1 a PC3 llega a PC3 pero la respuesta no vuelve. ¿Qué falta probablemente?', options: ['La ruta de vuelta en el router de PC3', 'Un nombre DNS', 'El hostname de R1', 'Más memoria en el switch'], answer: 0, why: 'Cada ruta necesita su vuelta: el router del destino debe saber llegar a la red de origen.' },
+      { q: '¿Qué router es candidato ideal a tener solo una ruta por defecto?', options: ['Un router de punta con una sola salida', 'El router central con varias LAN', 'Cualquier switch', 'Ninguno'], answer: 0, why: 'Si solo hay un camino hacia fuera, todo lo que no es suyo sale por él.' },
+      { q: '¿Qué ruta resume 192.168.1.0/24 y 192.168.2.0/24 en el router de Internet?', options: ['192.168.0.0 255.255.0.0', '192.168.1.0 255.255.255.0', '0.0.0.0 0.0.0.0', '192.0.0.0 255.255.255.0'], answer: 0, why: '192.168.0.0/16 incluye todas las 192.168.x.0/24.' },
+      { q: '¿Qué letra marca una red directamente conectada en show ip route?', options: ['S', 'O', 'C', 'R'], answer: 2, why: 'C: connected; S: static; O: OSPF; R: RIP.' },
+      { q: 'Un PC sin puerta de enlace…', options: ['no puede hacer ping a nada', 'solo llega a equipos de su propia red', 'llega a todo por broadcast', 'usa la del switch'], answer: 1, why: 'Para salir de su red necesita la IP del router de su LAN como gateway.' }
+    ],
+    dhcp: [
+      { q: '¿Cuál es el orden de los mensajes DHCP?', options: ['Request, Offer, Discover, Ack', 'Discover, Offer, Request, Ack', 'Offer, Discover, Ack, Request', 'Discover, Request, Offer, Ack'], answer: 1, why: 'DORA: Discover, Offer, Request, Acknowledge.' },
+      { q: 'El pool es 172.26.42.0/24 y solo debe dar de la .150 a la .179. ¿Qué se excluye?', options: ['Nada', '.150 – .179', '.1 – .149 y .180 – .254', 'Solo la .254'], answer: 2, why: 'Se excluye todo lo que no debe repartir; queda libre solo el rango pedido.' },
+      { q: '¿Qué comando del pool da la puerta de enlace a los clientes?', options: ['gateway', 'default-router', 'ip default-gateway', 'next-hop'], answer: 1, why: 'Dentro de ip dhcp pool: default-router IP.' },
+      { q: 'El servidor DHCP está en otro router. ¿Qué hay que poner en la interfaz de la LAN de los clientes?', options: ['ip helper-address IP_DEL_SERVIDOR', 'ip dhcp relay on', 'ip route 0.0.0.0', 'switchport dhcp'], answer: 0, why: 'El router reenvía el broadcast del Discover como unicast al servidor DHCP.' },
+      { q: 'Un PC en DHCP muestra 169.254.12.5. ¿Qué significa?', options: ['Ha recibido IP correctamente', 'No ha encontrado servidor DHCP (APIPA)', 'Es la IP del router', 'Está en la VLAN 169'], answer: 1, why: '169.254.0.0/16 es la autoconfiguración cuando no responde ningún servidor DHCP.' },
+      { q: '¿Qué comando muestra las IP repartidas por el router?', options: ['show ip dhcp binding', 'show dhcp clients', 'show ip route dhcp', 'show leases'], answer: 0, why: 'show ip dhcp binding: IP, MAC del cliente y tipo.' },
+      { q: '¿Por qué hay que excluir la IP del router en el pool?', options: ['No hace falta nunca', 'Para que no se la dé a un PC y haya un conflicto de IP', 'Para que el pool vaya más rápido', 'Porque es de broadcast'], answer: 1, why: 'Las IP fijas (router, servidores, impresoras) deben quedar fuera del reparto.' }
+    ],
+    wifi: [
+      { q: '¿Qué tienen que coincidir entre el punto de acceso y el portátil?', options: ['La MAC', 'El SSID, el tipo de seguridad y la clave', 'La IP', 'El canal y la IP'], answer: 1, why: 'Para asociarse: mismo SSID, misma seguridad (WPA2-PSK) y misma clave.' },
+      { q: '¿Cuántos caracteres como mínimo tiene una clave WPA2-PSK?', options: ['4', '6', '8', '16'], answer: 2, why: 'De 8 a 63 caracteres.' },
+      { q: '¿En qué capa trabaja un punto de acceso como el del laboratorio?', options: ['Capa 1', 'Capa 2: puente entre Wi-Fi y Ethernet', 'Capa 3: enruta', 'Capa 5'], answer: 1, why: 'Une la red inalámbrica a la LAN cableada sin enrutar: los portátiles quedan en esa LAN.' },
+      { q: 'Los portátiles se asocian al AP pero no reciben IP. ¿Qué revisas?', options: ['El SSID', 'El servidor DHCP de esa LAN (pool, rango, relay)', 'La clave WPA2', 'El canal'], answer: 1, why: 'Si se asocian, la parte Wi-Fi funciona; la IP la da el DHCP de la LAN.' },
+      { q: '¿Qué canales de 2,4 GHz no se solapan?', options: ['1, 2 y 3', '1, 6 y 11', '5, 10 y 15', 'Todos'], answer: 1, why: 'Los canales 1, 6 y 11 están separados lo suficiente.' },
+      { q: 'En Packet Tracer, ¿qué se hace antes de configurar la Wi-Fi de un portátil?', options: ['Darle IP fija', 'Cambiar su tarjeta Ethernet por una inalámbrica (WPC300N) con el equipo apagado', 'Reiniciar el AP', 'Nada'], answer: 1, why: 'El portátil viene con tarjeta cableada; se cambia con el equipo apagado.' }
+    ],
+    remoto: [
+      { q: '¿Por qué se prefiere SSH a Telnet?', options: ['Es más rápido', 'Cifra la sesión, incluidas las contraseñas', 'No necesita IP', 'Funciona sin usuario'], answer: 1, why: 'Telnet va en texto claro (puerto 23); SSH cifra (puerto 22).' },
+      { q: '¿Qué hace falta para generar las claves RSA de SSH?', options: ['Solo enable secret', 'hostname distinto de Router e ip domain-name', 'Una VLAN', 'ip routing'], answer: 1, why: 'El nombre de la clave sale de hostname + dominio.' },
+      { q: '¿Qué hace «login local» en line vty 0 4?', options: ['Pide la contraseña de la línea', 'Pide usuario y contraseña de los username del equipo', 'Permite entrar sin contraseña', 'Solo permite la consola'], answer: 1, why: 'Usa la base de datos local (username … secret …).' },
+      { q: '¿Qué comando deja entrar solo por SSH en las vty?', options: ['transport input ssh', 'ip ssh only', 'login ssh', 'no telnet'], answer: 0, why: 'transport input ssh rechaza Telnet.' },
+      { q: 'Un 2960 con IP 192.168.3.253 no responde al Telnet de un PC de otra red. ¿Qué falta?', options: ['ip routing', 'ip default-gateway con la IP del router', 'Un pool DHCP', 'spanning-tree'], answer: 1, why: 'Un switch de capa 2 no enruta: necesita puerta de enlace para responder a otras redes.' },
+      { q: 'Entras por Telnet y al escribir enable aparece «% No password set». ¿Qué falta?', options: ['enable secret (o enable password)', 'login local', 'Un usuario', 'transport input'], answer: 0, why: 'Por vty no se puede pasar a privilegiado si no hay contraseña de enable.' },
+      { q: '¿Dónde se pone la IP de gestión de un switch 2960?', options: ['En un puerto Fa0/1', 'En interface vlan 1 (SVI)', 'En line vty', 'No se puede'], answer: 1, why: 'Los puertos del 2960 son de capa 2; la IP va en la SVI de la VLAN de gestión.' },
+      { q: '¿Cómo se abre SSH desde el símbolo del sistema de Packet Tracer?', options: ['ssh 10.0.23.2', 'ssh -l usuario 10.0.23.2', 'telnet -ssh 10.0.23.2', 'connect ssh'], answer: 1, why: 'ssh -l USUARIO IP.' }
+    ],
+    stp: [
+      { q: '¿Qué problema evita STP?', options: ['Las colisiones', 'Los bucles de capa 2 y las tormentas de broadcast', 'Las IP duplicadas', 'Los fallos de DNS'], answer: 1, why: 'Bloquea puertos para que no haya bucles entre switches.' },
+      { q: '¿Qué switch es la raíz si nadie cambia la prioridad?', options: ['El de MAC más alta', 'El de MAC más baja', 'El que tiene más puertos', 'El primero en encenderse'], answer: 1, why: 'Con prioridades iguales, gana el Bridge ID más bajo: la MAC más baja.' },
+      { q: '¿Qué comando hace raíz a SW3 en la VLAN 1?', options: ['spanning-tree root', 'spanning-tree vlan 1 root primary', 'stp root vlan 1', 'spanning-tree mode root'], answer: 1, why: 'También vale spanning-tree vlan 1 priority 4096 (o menor que la de los demás).' },
+      { q: '¿Qué rol tienen todos los puertos activos del switch raíz?', options: ['Root', 'Designados', 'Bloqueados', 'Alternativos'], answer: 1, why: 'La raíz no tiene puerto raíz: todos sus puertos son designados.' },
+      { q: '¿Qué coste STP tiene un enlace GigabitEthernet?', options: ['19', '4', '100', '1'], answer: 1, why: '802.1D: Fa = 19, Gi = 4.' },
+      { q: '¿Qué tipo de registro DNS asocia web1.alumno.com con una IP?', options: ['A', 'MX', 'CNAME', 'NS'], answer: 0, why: 'Registro A: nombre → IPv4.' },
+      { q: 'nslookup web1.alumno.com responde bien pero el navegador no carga la página. ¿Qué revisas?', options: ['El DNS', 'El servicio HTTP del servidor web y la ruta hasta él', 'La clave Wi-Fi', 'STP'], answer: 1, why: 'Si resuelve el nombre, el DNS funciona; falla el servidor web o el camino hasta él.' }
+    ],
+    ppp: [
+      { q: '¿Qué extremo de un enlace serie necesita clock rate?', options: ['El DTE', 'El DCE', 'Los dos', 'Ninguno'], answer: 1, why: 'El DCE marca el reloj del enlace.' },
+      { q: '¿Qué encapsulación usan los serie de Cisco por defecto?', options: ['PPP', 'HDLC', 'Ethernet', 'Frame Relay'], answer: 1, why: 'HDLC de Cisco; para autenticar hay que cambiar a PPP en los dos extremos.' },
+      { q: '¿Por qué CHAP es más seguro que PAP?', options: ['Usa claves más largas', 'La contraseña no viaja: se envía un reto y una respuesta MD5', 'No necesita usuario', 'Cifra todo el tráfico'], answer: 1, why: 'PAP envía usuario y contraseña en claro; CHAP usa reto-respuesta.' },
+      { q: 'Un extremo tiene encapsulation ppp y el otro HDLC. ¿Cómo queda la interfaz?', options: ['up, line protocol is up', 'up, line protocol is down', 'administratively down', 'Funciona igual'], answer: 1, why: 'La capa 1 está bien pero el protocolo de enlace no coincide.' },
+      { q: '¿Qué comando muestra si un serie es DCE o DTE?', options: ['show interfaces', 'show controllers serial 0/0/0', 'show ip route', 'show ppp'], answer: 1, why: 'show controllers indica DCE/DTE y el clock rate.' },
+      { q: 'Con CHAP, ¿qué busca cada router en sus username?', options: ['Su propio hostname', 'El nombre con el que se presenta el router del otro lado', 'La IP del vecino', 'El dominio'], answer: 1, why: 'Comprueba la respuesta con la contraseña del usuario que se presenta (hostname o ppp chap hostname).' },
+      { q: '¿Qué indica «LCP Open» en show interfaces serial?', options: ['Que PPP ha negociado y autenticado el enlace', 'Que falta el reloj', 'Que el enlace usa HDLC', 'Que hay un error de CHAP'], answer: 0, why: 'LCP Open: PPP establecido.' }
     ]
   };
 

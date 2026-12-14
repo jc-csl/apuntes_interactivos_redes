@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DHCP · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 3 · Conceptos</div>
+  <h1>DHCP: direcciones automáticas</h1>
+  <p class="lead">Un servidor <b>DHCP</b> da a cada equipo su IP, máscara, puerta de enlace y DNS. En el examen lo hace un <b>router</b>: se crea un <b>pool</b> y se <b>excluyen</b> las direcciones que no debe repartir, de modo que solo da las de un <b>rango</b> (por ejemplo de la .150 a la .179).</p>
+  <div class="cards">
+    <div class="card tint"><h2>DORA</h2><b>D</b>iscover (el PC busca servidor, broadcast) → <b>O</b>ffer (el servidor ofrece una IP) → <b>R</b>equest (el PC la pide) → <b>A</b>ck (el servidor la confirma). UDP 67 (servidor) y 68 (cliente).</div>
+    <div class="card tint"><h2>Rango con excluded-address</h2>El pool usa la red entera. Para dar solo de la .150 a la .179 se excluye <b>.1 – .149</b> y <b>.180 – .254</b>. La IP del router y la de los servidores deben quedar siempre excluidas.</div>
+    <div class="card tint"><h2>Relay: ip helper-address</h2>El Discover es un broadcast y <b>no atraviesa routers</b>. Si el servidor DHCP está en otra red, el router de la LAN reenvía la petición con <code>ip helper-address IP_SERVIDOR</code> en su interfaz de la LAN.</div>
+    <div class="card tint"><h2>Comprobar</h2>En el PC: <code>ipconfig</code> (IP dentro del rango). En el router: <code>show ip dhcp binding</code> (qué IP ha dado a qué MAC) y <code>show ip dhcp pool</code>.</div>
+  </div>
+  <div class="callout warn"><p>Si el PC recibe <b>169.254.x.x</b> (APIPA) no ha encontrado servidor DHCP: interfaz caída, pool con otra red, falta <code>ip helper-address</code> o falta la ruta de vuelta hacia la red del cliente en el servidor.</p></div>
+</section>
+
+<section class="slide" id="comandos" data-tab="Comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<pre>ip dhcp excluded-address 172.16.10.1 172.16.10.99    <span class="c">! no repartir .1 – .99</span>
+ip dhcp excluded-address 172.16.10.150 172.16.10.254 <span class="c">! ni .150 – .254</span>
+ip dhcp pool LAN10                <span class="c">! nombre del pool</span>
+ network 172.16.10.0 255.255.255.0 <span class="c">! red que reparte</span>
+ default-router 172.16.10.254     <span class="c">! puerta de enlace</span>
+ dns-server 172.16.20.10          <span class="c">! DNS</span></pre>
+<pre><span class="c">! servidor DHCP en otra red (relay en el router de la LAN):</span>
+interface gi0/0
+ ip helper-address 10.20.20.1     <span class="c">! IP del router con el pool</span></pre>
+    </div>
+    <div>
+<pre>show ip dhcp binding
+IP address       Client-ID/Hardware address  Lease expiration  Type
+172.16.10.100    0001.6421.0A01              --                Automatic
+show ip dhcp pool
+show running-config | section dhcp</pre>
+<pre>C:\&gt; ipconfig
+   IPv4 Address. . . . . . . . . . . : 172.16.10.100
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 172.16.10.254</pre>
+      <p>En el PC (pestaña ▣ → Configuración IP) elige <b>DHCP</b>: la IP, la máscara, la puerta de enlace y el DNS se rellenan solos.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 3</span><h2>DHCP en dos routers con rangos distintos</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cada router reparte direcciones en su LAN, pero solo de un rango: R1 de la .100 a la .149 y R2 de la .50 a la .59. El servidor de la LAN de R2 tiene IP fija y hace de DNS.</p>
+  <ol>
+    <li>Nombre, IP y <code>no shutdown</code> en R1 y R2 (las puertas de enlace son la .254).</li>
+    <li>Servidor con IP estática 172.16.20.10/24.</li>
+    <li>Pool en R1 (rango .100 – .149) y en R2 (rango .50 – .59), con puerta de enlace y DNS.</li>
+    <li>PC1, PC2 y PC3 en DHCP: comprueba con <code>ipconfig</code> que la IP está en su rango, y <code>show ip dhcp binding</code> en el router.</li>
+    <li>Rutas estáticas entre las dos LAN y ping.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1dhcp"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+ip dhcp excluded-address 172.16.10.1 172.16.10.99
+ip dhcp excluded-address 172.16.10.150 172.16.10.254
+ip dhcp pool LAN10
+ network 172.16.10.0 255.255.255.0
+ default-router 172.16.10.254
+ dns-server 172.16.20.10
+ip route 172.16.20.0 255.255.255.0 10.0.0.2
+<span class="p">R2</span>
+ip dhcp excluded-address 172.16.20.1 172.16.20.49
+ip dhcp excluded-address 172.16.20.60 172.16.20.254
+ip dhcp pool LAN20
+ network 172.16.20.0 255.255.255.0
+ default-router 172.16.20.254
+ dns-server 172.16.20.10
+ip route 172.16.10.0 255.255.255.0 10.0.0.1</pre>
+  </details>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de DHCP</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="dhcp">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="estaticas.html">← Rutas estáticas</a><a href="wifi.html">Siguiente: Wi-Fi →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

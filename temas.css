@@ -33,7 +33,7 @@ th{font-weight:600;font-size:.92em;background:var(--surface-2)}
 .btn:hover{background:var(--surface-2)}
 .btn.primary{background:var(--accent);color:var(--on-accent)}
 .btn.primary:hover{background:var(--accent-dk);border-color:var(--accent-dk)}
-.btn[aria-current="page"]{background:var(--accent);color:var(--on-accent)}
+.btn[aria-current="page"],.topbar .btn[aria-current="true"]{background:var(--accent);color:var(--on-accent)}
 .topbar .btn{font-size:.88rem;padding:.3em .7em}
 .wrap{max-width:74rem;margin:0 auto;padding:28px clamp(14px,3vw,28px) 40px}
 .slide{border:1px solid var(--line);border-radius:8px;padding:clamp(18px,3vw,34px);margin:0 0 22px;scroll-margin-top:4.5rem}
@@ -206,6 +206,31 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lab-topo svg .mv{cursor:move;touch-action:none}.lab-topo svg .mv:hover text{fill:#c0267a!important}
 .lr-legend .lr-etq{padding:2px 10px;font-size:.85em}
 .lab-topo svg .lk{font-size:20px;paint-order:stroke;stroke:var(--surface-2);stroke-width:6px;stroke-linejoin:round}
+/* configuración gráfica de equipos finales y puntos de acceso (pestañas .gui de lab-red.js) */
+.lab-tabs button.gui{border-style:dashed}
+.lab-tabs button.gui::before{content:"▣ ";font-size:.85em}
+.lr-legend i.wl{border-top:3px dotted #7c3aed}
+.lr-gui{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-content:start;gap:10px;padding:10px;background:var(--surface-2);border-radius:6px;overflow:auto;flex:1;min-height:0}
+.lr-gui fieldset{border:1px solid var(--line);border-radius:8px;padding:8px 12px 10px;margin:0;background:var(--surface);display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;align-items:end}
+.lr-gui legend{font-weight:700;color:var(--accent);padding:0 6px}
+.lr-gui label{display:grid;gap:3px;font-size:.85rem;color:var(--muted)}
+.lr-gui label:has(>input[type=checkbox]),.lr-radio label{display:flex;gap:6px;align-items:center;color:var(--ink);font-weight:600}
+.lr-gui input:not([type=checkbox]):not([type=radio]),.lr-gui select{font:.95rem var(--f-mono);padding:4px 7px;border:1px solid #9cc7e4;border-radius:6px;background:var(--surface);color:var(--ink);min-width:0}
+.lr-gui input:focus-visible,.lr-gui select:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.lr-radio{display:flex;gap:18px;grid-column:1/-1}
+.lr-wide,.lr-recs,.lr-recadd,.lr-gst,.lr-wst{grid-column:1/-1}
+.lr-gst,.lr-wst{font-size:.85rem;padding:5px 9px;border-radius:6px;background:var(--surface-2);color:var(--muted)}
+.lr-gst:empty,.lr-wst:empty{display:none}
+.lr-gst.ok,.lr-wst.ok{background:var(--ok-soft);color:var(--ok);font-weight:600}
+.lr-gst.ko,.lr-wst.ko{background:var(--bad-soft);color:var(--bad);font-weight:600}
+.lr-recs{display:flex;flex-wrap:wrap;gap:6px}
+.lr-rec{display:inline-flex;gap:6px;align-items:center;font:.85rem var(--f-mono);padding:2px 4px 2px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2)}
+.lr-rec .btn{padding:0 .5em;font-size:.8rem;line-height:1.5}
+.lr-recadd{display:flex;flex-wrap:wrap;gap:6px}.lr-recadd input{flex:1 1 160px}
+.lr-gui[hidden],.lr-in[hidden],.lr-screen[hidden]{display:none}
+.lr-term .lr-gui:not([hidden]){flex:1 1 auto;min-height:12em}
+.lr-term .lr-gui:not([hidden])~.lr-screen{flex:0 1 5.5em;min-height:3em;height:5.5em}
+.lr-gui input:disabled{background:var(--surface-2);color:var(--muted)}
 /* zoom de topologías (zoom.js) */
 .lab-topo,#topo{cursor:zoom-in}
 .lab-topo.zoomed,#topo.zoomed{position:fixed;inset:2vh 2vw;z-index:100;cursor:zoom-out;display:flex;align-items:center;justify-content:center;padding:1.5vh 1.5vw;border-radius:10px;box-shadow:0 0 0 100vmax rgba(7,26,44,.72)}

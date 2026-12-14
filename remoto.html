@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telnet y SSH · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 5 · Conceptos</div>
+  <h1>Gestión remota: Telnet y SSH</h1>
+  <p class="lead">Para configurar un router o un switch sin cable de consola se entra por la red, a sus <b>líneas virtuales</b> (<code>line vty 0 4</code>, cinco sesiones a la vez). <b>Telnet</b> (puerto 23) envía todo en claro, incluidas las contraseñas; <b>SSH</b> (puerto 22) cifra la sesión.</p>
+  <div class="cards">
+    <div class="card tint"><h2>Qué necesita Telnet</h2>Una IP alcanzable, <code>login</code> en las vty con contraseña (<code>password</code>) o usuarios locales (<code>login local</code>), y <code>enable secret</code> para pasar a modo privilegiado.</div>
+    <div class="card tint"><h2>Qué necesita SSH</h2><code>hostname</code> distinto de Router, <code>ip domain-name</code>, claves RSA (<code>crypto key generate rsa</code>, 1024 bits o más), un usuario local y <code>login local</code> + <code>transport input ssh</code> en las vty.</div>
+    <div class="card tint"><h2>Switch 2960: IP de gestión</h2>Un switch de capa 2 no tiene IP en sus puertos: se pone en la <b>SVI</b> <code>interface vlan 1</code>. Y como no enruta, necesita <code>ip default-gateway</code> para responder a otras redes.</div>
+    <div class="card tint"><h2>Contraseñas</h2><code>enable secret</code> se guarda cifrada (tipo 5, MD5). <code>enable password</code> y <code>password</code> se ven en claro salvo con <code>service password-encryption</code> (tipo 7). Si hay las dos, manda <b>secret</b>.</div>
+  </div>
+  <div class="callout warn"><p>Sin <code>enable secret</code> (o <code>enable password</code>), al escribir <code>enable</code> en una sesión remota el equipo responde <code>% No password set</code> y no deja pasar a modo privilegiado.</p></div>
+</section>
+
+<section class="slide" id="comandos" data-tab="Comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<h3>Telnet a un switch (SW3)</h3>
+<pre>hostname SW3
+interface vlan 1
+ ip address 192.168.3.253 255.255.255.0 <span class="c">! IP de gestión</span>
+ no shutdown
+ip default-gateway 192.168.3.254        <span class="c">! el router de su LAN</span>
+enable secret enable
+username telnet-user secret Sanluis123
+line vty 0 4
+ password telnet          <span class="c">! solo se usa con login (sin local)</span>
+ login local              <span class="c">! pide usuario y contraseña</span>
+ transport input telnet</pre>
+    </div>
+    <div>
+<h3>SSH a un router (R3)</h3>
+<pre>hostname R3
+ip domain-name alumno.com
+crypto key generate rsa                 <span class="c">! pide el tamaño: 1024</span>
+ <span class="c">! o en una línea: crypto key generate rsa modulus 1024</span>
+ip ssh version 2
+username ssh-user secret Sanluis123
+enable secret enable
+line vty 0 4
+ login local
+ transport input ssh                    <span class="c">! solo SSH: Telnet rechazado</span></pre>
+<pre>show ip ssh          <span class="c">! SSH Enabled - version 2.0</span>
+show users           <span class="c">! sesiones abiertas (vty)</span></pre>
+    </div>
+  </div>
+  <h3>Desde el PC (símbolo del sistema)</h3>
+<pre>C:\&gt; telnet 192.168.3.253
+Username: telnet-user
+Password:                 <span class="c">! Sanluis123 (no se ve al escribir)</span>
+SW3&gt; enable
+Password:                 <span class="c">! enable</span>
+SW3# exit
+C:\&gt; ssh -l ssh-user 10.0.23.2</pre>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 5">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 5</span><h2>Telnet a un switch lejano y SSH a un router lejano</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Tres routers en línea. Desde la LAN de R1 hay que gestionar el switch SW3 por Telnet y el router R3 por SSH, los dos a dos saltos de distancia. R2, en el centro, no tiene ruta por defecto.</p>
+  <ol>
+    <li>Nombre e IP en R1, R2, R3 y SW3 (IP de gestión 192.168.3.253 en <code>interface vlan 1</code>); IP estática en los PC.</li>
+    <li>Rutas: por defecto en R1 y R3; estáticas a las dos LAN en R2.</li>
+    <li>SW3: <code>ip default-gateway</code>, <code>enable secret enable</code> y Telnet con <code>telnet-user</code> / <code>Sanluis123</code>.</li>
+    <li>R3: SSH con dominio <code>alumno.com</code>, claves de 1024 bits, usuario <code>ssh-user</code> / <code>Sanluis123</code> y solo SSH; <code>enable secret enable</code>.</li>
+    <li>Desde PC1: <code>telnet 192.168.3.253</code> y <code>ssh -l ssh-user 10.0.23.2</code>, y <code>enable</code> en cada sesión.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1remoto"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>  ip route 0.0.0.0 0.0.0.0 10.0.12.2
+<span class="p">R2</span>  ip route 192.168.1.0 255.255.255.0 10.0.12.1
+    ip route 192.168.3.0 255.255.255.0 10.0.23.2
+<span class="p">R3</span>  ip route 0.0.0.0 0.0.0.0 10.0.23.1
+    enable secret enable
+    ip domain-name alumno.com
+    crypto key generate rsa modulus 1024
+    username ssh-user secret Sanluis123
+    ip ssh version 2
+    line vty 0 4
+     login local
+     transport input ssh
+<span class="p">SW3</span> interface vlan 1
+     ip address 192.168.3.253 255.255.255.0
+     no shutdown
+    ip default-gateway 192.168.3.254   <span class="c">! sin ella no responde a PC1 (otra red)</span>
+    enable secret enable
+    username telnet-user secret Sanluis123
+    line vty 0 4
+     password telnet
+     login local
+     transport input telnet</pre>
+  </details>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de Telnet y SSH</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="remoto">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="wifi.html">← Wi-Fi</a><a href="stp.html">Siguiente: STP, DNS y web →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

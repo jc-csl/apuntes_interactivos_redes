@@ -1,7 +1,7 @@
 'use strict';
 /* Autocomprobación del simulador: node lab-red.test.js */
 const assert = require('assert');
-const { build, LABS, showRoute, parse, normIf, cliLine, promptOf, runShow, missionsOf } = require('./lab-red.js');
+const { build, LABS, showRoute, parse, normIf, cliLine, promptOf, runShow, missionsOf, iosDevs, pcLine, pcPrompt, remoteOk, resolve, browse, showStp } = require('./lab-red.js');
 
 const allOk = (id, texts) => LABS[id].checks(build(LABS[id], texts)).filter(c => !c[0]).map(c => c[1]);
 
@@ -235,9 +235,10 @@ console.log('misiones: OK');
   assert.ok(run('sh run | sec hacia').startsWith('interface GigabitEthernet0/0\n description hacia R2'), 'section muestra el bloque de la línea hija');
   assert.strictEqual(run('show run | inc address'), ' ip address 10.0.13.1 255.255.255.252\n no ip address');
   assert.match(run('show run | zz x'), /Filtro no válido/);
-  for (const [id, L] of Object.entries(LABS)) for (const d in L.sol) { // la configuración generada da el mismo estado
-    // como al pegarla en un equipo nuevo: show run no muestra "no shutdown", hay que añadirlo
-    const again = runShow(build(L, L.sol), L, d, 'show run', L.sol[d]).replace(/^(interface .+)$/gm, '$1\n no shutdown');
+  for (const [id, L] of Object.entries(LABS)) for (const d of iosDevs(L).filter(d => L.sol[d])) { // la configuración generada da el mismo estado
+    // como al pegarla en un equipo nuevo: show run no muestra "no shutdown", hay que añadirlo; las claves RSA no salen en show run (se guardan aparte)
+    const rsa = (L.sol[d].match(/^crypto key generate.*$/m) || [''])[0];
+    const again = runShow(build(L, L.sol), L, d, 'show run', L.sol[d]).replace(/^(interface .+)$/gm, '$1\n no shutdown').replace(/^(ip domain-name .+)$/m, '$1\n' + rsa);
     assert.deepStrictEqual(allOk(id, { ...L.sol, [d]: again }), [], `${id} ${d}: show run no reproduce la configuración`);
   }
 }
@@ -260,7 +261,7 @@ assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname 
     [/^ ip ospf cost /, ' ip os co '], [/^ version /, ' ver '], [/^ no auto-summary$/, ' no au'], [/^ip routing$/, 'ip routi'], [/^ no switchport$/, ' no sw'], [/^vlan /, 'vl '],
     [/^ name /, ' na '], [/^ switchport mode access$/, ' sw mo acc'], [/^ switchport access vlan /, ' sw acc vl '], [/^ switchport trunk encapsulation dot1q$/, ' sw tr enc dot'],
     [/^ switchport mode trunk$/, ' sw mo tr'], [/gi(\d)/g, 'g$1'], [/fa(\d)/g, 'f$1'], [/ vlan (\d+)$/, ' vl$1']];
-  for (const [id, L] of Object.entries(LABS)) for (const d in L.sol) {
+  for (const [id, L] of Object.entries(LABS)) for (const d of iosDevs(L).filter(d => L.sol[d])) {
     const st = { text: '', mode: 'user' }, lines = ['en', 'conf t', ...L.sol[d].split('\n').map(l => AB.reduce((x, [re, to]) => x.replace(re, to), l)), 'end'];
     for (const l of lines) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), `${id} ${d}: «${l}» rechazado`);
     assert.deepStrictEqual(allOk(id, { ...L.sol, [d]: st.text }), [], `${id} ${d}: la solución abreviada no aprueba`);
@@ -304,6 +305,92 @@ assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname 
   assert.strictEqual(tab('priv', '', 'show '), null); // termina en espacio: nada que completar
 }
 console.log('show run, pistas y hostname: OK');
+
+// ---------- reto 1: DHCP, Wi-Fi, Telnet/SSH, STP, DNS y web, PPP CHAP ----------
+{
+  const ip4 = s => s.split('.').reduce((a, b) => a * 256 + +b, 0);
+  const inR = (ip, a, b) => ip && ip4(ip) >= ip4(a) && ip4(ip) <= ip4(b);
+  const mod = (id, dev, f) => Object.assign({}, LABS[id].sol, { [dev]: f(LABS[id].sol[dev]) });
+  const sh = (net, id, dev, cmd) => String(runShow(net, LABS[id], dev, cmd, LABS[id].sol[dev]));
+  // DHCP: cada PC recibe una IP de su rango; sin exclusiones el rango no se cumple; el binding lo muestra
+  let n = build(LABS.r1dhcp, LABS.r1dhcp.sol);
+  assert.ok(inR(n.hosts.PC1.ip, '172.16.10.100', '172.16.10.149') && inR(n.hosts.PC2.ip, '172.16.10.100', '172.16.10.149') && n.hosts.PC1.ip !== n.hosts.PC2.ip, n.hosts.PC1.ip + ' ' + n.hosts.PC2.ip);
+  assert.ok(inR(n.hosts.PC3.ip, '172.16.20.50', '172.16.20.59') && n.hosts.PC3.gw === '172.16.20.254' && n.hosts.PC3.dns === '172.16.20.10');
+  assert.match(sh(n, 'r1dhcp', 'R1', 'show ip dhcp binding'), new RegExp(n.hosts.PC1.ip.replace(/\./g, '\\.')));
+  n = build(LABS.r1dhcp, mod('r1dhcp', 'R1', t => t.replace(/ip dhcp excluded-address 172\.16\.10\.1 172\.16\.10\.99\n/, '')));
+  assert.ok(!inR(n.hosts.PC1.ip, '172.16.10.100', '172.16.10.149'), 'sin excluded-address la IP sale del rango');
+  assert.ok(allOk('r1dhcp', mod('r1dhcp', 'R1', t => t.replace(/ip dhcp excluded-address 172\.16\.10\.1 172\.16\.10\.99\n/, ''))).length > 0);
+  // relay: en el simulacro, sin ip helper-address los portátiles no reciben IP
+  n = build(LABS.r1examen, LABS.r1examen.sol);
+  assert.ok(inR(n.hosts.Laptop1.ip, '172.30.42.150', '172.30.42.179') && n.hosts.Laptop1.lease.relay, JSON.stringify(n.hosts.Laptop1.lease));
+  n = build(LABS.r1examen, mod('r1examen', 'R2', t => t.replace(/ ip helper-address 10\.20\.20\.1\n/, '')));
+  assert.ok(!n.hosts.Laptop1.ip, 'sin ip helper-address no hay IP');
+  // Wi-Fi: clave errónea o SSID distinto → sin asociación ni IP
+  for (const bad of [t => t.replace('key Sanluis123', 'key Sanluis12X'), t => t.replace('ssid ASIR-WIFI', 'ssid asir-wifi'), t => t.replace('security wpa2\n', '')]) {
+    n = build(LABS.r1wifi, mod('r1wifi', 'Laptop1', bad));
+    assert.ok(!n.assoc('Laptop1').ok && !n.hosts.Laptop1.ip && n.assoc('Laptop2').ok && inR(n.hosts.Laptop2.ip, '172.26.42.150', '172.26.42.179'));
+    assert.ok(allOk('r1wifi', mod('r1wifi', 'Laptop1', bad)).length > 0);
+  }
+  // Telnet y SSH: con la solución funcionan; cada pieza que falta lo impide
+  n = build(LABS.r1remoto, LABS.r1remoto.sol);
+  assert.strictEqual(remoteOk(n, 'PC1', '192.168.3.253', 'telnet', 'telnet-user', 'Sanluis123'), '');
+  assert.strictEqual(remoteOk(n, 'PC1', '10.0.23.2', 'ssh', 'ssh-user', 'Sanluis123'), '');
+  assert.notStrictEqual(remoteOk(n, 'PC1', '10.0.23.2', 'telnet', 'ssh-user', 'Sanluis123'), '', 'R3 solo SSH');
+  assert.notStrictEqual(remoteOk(n, 'PC1', '10.0.23.2', 'ssh', 'ssh-user', 'mala'), '');
+  const cut = (dev, re) => build(LABS.r1remoto, mod('r1remoto', dev, t => t.replace(re, '')));
+  assert.notStrictEqual(remoteOk(cut('SW3', /ip default-gateway .*\n/), 'PC1', '192.168.3.253', 'telnet', 'telnet-user', 'Sanluis123'), '', '2960 sin ip default-gateway');
+  assert.notStrictEqual(remoteOk(cut('R3', /crypto key generate rsa .*\n/), 'PC1', '10.0.23.2', 'ssh', 'ssh-user', 'Sanluis123'), '', 'sin claves RSA');
+  assert.notStrictEqual(remoteOk(cut('R2', /ip route 192\.168\.1\.0 .*\n/), 'PC1', '10.0.23.2', 'ssh', 'ssh-user', 'Sanluis123'), '', 'sin ruta de vuelta en R2');
+  // sesión desde el símbolo del sistema: usuario, contraseña, enable y un cambio de configuración que llega al equipo
+  const texts = Object.assign({}, LABS.r1remoto.sol), ps = { sess: null, wait: null }, getNet = () => build(LABS.r1remoto, texts);
+  const devST = d => ({ get text() { return texts[d]; }, set text(v) { texts[d] = v; } });
+  const run = l => pcLine(LABS.r1remoto, 'PC1', ps, l, getNet, devST).map(x => x[0]).join('\n');
+  run('telnet 192.168.3.253'); assert.strictEqual(pcPrompt(ps), 'Username: ');
+  run('telnet-user'); assert.strictEqual(pcPrompt(ps), 'Password: ');
+  run('Sanluis123'); assert.strictEqual(pcPrompt(ps), 'SW3>');
+  run('enable'); run('enable'); assert.strictEqual(pcPrompt(ps), 'SW3#');
+  run('conf t'); run('hostname SW3B'); run('end');
+  assert.match(texts.SW3, /hostname SW3B/);
+  assert.match(run('exit'), /closed by foreign host/); assert.strictEqual(pcPrompt(ps), 'C:\\>');
+  texts.SW3 = LABS.r1remoto.sol.SW3.replace('enable secret enable\n', '');
+  run('telnet 192.168.3.253'); run('telnet-user'); run('Sanluis123');
+  assert.match(run('enable'), /% No password set/); run('exit');
+  assert.match(run('ssh 10.0.23.2'), /Usage: ssh -l username target/);
+  run('ssh -l ssh-user 10.0.23.2'); assert.strictEqual(pcPrompt(ps), 'Password: '); run('Sanluis123'); assert.strictEqual(pcPrompt(ps), 'R3>'); run('exit');
+  assert.match(run('ipconfig'), /192\.168\.1\.10/);
+  assert.match(run('tracert 192.168.3.10'), /R1[\s\S]*R2[\s\S]*R3[\s\S]*Trace complete/);
+  // 2960: no enruta
+  const st = { text: '', mode: 'user' };
+  for (const l of ['enable', 'conf t']) cliLine(LABS.r1remoto, 'SW3', st, l, getNet);
+  assert.ok(cliLine(LABS.r1remoto, 'SW3', st, 'ip routing', getNet).some(x => /Invalid/.test(x[0])), '2960 rechaza ip routing');
+  assert.ok(cliLine(LABS.r1remoto, 'SW3', st, 'ip route 0.0.0.0 0.0.0.0 1.1.1.1', getNet).some(x => /Invalid/.test(x[0])));
+  // STP: SW3 raíz con la solución; sin configurar, SW1 (MAC más baja); un puerto bloqueado en el triángulo
+  n = build(LABS.r1stp, LABS.r1stp.sol);
+  let t = n.stp(1);
+  assert.strictEqual(t.roles['SW2|Gi0/2'], 'Altn'); assert.strictEqual(t.roles['SW1|Gi0/2'], 'Desg'); assert.strictEqual(t.roles['SW2|Gi0/1'], 'Root');
+  assert.match(showStp(n, LABS.r1stp, 'SW3', 1), /This bridge is the root/);
+  assert.match(showStp(n, LABS.r1stp, 'SW2', 1), /Gi0\/2\s+Altn BLK/);
+  const n0 = build(LABS.r1stp, mod('r1stp', 'SW3', x => x.replace(/spanning-tree vlan 1 root primary\n?/, '')));
+  assert.match(showStp(n0, LABS.r1stp, 'SW1', 1), /This bridge is the root/);
+  assert.doesNotMatch(showStp(n0, LABS.r1stp, 'SW3', 1), /This bridge is the root/);
+  // DNS y web
+  assert.strictEqual(resolve(n, 'PC1', 'web1.alumno.com').ip, '172.16.200.10');
+  assert.ok(resolve(n, 'PC1', 'web9.alumno.com').err);
+  assert.strictEqual(browse(n, 'PC1', 'http://web2.alumno.com').page, 'WEB2 de alumno');
+  const n1 = build(LABS.r1stp, mod('r1stp', 'DNS', x => x.replace('dns-service on\n', '')));
+  assert.ok(browse(n1, 'PC1', 'http://web1.alumno.com').err);
+  // PPP CHAP y DCE: sin reloj, con encapsulación distinta o con otra contraseña, el serie cae
+  n = build(LABS.r1ppp, LABS.r1ppp.sol);
+  assert.ok(n.ping('PC1', 'INET').ok && n.ping('PC1', 'SRV').ok);
+  assert.match(sh(n, 'r1ppp', 'R2', 'show interfaces serial 0/0/0'), /line protocol is up[\s\S]*LCP Open/);
+  assert.match(sh(n, 'r1ppp', 'R2', 'show controllers serial 0/0/0'), /DCE/);
+  for (const [dev, f] of [['R2', x => x.replace(/ clock rate 64000\n/, '')], ['R1', x => x.replace(/ encapsulation ppp\n/, '')], ['R1', x => x.replace('username ppp-user password ppp1asir', 'username ppp-user password otra')]]) {
+    const nb = build(LABS.r1ppp, mod('r1ppp', dev, f));
+    assert.ok(!nb.ping('PC1', 'SRV').ok, dev + ': el serie R1–R2 debe caer');
+    assert.match(sh(nb, 'r1ppp', 'R2', 'show interfaces serial 0/0/0'), /line protocol is down/);
+  }
+}
+console.log('reto 1: OK');
 
 // laboratorio VLAN (laboratorio.html, simulador propio): su selfTest con un DOM falso mínimo
 { const fs = require('fs'), vm = require('vm');

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPP con CHAP · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="Conceptos">
+  <div class="kicker">Reto 1 · Tema 7 · Conceptos</div>
+  <h1>Enlaces serie: PPP con autenticación CHAP</h1>
+  <p class="lead">Los enlaces <b>serie</b> (WAN) unen routers de sedes distintas. Por defecto Cisco usa <b>HDLC</b>; el examen pide <b>PPP</b>, que permite <b>autenticar</b> al router del otro lado. Con <b>CHAP</b> la contraseña nunca viaja: se envía un reto y una respuesta calculada con MD5.</p>
+  <div class="cards">
+    <div class="card tint"><h2>DCE y DTE</h2>El extremo <b>DCE</b> del cable (el del reloj, en Packet Tracer el del icono del reloj) marca la velocidad: necesita <code>clock rate 64000</code>. El otro es <b>DTE</b>. Mira cuál es con <code>show controllers serial</code>.</div>
+    <div class="card tint"><h2>Mismo protocolo</h2>Los dos extremos con <code>encapsulation ppp</code>. Si uno tiene HDLC y otro PPP, la interfaz queda <code>up, line protocol is down</code>.</div>
+    <div class="card tint"><h2>CHAP</h2><code>ppp authentication chap</code> en los dos extremos. Cada router busca en sus <code>username</code> el nombre con el que se presenta el otro y comprueba la contraseña: deben coincidir en los dos.</div>
+    <div class="card tint"><h2>Usuario PPP único</h2>Si todos se presentan con el mismo usuario (<code>ppp-user</code>), se usa <code>ppp chap hostname ppp-user</code> en la interfaz; si no, cada router se presenta con su hostname y el otro necesita <code>username R1 password …</code>.</div>
+  </div>
+  <div class="callout"><p><b>LCP Open</b> en <code>show interfaces serial</code> indica que PPP ha negociado y autenticado. <b>LCP Closed</b> o <i>line protocol is down</i>: falta el reloj, la encapsulación no coincide o falla CHAP (usuario o contraseña).</p></div>
+</section>
+
+<section class="slide" id="comandos" data-tab="Comandos">
+  <div class="kicker">Comandos Cisco IOS</div>
+  <h2>Resumen de configuración</h2>
+  <div class="cols">
+    <div>
+<pre>username ppp-user password ppp1asir   <span class="c">! usuario para CHAP (en los dos)</span>
+interface s0/0/0
+ ip address 10.1.12.2 255.255.255.252
+ clock rate 64000                     <span class="c">! solo en el DCE</span>
+ encapsulation ppp
+ ppp authentication chap
+ ppp chap hostname ppp-user           <span class="c">! nombre con el que se presenta</span>
+ no shutdown</pre>
+    </div>
+    <div>
+<pre>show interfaces serial 0/0/0
+Serial0/0/0 is up, line protocol is up
+  Encapsulation PPP, LCP Open
+  Open: IPCP, CDPCP
+show controllers serial 0/0/0      <span class="c">! DCE V.35, clock rate 64000</span>
+show ip interface brief</pre>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 7">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 7</span><h2>Tres enlaces serie desde R2 con PPP y CHAP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R2 es el router central y el extremo <b>DCE</b> de los tres serie: hacia R1 (LAN CLIENTES), hacia R3 (LAN SERVIDORES) y hacia R4 (Internet, 1.1.1.1). Como en el examen, R2 no puede tener ruta por defecto.</p>
+  <ol>
+    <li>Nombre, IP y <code>no shutdown</code> en los cuatro routers; IP estática en PC1, SRV e INET.</li>
+    <li><code>clock rate 64000</code> en los tres serie de R2.</li>
+    <li>PPP con CHAP en los dos extremos de cada serie: usuario <code>ppp-user</code>, contraseña <code>ppp1asir</code>.</li>
+    <li>Ruta por defecto en R1, R3 y R4 hacia R2; en R2 una estática a cada LAN.</li>
+    <li>Ping de PC1 a SRV y a INET (8.8.8.8). Mira <code>show interfaces serial</code> en R2.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1ppp"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R2</span>
+username ppp-user password ppp1asir
+interface s0/0/0
+ ip address 10.1.12.2 255.255.255.252
+ clock rate 64000
+ encapsulation ppp
+ ppp authentication chap
+ ppp chap hostname ppp-user
+ no shutdown
+<span class="c">! igual en s0/0/1 (10.1.23.1/30) y s0/1/0 (1.1.1.2/30)</span>
+ip route 172.26.44.0 255.255.255.0 10.1.12.1
+ip route 172.16.200.0 255.255.255.0 10.1.23.2
+ip route 8.8.8.0 255.255.255.0 1.1.1.1
+<span class="p">R1, R3, R4</span>  username ppp-user password ppp1asir · en su serie: encapsulation ppp,
+            ppp authentication chap, ppp chap hostname ppp-user (sin clock rate)
+            ip route 0.0.0.0 0.0.0.0 (IP serie de R2)</pre>
+  </details>
+</section>
+
+<section class="slide" id="test" data-tab="Test final">
+  <div class="kicker">Test final</div>
+  <h2>Test de PPP</h2>
+  <p class="lead">Elige una respuesta en cada pregunta y pulsa <i>Corregir test</i>. El botón <i>Solución</i> de cada pregunta la resuelve, pero esa pregunta ya no cuenta como acierto.</p>
+  <form id="quiz-form" data-quiz="ppp">
+    <div id="quiz-questions"></div>
+    <div class="quiz-actions">
+      <button type="submit">Corregir test</button>
+      <button type="reset">Reiniciar test</button>
+      <output id="quiz-score" aria-live="polite"></output>
+    </div>
+  </form>
+</section>
+
+<footer><a href="stp.html">← STP, DNS y web</a><a href="simulacro.html">Siguiente: Simulacro →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="quiz.js?v=7"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

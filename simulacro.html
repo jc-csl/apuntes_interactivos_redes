@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulacro del examen · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=20">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html" aria-current="true">RETO 1</a><a class="btn" href="reto2.html">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="El examen">
+  <div class="kicker">Reto 1 · Simulacro</div>
+  <h1>Simulacro del examen del reto 1</h1>
+  <p class="lead">La misma estructura que el examen de Packet Tracer: cuatro routers (R4 es Internet, 1.1.1.1), la LAN CLIENTES detrás de R1, la LAN CLIENTES2 con Wi-Fi detrás de R2 y la LAN SERVIDORES con tres switches detrás de R3. En el examen las direcciones son otras: practica el procedimiento, no los números.</p>
+  <div class="tw"><table>
+    <tr><th>Apartado del examen</th><th>Qué se pide</th><th>Cómo se comprueba</th><th>Tema</th></tr>
+    <tr><td>1 · IP estáticas</td><td>Routers, PC y servidores con IP, máscara, gateway y DNS</td><td>Etiquetas en el pkt</td><td><a href="estaticas.html">2</a></td></tr>
+    <tr><td>2 · Servidores web y DNS</td><td>index.html de WEB1 y WEB2; registros web1, web2, r3 y sw3</td><td>nslookup y navegador</td><td><a href="stp.html">6</a></td></tr>
+    <tr><td>3 · STP</td><td>SW3 switch raíz por comando</td><td><code>show spanning-tree</code></td><td><a href="stp.html">6</a></td></tr>
+    <tr><td>4 · Wi-Fi y DHCP</td><td>AP con SSID y WPA2; portátiles por DHCP de la .150 a la .179, servidor DHCP en R1</td><td><code>ipconfig</code> en los portátiles</td><td><a href="dhcp.html">3</a>, <a href="wifi.html">4</a></td></tr>
+    <tr><td>5 · PPP CHAP</td><td>Serie con PPP y CHAP (ppp-user / ppp1asir); R2 es el DCE</td><td><code>show interfaces serial</code> en R2</td><td><a href="ppp.html">7</a></td></tr>
+    <tr><td>6 · Enrutamiento estático</td><td>R1, R3 y R4 con ruta por defecto; R2 sin ella. Todo debe hacer ping</td><td><code>show ip route</code> en todos</td><td><a href="estaticas.html">2</a></td></tr>
+    <tr><td>7 · SSH y Telnet</td><td>SSH a R3 (ssh-user) y Telnet a SW3 (telnet-user), enable secret enable</td><td>Sesiones desde Laptop0 y PC1</td><td><a href="remoto.html">5</a></td></tr>
+  </table></div>
+  <div class="callout warn"><p><b>Servidor DHCP en R1 para una LAN de R2.</b> El pool de la LAN CLIENTES2 está en R1, pero los portátiles están detrás de R2: el Discover (broadcast) no cruza routers. R2 lo reenvía con <code>ip helper-address</code> (IP serie de R1) en su interfaz de la LAN, y R1 necesita ruta hacia esa LAN para responder.</p></div>
+  <h2>Orden recomendado</h2>
+  <ol>
+    <li>Direcciones y <code>no shutdown</code> en todo (routers, SVI de SW3, PC y servidores).</li>
+    <li>Serie: reloj en R2, PPP y CHAP. Comprueba que los tres serie están <i>up/up</i>.</li>
+    <li>Rutas estáticas y por defecto. Ping entre todas las LAN antes de seguir.</li>
+    <li>DHCP en R1 + <code>ip helper-address</code> en R2; AP y portátiles.</li>
+    <li>STP, DNS y web; por último Telnet y SSH.</li>
+  </ol>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio 8">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 8</span><h2>Simulacro completo: la red del examen</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Todo junto con direcciones distintas a las del examen. Las misiones siguen los apartados del examen. Tómalo como un examen: no mires la solución hasta terminar.</p>
+  <ol>
+    <li>Nombre e IP de todos los equipos; IP estáticas con DNS 172.20.200.12.</li>
+    <li>WEB1, WEB2 y DNS (web1, web2, r3 = 62.62.62.2 y sw3 en <code>alumno.com</code>).</li>
+    <li>SW3 raíz de STP.</li>
+    <li>AP1 con SSID <code>alumno</code>, WPA2, clave <code>Sanluis123</code>; portátiles por DHCP de la .150 a la .179 con el pool en R1.</li>
+    <li>PPP CHAP en los tres serie, R2 DCE.</li>
+    <li>Rutas: por defecto en R1, R3 y R4; R2 sin ella.</li>
+    <li><code>enable secret enable</code> en todos; Telnet a SW3 y SSH a R3 desde Laptop0 y PC1.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1examen"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>  s0/0/0 10.20.20.1/30 (PPP CHAP) · gi0/0 172.30.44.254/24
+    ip dhcp excluded-address 172.30.42.1 172.30.42.149
+    ip dhcp excluded-address 172.30.42.180 172.30.42.254
+    ip dhcp pool CLIENTES2
+     network 172.30.42.0 255.255.255.0
+     default-router 172.30.42.254
+     dns-server 172.20.200.12
+    ip route 0.0.0.0 0.0.0.0 10.20.20.2
+<span class="p">R2</span>  s0/0/0 10.20.20.2/30 · s0/0/1 62.62.62.1/30 · s0/1/0 1.1.1.2/30 (los tres clock rate 64000, PPP CHAP)
+    interface gi0/0
+     ip address 172.30.42.254 255.255.255.0
+     ip helper-address 10.20.20.1          <span class="c">! DHCP en R1</span>
+    ip route 172.30.44.0 255.255.255.0 10.20.20.1
+    ip route 172.20.200.0 255.255.255.0 62.62.62.2
+    ip route 8.8.8.0 255.255.255.0 1.1.1.1
+<span class="p">R3</span>  s0/0/0 62.62.62.2/30 · gi0/0 172.20.200.254/24 · ip route 0.0.0.0 0.0.0.0 62.62.62.1
+    ip domain-name alumno.com · crypto key generate rsa modulus 1024
+    username ssh-user secret Sanluis123 · line vty 0 4: login local, transport input ssh
+<span class="p">R4</span>  s0/0/0 1.1.1.1/30 · gi0/0 8.8.8.1/24 · ip route 0.0.0.0 0.0.0.0 1.1.1.2
+<span class="p">SW3</span> interface vlan 1: 172.20.200.253/24 · ip default-gateway 172.20.200.254
+    spanning-tree vlan 1 root primary · username telnet-user secret Sanluis123
+    line vty 0 4: password telnet, login local, transport input telnet
+<span class="p">Todos</span> enable secret enable · username ppp-user password ppp1asir · ppp chap hostname ppp-user</pre>
+  </details>
+</section>
+
+<section class="slide" id="capturas" data-tab="Capturas">
+  <div class="kicker">Entrega</div>
+  <h2>Capturas que pide el examen</h2>
+  <ul>
+    <li><b>STP</b>: <code>show spanning-tree</code> en SW3 («This bridge is the root»).</li>
+    <li><b>DHCP</b>: <code>ipconfig</code> en los portátiles con la IP dentro del rango.</li>
+    <li><b>PPP</b>: <code>show interfaces serial</code> en R2 (Encapsulation PPP, LCP Open) y la configuración de usuarios.</li>
+    <li><b>Enrutamiento</b>: <code>show ip route</code> de R1, R2, R3 y R4, y pings entre las LAN.</li>
+    <li><b>SSH y Telnet</b>: la sesión abierta desde Laptop0 y PC1, con <code>enable</code>.</li>
+    <li><b>Web y DNS</b>: el navegador con <code>http://web1.nombre-alumno.com</code> y <code>nslookup</code>.</li>
+  </ul>
+  <p>En el laboratorio todas esas salidas están disponibles: <code>show</code> en la terminal de cada router o switch y el símbolo del sistema en cada PC y portátil.</p>
+</section>
+
+<footer><a href="ppp.html">← PPP con CHAP</a><a href="reto1.html">Siguiente: Reto 1 →</a></footer>
+</main>
+<script src="lab-red.js?v=24"></script>
+<script src="zoom.js?v=3"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

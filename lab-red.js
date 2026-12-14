@@ -2915,15 +2915,18 @@ function mount(el, id) {
   let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null, last = null;
   const kind = d => KIND[lab.devices[d] ? lab.devices[d].type : lab.hosts[d].kind || 'pc'];
   const hasSe = lab.links.some(l => l[1].startsWith('Se')), hasWl = hosts.some(h => lab.hosts[h].at[1] === 'wifi');
+  const solV = [...new Set(devs.flatMap(d => lab.sol[d] ? [...parse(lab.sol[d]).vlans] : []))].filter(v => v > 1).sort((a, b) => a - b);
+  const vLeg = solV.length ? solV.map(v => `<span><i style="border-top-color:${vcol(v)}"></i>VLAN ${v}</span>`).join('') + '<span><i class="tr"></i>Troncal 802.1Q</span>' : '';
   const forms = Object.fromEntries(gui.map(d => [d, guiForm(lab, d, uid + d)]));
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
-        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}${hasWl ? '<span><i class="wl"></i>Wi-Fi</span>' : ''}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
+        <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}${hasWl ? '<span><i class="wl"></i>Wi-Fi</span>' : ''}${vLeg}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
       <section class="lr-card lr-pcard"><details class="lr-pdet" open><summary><h3>Ping y tracert</h3></summary>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
-          <button type="button" class="btn primary" data-a="ping">▶ Ping</button><button type="button" class="btn" data-a="trace">⇢ Tracert</button></div>
+          <button type="button" class="btn primary" data-a="ping">▶ Ping</button><button type="button" class="btn" data-a="trace">⇢ Tracert</button>
+          <label>Animación <select class="lr-spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
         <pre class="lr-pout" aria-live="polite">Elige origen y destino y pulsa Ping (camino de ida y vuelta) o Tracert (routers que atraviesa, salto a salto).</pre>
         <table class="lr-hosts"></table></details></section>
     </div>
@@ -3113,6 +3116,7 @@ function mount(el, id) {
   screen.onclick = () => input.focus();
   el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); if (!gui.includes(cur) || isHost(cur)) input.focus(); });
   $('[data-a=ping]').onclick = () => { last = [selA.value, selB.value, 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); };
+  $('.lr-spd').onchange = e => { $('.lab-topo').dataset.spd = e.target.value; drawTopo($('.lab-topo'), lab, path, net); };
   $('[data-a=trace]').onclick = () => { last = [selA.value, selB.value, 'trace']; showPing(); drawTopo($('.lab-topo'), lab, path, net); };
   $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Solución completa' : 'Ocultar solución'; };
   $('[data-a=apply]').onclick = () => {
@@ -3141,6 +3145,9 @@ function mount(el, id) {
 }
 
 /* topología (SVG claro) con el recorrido del último ping: ida en verde, vuelta en naranja si va por otro camino, y un paquete animado */
+// color de cada VLAN en la topología y en la leyenda (las de los laboratorios fijas; el resto, por tono)
+const VCOL = { 1: '#64748b', 10: '#2563eb', 20: '#16a34a', 30: '#d97706', 40: '#db2777', 50: '#0891b2', 99: '#9333ea' };
+const vcol = v => VCOL[v] || `hsl(${v * 47 % 360},65%,42%)`;
 function drawTopo(box, lab, q, net) {
   const NSs = 'http://www.w3.org/2000/svg';
   const mk = (tag, a, p, txt) => { const e = document.createElementNS(NSs, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; p.appendChild(e); return e; };
@@ -3157,6 +3164,20 @@ function drawTopo(box, lab, q, net) {
     && (!pa || !twin(a, b) || (used || []).some(u => u === a + '|' + pa || u === b + '|' + pb));
   const edges = lab.links.map(([a, pa, b, pb, bend]) => [a, b, pa.slice(0, 2), bend || 0, pa, pb]).concat(Object.entries(lab.hosts).map(([h, x]) => [h, x.at[0], x.at[1] === 'wifi' ? (net && !net.assoc(h).ok ? 'WX' : 'WL') : 'LAN', 0]));
   const STY = { Fa: ['#a06600', 3, '8 5'], Se: ['#c0267a', 3, '14 4 3 4'], Gi: ['#0769ad', 5, 'none'], LAN: ['#0769ad', 5, 'none'], WL: ['#7c3aed', 4, '3 9'], WX: ['#9aa7b4', 3, '3 9'] };
+  // VLAN (si algún switch tiene VLAN creadas): enlace access del color de su VLAN; troncal 802.1Q gris grueso, rojo si las nativas no coinciden
+  const swk = d => !!lab.devices[d] && /^(switch|mls)$/.test(lab.devices[d].type);
+  const ifc = (d, p) => (net && net.D[d] && net.D[d].cfg.ifs[p]) || {};
+  const vmode = !!net && Object.keys(lab.devices).some(d => swk(d) && net.D[d].cfg.vlans.size > 1);
+  const l2 = (a, pa, b, pb) => {
+    if (!vmode) return null;
+    const E = lab.hosts[a] ? [[b, lab.hosts[a].at[1]]] : [[a, pa], [b, pb]];
+    const sw = E.filter(([d, p]) => p && swk(d) && !ifc(d, p).noSw);
+    if (!sw.length) return null;
+    const trunk = net.trunks.some(l => (l[0] === a && l[1] === pa) || (l[2] === a && l[3] === pa)) || sw.some(([d, p]) => ifc(d, p).mode === 'trunk');
+    if (!trunk) return { v: ifc(...sw[0]).vlan || 1 };
+    const n = sw.map(([d, p]) => ifc(d, p).native || 1);
+    return { trunk, nat: n[0], bad: n.length > 1 && n[0] !== n[1] };
+  };
   // lo que ya ocupa sitio (cajas de equipos, PCs y textos; puntos de las líneas), para buscar huecos a los textos
   const boxes = [], pts = [], W = Math.max(...X) + 150 - x0, H = Math.max(...Y) + 80 - y0;
   const curve = (A, B, bend) => {
@@ -3167,8 +3188,13 @@ function drawTopo(box, lab, q, net) {
   for (const [a, b, t, bend, pa, pb] of edges) {
     const A = pos(a), B = pos(b), [col, w, dash] = STY[t] || STY.Gi, k = curve(A, B, bend);
     const hl = onSeq(go, q && q.go.used, a, pa, b, pb), hb = !hl && !!back && onSeq(back, q.back.used, a, pa, b, pb);
+    const L = l2(a, pa, b, pb), vc = L && (L.trunk ? (L.bad ? '#c62828' : '#475569') : L.v > 1 ? vcol(L.v) : null);
     // enlace paralelo (bend): curva para que no tape al otro enlace entre los mismos equipos
-    mk('path', { d: `M${A.x},${A.y} Q${k.C.x},${k.C.y} ${B.x},${B.y}`, fill: 'none', stroke: hl ? '#0b8763' : hb ? '#d9700a' : col, 'stroke-width': hl ? 7 : hb ? 6 : w, 'stroke-dasharray': hl || hb ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
+    const d = `M${A.x},${A.y} Q${k.C.x},${k.C.y} ${B.x},${B.y}`;
+    // con VLAN el enlace conserva su color y el camino del ping va debajo como un halo
+    if (vc && (hl || hb)) mk('path', { d, fill: 'none', stroke: hl ? '#0b8763' : '#d9700a', 'stroke-width': 18, opacity: 0.45, 'stroke-linecap': 'round' }, svg);
+    if (vc) mk('path', { d, fill: 'none', stroke: vc, 'stroke-width': L.trunk ? 9 : 6, 'stroke-linecap': 'round' }, svg);
+    else mk('path', { d, fill: 'none', stroke: hl ? '#0b8763' : hb ? '#d9700a' : col, 'stroke-width': hl ? 7 : hb ? 6 : w, 'stroke-dasharray': hl || hb ? 'none' : dash, 'stroke-linecap': 'round' }, svg);
     for (let i = 0, n = Math.ceil(k.len / 12); i <= n; i++) { const p = k.at(i / n); pts.push([p.x, p.y]); }
   }
   for (const [n, d] of Object.entries(lab.devices)) {
@@ -3273,10 +3299,41 @@ function drawTopo(box, lab, q, net) {
   };
   if (q && !(root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
     const [dg, lg] = seg(go, q.go.used), [db, lb] = back ? seg(back, q.back.used) : ['', 0];
-    const dur = Math.max(2, (lg + lb) / 300).toFixed(1) + 's';
+    const dur = (Math.max(2, (lg + lb) / 300) / (+box.dataset.spd || 1)).toFixed(1) + 's', path = dg + db.replace(/^M\S+/, '');
     const dot = mk('circle', { r: 13, fill: q.ok ? '#0b8763' : '#c62828', stroke: '#fff', 'stroke-width': 4 }, svg);
-    mk('animateMotion', { dur, repeatCount: 4, fill: 'freeze', path: dg + db.replace(/^M\S+/, '') }, dot);
-    if (back) mk('animate', { attributeName: 'fill', values: '#0b8763;#d9700a', keyTimes: `0;${(lg / (lg + lb)).toFixed(3)}`, calcMode: 'discrete', dur, repeatCount: 4, fill: 'freeze' }, dot);
+    mk('animateMotion', { dur, repeatCount: 4, fill: 'freeze', path }, dot);
+    const disc = (el, attr, vals, kt) => mk('animate', { attributeName: attr, values: vals.join(';'), keyTimes: kt.join(';'), calcMode: 'discrete', dur, repeatCount: 4, fill: 'freeze' }, el);
+    const H = vmode ? vlanHops(go, q.go.used, false).concat(back ? vlanHops(back, q.back.used, true) : []) : [];
+    if (H.length && H.some(h => h.v)) {
+      // con VLAN: el paquete lleva el color de la VLAN de cada tramo y, en los troncales, la etiqueta 802.1Q (no en la nativa)
+      const tot = H.reduce((t, h) => t + h.len, 0) || 1; let acc = 0;
+      const kt = H.map(h => { const t = (acc / tot).toFixed(3); acc += h.len; return t; });
+      disc(dot, 'fill', H.map(h => h.v ? vcol(h.v) : h.back ? '#d9700a' : '#0b8763'), kt);
+      if (!q.ok) dot.setAttribute('stroke', '#c62828');
+      for (const t of new Set(H.filter(h => h.tag).map(h => h.v))) {
+        const g = mk('g', { opacity: 0 }, svg), lbl = '802.1Q · VLAN ' + t, w = lbl.length * 8.4 + 16;
+        mk('rect', { x: -w / 2, y: -50, width: w, height: 24, rx: 12, fill: vcol(t), stroke: '#fff', 'stroke-width': 2 }, g);
+        mk('text', { y: -33, 'text-anchor': 'middle', class: 't', style: 'fill:#fff;font-size:15px' }, g, lbl);
+        mk('animateMotion', { dur, repeatCount: 4, fill: 'freeze', path }, g);
+        disc(g, 'opacity', H.map(h => h.tag && h.v === t ? 1 : 0), kt);
+      }
+    } else if (back) disc(dot, 'fill', ['#0b8763', '#d9700a'], ['0', (lg / (lg + lb)).toFixed(3)]);
+  }
+  // VLAN de cada tramo del recorrido: la del puerto access; en un troncal, la de los puertos access del mismo tramo de capa 2
+  // (entre routers, equipos finales o multicapa con ip routing). Etiqueta 802.1Q si va por un troncal y no es la nativa
+  function vlanHops(seq, used, isBack) {
+    const H = seq.slice(1).map((y, k) => {
+      const x = seq[k], e = edges.find(([a, b, , , pa, pb]) => onSeq([x, y], used, a, pa, b, pb)), L = e ? l2(e[0], e[4], e[1], e[5]) : null;
+      return { x, y, L, v: L && !L.trunk ? L.v : null, len: Math.hypot(pos(y).x - pos(x).x, pos(y).y - pos(x).y), back: isBack };
+    });
+    const l3 = n => !swk(n) || (net.D[n].type === 'mls' && net.D[n].cfg.ipRouting);
+    for (let i = 0; i < H.length;) {
+      let j = i; while (j < H.length - 1 && !l3(H[j].y)) j++;
+      const run = H.slice(i, j + 1), v = (run.find(h => h.v) || {}).v;
+      run.forEach(h => { if (h.L && h.L.trunk && v) { h.v = v; h.tag = v !== h.L.nat; } });
+      i = j + 1;
+    }
+    return H;
   }
   if (box._mv) return;
   // arrastre (una sola vez por contenedor): mover un texto no amplía la topología

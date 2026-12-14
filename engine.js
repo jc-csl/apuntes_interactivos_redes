@@ -86,6 +86,7 @@ class Player {
         <label class="spd">Velocidad
           <select><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
         </label>
+        <button data-a="zoom" title="Ver la animación a casi toda la pantalla (Esc para volver)" aria-pressed="false">⛶ Ampliar</button>
       </div>
       <div class="caption"><div class="stepno"></div><h3></h3><div class="txt"></div></div>`;
     this.stage = root.querySelector('.stage');
@@ -102,8 +103,14 @@ class Player {
     this.btn.prev.onclick = () => { if (!this.busy && this.cur > 0) this.goto(this.cur - 1); };
     this.btn.next.onclick = () => { if (!this.busy && this.cur < this.last) this.goto(this.cur + 1); };
     this.btn.auto.onclick = () => this.toggleAuto();
+    this.btn.zoom.onclick = () => this.zoom();
     root.querySelector('select').onchange = e => { this.speed = parseFloat(e.target.value); };
     this.restart();
+  }
+  // ampliada para el proyector: la misma animación (sigue corriendo) a casi toda la pantalla; Esc para volver
+  zoom(on) {
+    on = this.root.classList.toggle('p-zoomed', on);
+    this.btn.zoom.textContent = on ? '✕ Reducir' : '⛶ Ampliar'; this.btn.zoom.setAttribute('aria-pressed', on);
   }
   get last() { return this.scene.steps.length - 1; }
   async restart() {
@@ -178,7 +185,7 @@ function pc(p, x, y, name, ip, color) {
   S('rect', { x: -5, y: 0, width: 10, height: 6, fill: '#64748b' }, g);
   S('rect', { x: -16, y: 6, width: 32, height: 4, rx: 2, fill: '#64748b' }, g);
   const nameT = S('text', { x: 0, y: 26, class: 't', 'text-anchor': 'middle' }, g, name);
-  const ipT = S('text', { x: 0, y: 40, class: 't tm mono xs', 'text-anchor': 'middle' }, g, ip || '');
+  const ipT = S('text', { x: 0, y: 44, class: 't tm mono xs', 'text-anchor': 'middle' }, g, ip || '');
   return {
     g, scr, halo, nameT, ipT,
     color(c) { scr.style.stroke = c; },
@@ -199,8 +206,8 @@ function packet(parent, color) {
   body.style.fill = color || COL.v1;
   S('path', { d: 'M-17,-10 L0,3 L17,-10', class: 'pktflap' }, g);
   const chipG = S('g', {}, g);
-  const chipR = S('rect', { x: -27, y: -9, width: 54, height: 18, rx: 9, class: 'chip' }, chipG);
-  const chipT = S('text', { x: 0, y: 4, 'text-anchor': 'middle', class: 'chiptxt' }, chipG, '');
+  const chipR = S('rect', { x: -35, y: -10, width: 70, height: 20, rx: 10, class: 'chip' }, chipG);
+  const chipT = S('text', { x: 0, y: 4.5, 'text-anchor': 'middle', class: 'chiptxt' }, chipG, '');
   const o = {
     g, body, chipS: 0,
     pos(x, y) { g.setAttribute('transform', `translate(${x},${y})`); },
@@ -284,6 +291,7 @@ const SCENES = {};
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-scene]').forEach(el => {
     const sc = SCENES[el.dataset.scene];
-    if (sc) new Player(el, sc); else console.warn('Escena no encontrada', el.dataset.scene);
+    if (sc) el.player = new Player(el, sc); else console.warn('Escena no encontrada', el.dataset.scene);
   });
 });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.p-zoomed').forEach(el => el.player.zoom(false)); });

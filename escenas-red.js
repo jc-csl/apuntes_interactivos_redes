@@ -163,17 +163,17 @@ SCENES.mls = {
     const ispLbl = txt(gT, 512, 130, '', 't sm mono halo', 'start');
     const kit = morphKit(gT, 190, 236, 500, 340);
     const gM = S('g', { transform: 'translate(20,110)' }, gT);
-    S('rect', { width: 360, height: 196, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
+    S('rect', { width: 420, height: 196, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
     [['Router-on-a-stick', 'Switch multicapa', 't sm'],
      ['int g0/0.10', 'interface vlan 10', 't xs mono'],
      ['encapsulation dot1Q 10', '(no hace falta)', 't xs mono'],
-     ['ip address 192.168.10.1 …', 'misma IP', 't xs mono'],
+     ['ip address …', 'misma IP', 't xs mono'],
      ['(el router ya enruta)', 'ip routing', 't xs mono'],
      ['int g0/1 + ip address', '+ no switchport', 't xs mono']
     ].forEach(([a, b, cls], i) => {
       txt(gM, 14, 30 + i * 30, a, cls, 'start');
-      txt(gM, 196, 30 + i * 30, '→', 't sm').style.fill = C2.ok;
-      txt(gM, 346, 30 + i * 30, b, cls, 'end').style.fill = i ? C2.ok : '';
+      txt(gM, 228, 30 + i * 30, '→', 't sm').style.fill = C2.ok;
+      txt(gM, 406, 30 + i * 30, b, cls, 'end').style.fill = i ? C2.ok : '';
     });
     const ctx = {
       P, ispLbl, ...kit, st: { p: 0 },
@@ -305,7 +305,7 @@ SCENES.mls2 = {
     txt(swOld, 380, 325, 'SW1 · capa 2', 't sm');
     const mls = S('g', {}, gD);
     S('rect', { x: 265, y: 288, width: 230, height: 64, rx: 10, fill: '#0f3b2e', stroke: C2.ok, 'stroke-width': 3 }, mls);
-    txt(mls, 380, 326, 'MLS1 · switch multicapa', 't lg').style.fill = C2.ok;
+    txt(mls, 380, 326, 'MLS1 · multicapa', 't lg').style.fill = C2.ok;
     S('rect', { x: 332, y: 358, width: 96, height: 20, rx: 10, fill: C2.ok }, mls);
     txt(mls, 380, 372, 'ip routing', 't xs').style.fill = '#071a2c';
     S('rect', { x: 660, y: 295, width: 200, height: 50, rx: 8, class: 'dev' }, gD);
@@ -326,13 +326,13 @@ SCENES.mls2 = {
     const ispLbl = txt(gT, 392, 112, '', 't sm mono halo', 'start');
     const kit = morphKit(gT, 150, 200, 380, 320);
     const gM = S('g', { transform: 'translate(20,96)' }, gT);
-    S('rect', { width: 330, height: 178, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
-    [['R1 + SW1', 'MLS1', 't sm'], ['int g0/0.10 .20 .99', 'interface vlan N', 't xs mono'], ['encapsulation dot1Q', '(no hace falta)', 't xs mono'],
-     ['(el router enruta)', 'ip routing', 't xs mono'], ['R1 Gi0/1', 'Gi0/2 no switchport', 't xs mono'], ['SW2', 'igual (capa 2)', 't xs mono']
+    S('rect', { width: 350, height: 178, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gM);
+    [['R1 + SW1', 'MLS1', 't sm'], ['int g0/0.N', 'interface vlan N', 't xs mono'], ['encap dot1Q', '(no hace falta)', 't xs mono'],
+     ['(R1 enruta)', 'ip routing', 't xs mono'], ['R1 Gi0/1', 'Gi0/2 no switchport', 't xs mono'], ['SW2', 'igual (capa 2)', 't xs mono']
     ].forEach(([a, b, cls], i) => {
       txt(gM, 12, 26 + i * 28, a, cls, 'start');
-      txt(gM, 165, 26 + i * 28, '→', 't sm').style.fill = C2.ok;
-      txt(gM, 318, 26 + i * 28, b, cls, 'end').style.fill = i ? C2.ok : '';
+      txt(gM, 140, 26 + i * 28, '→', 't sm').style.fill = C2.ok;
+      txt(gM, 338, 26 + i * 28, b, cls, 'end').style.fill = i ? C2.ok : '';
     });
     const ctx = {
       P, ispLbl, ...kit, st: { p: 0 },
@@ -424,11 +424,11 @@ SCENES['rip-vd'] = {
     const rows = X.map((x, i) => {
       router(gD, x, Y, 'R' + (i + 1));
       txt(gD, x, Y - 44, `LAN 192.168.${i + 1}.0`, 't xs mono tm');
-      S('rect', { x: x - 108, y: 180, width: 216, height: 130, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gD);
+      S('rect', { x: x - 114, y: 180, width: 228, height: 130, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gD);
       txt(gD, x, 202, 'Tabla de R' + (i + 1), 't sm');
       return [0, 1, 2, 3].map(j => ({
-        net: txt(gD, x - 96, 228 + j * 22, `192.168.${j + 1}.0`, 't xs mono', 'start'),
-        m: txt(gD, x + 96, 228 + j * 22, '', 't xs', 'end')
+        net: txt(gD, x - 104, 228 + j * 22, `192.168.${j + 1}.0`, 't xs mono', 'start'),
+        m: txt(gD, x + 104, 228 + j * 22, '', 't xs', 'end')
       }));
     });
     const ctx = {
@@ -439,7 +439,7 @@ SCENES['rip-vd'] = {
           const d = Math.abs(i - j), known = d <= r;
           const dead = fail && ((j === 3 && i <= 2 && 2 - i < fail) || (i === 3 && j <= 2));
           row.net.style.opacity = row.m.style.opacity = known ? 1 : 0;
-          row.m.textContent = dead ? '16 · inalcanzable' : d === 0 ? 'C · conectada' : `R · ${d} salto${d > 1 ? 's' : ''}`;
+          row.m.textContent = dead ? 'inalcanzable' : d === 0 ? 'C · conectada' : `R · ${d} salto${d > 1 ? 's' : ''}`;
           row.m.style.fill = dead ? C2.bad : d === 0 ? C2.ok : '';
         }));
         cut.style.opacity = fail ? 1 : 0;
@@ -521,11 +521,11 @@ SCENES['ospf-le'] = {
     {
       t: 'Resultado: a R3 por R2 y R4, no por el enlace directo',
       h: 'El enlace directo R1–R3 es <b>Fa: coste 10</b>. Pasando por R2 y R4 hay <b>3 routers</b> más, pero todos Gi: <b>coste 3</b>. OSPF elige el menor coste aunque haya más saltos: RIP habría elegido el directo.',
-      run(c) { c.clear(); c.st.dim = 1; c.render(); txt(c.gB, 500, 480, 'R1 → R3:  directo (Fa) = 10 ✗   ·   R1-R2-R4-R3 (Gi) = 1+1+1 = 3 ✓', 't halo').style.fill = C2.ok; }
+      run(c) { c.clear(); c.st.dim = 1; c.render(); txt(c.gB, 500, 528, 'R1 → R3:  directo (Fa) = 10 ✗   ·   R1-R2-R4-R3 (Gi) = 1+1+1 = 3 ✓', 't halo').style.fill = C2.ok; }
     }
   ],
   build(stage) {
-    const svg = svgStage(stage, 1000, 500);
+    const svg = svgStage(stage, 1000, 545);
     const gT = S('g', {}, svg), gL = S('g', {}, svg), gD = S('g', {}, svg), gB = S('g', {}, svg);
     const ln = {}, costT = {}, tree = {};
     for (const [a, b, t] of OL) {
@@ -583,6 +583,10 @@ const CP = { A: [60, 280], R1: [190, 280], R2: [500, 120], R4: [810, 280], B: [9
 const CL = [['R1', 'R2', 'Fa'], ['R2', 'R4', 'Fa'], ['R1', 'R3', 'Gi'], ['R3', 'R5', 'Gi'], ['R5', 'R6', 'Gi'], ['R6', 'R4', 'Gi'], ['R5', 'R4', 'Fa']];
 const CROUTES = [['R1', 'R2', 'R4'], ['R1', 'R3', 'R5', 'R4'], ['R1', 'R3', 'R5', 'R6', 'R4']];
 const RCOL = ['#fbbf24', '#c084fc', '#3dcc9c'];
+// desplazamiento de la etiqueta de cada enlace y del «+N» (al otro lado de la línea, sin pisarla)
+const CLBL = { 'R1,R2': [-40, -22, 40, 34], 'R2,R4': [40, -22, -40, 34], 'R1,R3': [-58, 6, 40, 0], 'R3,R5': [0, 24, 0, -30],
+  'R5,R6': [0, 24, 0, -30], 'R6,R4': [58, 6, -40, 0], 'R5,R4': [-40, -22, 30, 32] };
+const clbl = (a, b) => CLBL[a + ',' + b] || CLBL[b + ',' + a];
 const ctype = (a, b) => (CL.find(([x, y]) => (x === a && y === b) || (x === b && y === a)) || [0, 0, 'LAN'])[2];
 
 function cmpTopo(svg, costs) {
@@ -592,7 +596,8 @@ function cmpTopo(svg, costs) {
     const fa = t === 'Fa';
     line(gL, CP[a], CP[b], fa ? C2.fa : C2.gi, fa ? 3 : 7, fa ? '9 6' : '');
     const [mx, my] = mid(CP[a], CP[b]);
-    const lbl = txt(gL, mx, my + (b === 'R2' || a === 'R2' ? -12 : 22), costs ? `${t} · ${fa ? 10 : 1}` : `${t} · ${fa ? '100 Mb/s' : '1 Gb/s'}`, 't sm halo');
+    const [dx, dy] = clbl(a, b);
+    const lbl = txt(gL, mx + dx, my + dy, costs ? `${t} · ${fa ? 10 : 1}` : `${t} · ${fa ? '100 Mb/s' : '1 Gb/s'}`, 't sm halo');
     lbl.style.fill = fa ? C2.fa : C2.gi;
   }
   for (const n of ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']) router(gD, CP[n][0], CP[n][1], n, n === 'R2' ? 'r' : undefined);
@@ -640,10 +645,10 @@ function calcScene(kind) {
       const gC = S('g', { transform: 'translate(620,16)' }, svg);
       S('rect', { width: 360, height: 118, rx: 8, fill: '#0b2742', stroke: '#1d4566' }, gC);
       if (rip) {
-        txt(gC, 14, 26, 'Coste en RIP: 1 por salto', 't', 'start');
+        txt(gC, 14, 26, 'RIP: +1 por salto, sin mirar la velocidad', 't', 'start');
         txt(gC, 14, 54, 'Gi (1 Gb/s)        → +1', 't sm mono', 'start').style.fill = C2.gi;
         txt(gC, 14, 78, 'Fa (100 Mb/s)      → +1', 't sm mono', 'start').style.fill = C2.fa;
-        txt(gC, 14, 102, 'Serie (1,544 Mb/s) → +1  (no mira la velocidad)', 't sm mono', 'start').style.fill = C2.se;
+        txt(gC, 14, 102, 'Serie (1,544 Mb/s) → +1', 't sm mono', 'start').style.fill = C2.se;
       } else {
         txt(gC, 14, 26, 'Coste OSPF = 1000 / BW (referencia 1000)', 't', 'start');
         txt(gC, 14, 54, 'Gi (1 Gb/s):   1000 / 1000 = 1', 't sm mono', 'start').style.fill = C2.gi;
@@ -662,7 +667,8 @@ function calcScene(kind) {
             await A.move(tok, [CP[r[i - 1]], CP[r[i]]], 750);
             const v = w(ctype(r[i - 1], r[i])); parts.push(v);
             const [mx, my] = mid(CP[r[i - 1]], CP[r[i]]);
-            txt(T.gB, mx, my - 30, '+' + v, 't xl halo').style.fill = RCOL[k];
+            const o = clbl(r[i - 1], r[i]);
+            txt(T.gB, mx + o[2], my + o[3], '+' + v, 't xl halo').style.fill = RCOL[k];
             const sum = parts.reduce((s, x) => s + x, 0);
             rows[k].textContent = `Ruta ${k + 1}: ${parts.join(' + ')} = ${sum}${rip ? ' saltos' : ''}`;
           }

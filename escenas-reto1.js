@@ -41,7 +41,7 @@ SCENES['tcpip-enc'] = {
         fs(txt(g, x + W / 2, Y(i) + 58, 'PDU: ' + pdu, 't tm'), 17);
         rows.push(r);
       }
-      fs(txt(g, 500, Y(i) + 87, prot, 'tm'), 16);
+      fs(txt(g, 500, Y(i) + 87, prot, 'tm'), 18);
     });
     const st = { n: 0, row: 0, x: 500 };
     // el mensaje: cabeceras (de fuera a dentro) + datos + FCS; se dibuja centrado en la fila de su capa
@@ -212,16 +212,16 @@ SCENES['tcpip-capas'] = {
     const box = [[], [], []];
     line(gS, [KX[0] + KW / 2, KY(4) + KH / 2], [KX[1] - KW / 2, KY(4) + KH / 2], C2.gi, 5);
     line(gS, [KX[1] + KW / 2, KY(4) + KH / 2], [KX[2] - KW / 2, KY(4) + KH / 2], C2.gi, 5);
-    fs(txt(gS, (KX[0] + KX[1]) / 2, KY(4) + KH / 2 + 28, 'Red 1 · 192.168.1.0/24', 'tm'), 15);
-    fs(txt(gS, (KX[1] + KX[2]) / 2, KY(4) + KH / 2 + 28, 'Red 2 · 192.168.2.0/24', 'tm'), 15);
+    fs(txt(gS, (KX[0] + KX[1]) / 2, KY(4) + KH / 2 + 28, 'Red 1 · 192.168.1.0/24', 'tm'), 17);
+    fs(txt(gS, (KX[1] + KX[2]) / 2, KY(4) + KH / 2 + 28, 'Red 2 · 192.168.2.0/24', 'tm'), 17);
     KX.forEach((cx, k) => {
-      fs(txt(gS, cx, 30, heads[k][0], 't'), 21); fs(txt(gS, cx, 52, heads[k][1], 'tm mono'), 13);
+      fs(txt(gS, cx, 30, heads[k][0], 't'), 21); fs(txt(gS, cx, 54, heads[k][1], 'tm mono'), 14.5);
       names.forEach((n, i) => {
         const none = k === 1 && i < 2;
         box[k][i] = S('rect', { x: cx - KW / 2, y: KY(i), width: KW, height: KH, rx: 9, fill: none ? 'none' : '#10324f', stroke: none ? '#4b6680' : KCOL[i], 'stroke-width': none ? 2 : 3, 'stroke-dasharray': none ? '7 6' : '' }, gS);
         const t = fs(txt(gS, cx, KY(i) + (none ? 38 : 28), none ? n + ': no la lee' : n, 't'), none ? 15 : 19);
         t.style.fill = none ? '#6b8299' : KCOL[i];
-        if (!none) fs(txt(gS, cx, KY(i) + 50, PDU[i], 'tm'), 15);
+        if (!none) fs(txt(gS, cx, KY(i) + 51, PDU[i], 'tm'), 17);
       });
     });
     const tot = KF.reduce((s, f) => s + f[2], 0), F = {};
@@ -229,8 +229,8 @@ SCENES['tcpip-capas'] = {
     const cap = fs(txt(gF, 650, 556, '', 't'), 19);
     for (const [id, n, w, L] of KF) {
       const g = S('g', {}, gF), r = S('rect', { x, y: 572, width: w, height: 76, rx: 5, fill: ['#3a2a52', '#4a3a1a', '#123d5a', '#1d4a3a'][L], stroke: '#7a9bb8', 'stroke-width': 1 }, g);
-      fs(txt(g, x + w / 2, 596, n, 'tm'), 14);
-      F[id] = { g, r, v: fs(txt(g, x + w / 2, 630, '', 't mono'), 15) }; x += w;
+      fs(txt(g, x + w / 2, 597, n, 'tm'), 16);
+      F[id] = { g, r, v: fs(txt(g, x + w / 2, 632, '', 't mono'), 17) }; x += w;
     }
     const field = (id, state, val) => {
       const f = F[id]; if (val !== undefined) f.v.textContent = val;
@@ -240,16 +240,16 @@ SCENES['tcpip-capas'] = {
       f.r.style.strokeWidth = state === 'read' || state === 'new' ? 4 : 1;
     };
     const layer = (L, state) => KF.filter(f => f[3] === L).forEach(f => field(f[0], state));
-    const tok = S('g', {}, gT), tr = S('rect', { x: -62, y: -18, width: 124, height: 36, rx: 8, stroke: '#0b1220', 'stroke-width': 2 }, tok), tt = fs(txt(tok, 0, 6, '', 't'), 15);
+    const tok = S('g', {}, gT), tr = S('rect', { x: -62, y: -18, width: 124, height: 36, rx: 8, stroke: '#0b1220', 'stroke-width': 2 }, tok), tt = fs(txt(tok, 0, 6, '', 't'), 17);
     tt.style.fill = '#0b1220';
     const lane = (k, side) => KX[k] + side * (KW / 2 + 72), cy = i => KY(i) + KH / 2;
     const setTok = i => { tr.style.fill = KCOL[i]; tt.textContent = PDU[i]; };
     const put = (x, y) => tok.setAttribute('transform', `translate(${x},${y})`);
     const lit = (k, i, on) => { const r = box[k][i]; r.style.filter = on ? 'drop-shadow(0 0 8px #fbbf24)' : ''; r.style.strokeWidth = on ? 6 : 3; };
     const unlit = () => box.forEach((c, k) => c.forEach((r, i) => !(k === 1 && i < 2) && lit(k, i, false)));
-    const note = (k, s) => { empty(gN); if (!s) return; const w = Math.max(260, s.length * 8.6);
+    const note = (k, s) => { empty(gN); if (!s) return; const w = Math.max(260, s.length * 9.6);
       const b = S('g', { transform: `translate(${Math.min(1300 - w / 2 - 4, Math.max(w / 2 + 4, KX[k]))},508)` }, gN);
-      S('rect', { x: -w / 2, y: -22, width: w, height: 34, rx: 8, fill: '#0b2742', stroke: R1C.hi, 'stroke-width': 2 }, b); fs(txt(b, 0, 1, s, 't'), 15).style.fill = R1C.hi; };
+      S('rect', { x: -w / 2, y: -22, width: w, height: 34, rx: 8, fill: '#0b2742', stroke: R1C.hi, 'stroke-width': 2 }, b); fs(txt(b, 0, 2, s, 't'), 17).style.fill = R1C.hi; };
     const set = V => KF.forEach(f => field(f[0], 'on', V[f[0]]));
     let at = [lane(0, 1), cy(0)];
     const go = async (A, pts, ms) => { await A.move(tok, [at, ...pts], ms); at = pts[pts.length - 1]; };

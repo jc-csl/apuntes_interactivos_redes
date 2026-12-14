@@ -109,11 +109,17 @@ footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;color:v
 .spd{margin-left:auto;font-size:.82rem;color:var(--muted)}
 .spd select{font:inherit;border:1px solid var(--line);border-radius:4px}
 .caption{padding:12px 16px 16px}
+.player.p-zoomed{position:fixed;inset:2vh 2vw;z-index:100;margin:0;display:flex;flex-direction:column;background:var(--surface);box-shadow:0 0 0 100vmax rgba(7,26,44,.72)}
+.p-zoomed .stage{flex:1;min-height:0;display:flex}
+.p-zoomed .stage>.svg{height:100%}
+.p-zoomed .termwrap{flex:1;display:flex;flex-direction:column}
+.p-zoomed .term{flex:1;height:auto;font-size:1.35rem}
+.p-zoomed .caption{font-size:1.15rem;max-height:24vh;overflow:auto}
 .stepno{font:700 .75rem var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--accent)}
 .caption h3{margin:2px 0 6px}
-svg text{font-family:var(--f-body);fill:#e8f3fb;font-size:13px}
+svg text{font-family:var(--f-body);fill:#e8f3fb;font-size:17px}
 .t{font-weight:600}.tm{fill:#9fbad0!important;font-weight:400}
-.sm{font-size:12px}.xs{font-size:10.5px}.lg{font-size:17px}.xl{font-size:22px}
+.sm{font-size:16px}.xs{font-size:14.5px}.lg{font-size:21px}.xl{font-size:27px}
 .mono{font-family:var(--f-mono)!important}
 .halo{paint-order:stroke;stroke:var(--stage);stroke-width:4px;stroke-linejoin:round}
 svg .dev{fill:#10324f;stroke:#7a9bb8;stroke-width:2}
@@ -121,7 +127,7 @@ svg circle.halo{fill:none;stroke:#3dcc9c;stroke-width:4;opacity:0;transition:opa
 svg .pkt{stroke:var(--stage);stroke-width:1.5}
 svg .pktflap{fill:none;stroke:var(--stage);stroke-width:1.5;opacity:.5}
 svg .chip{stroke:var(--stage);stroke-width:1.5}
-svg .chiptxt{fill:var(--stage);font-size:10px;font-weight:800}
+svg .chiptxt{fill:var(--stage);font-size:12.5px;font-weight:800}
 svg .xmark{fill:#ff7070;font-size:30px;font-weight:800}
 svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 
@@ -220,7 +226,7 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 /* configuración gráfica de equipos finales y puntos de acceso (pestañas .gui de lab-red.js) */
 .lab-tabs button.gui{border-style:dashed}
 .lab-tabs button.gui::before{content:"▣ ";font-size:.85em}
-.lr-legend i.wl{border-top:3px dotted #7c3aed}
+.lr-legend i.wl{border-top:3px dotted #7c3aed}.lr-legend i.tr{border-top:7px solid #475569}
 .lr-gui{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-content:start;gap:10px;padding:10px;background:var(--surface-2);border-radius:6px;overflow:auto;flex:1;min-height:0}
 .lr-gui fieldset{border:1px solid var(--line);border-radius:8px;padding:8px 12px 10px;margin:0;background:var(--surface);display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;align-items:end}
 .lr-gui legend{font-weight:700;color:var(--accent);padding:0 6px}

@@ -86,7 +86,7 @@ SCENES.concept = {
       rPorts.push(p);
       rNames.push(S('text', { x: rpx[i], y: 80, class: 't mono sm', 'text-anchor': 'middle' }, gRt, v.sub));
       rNames[i].style.fill = v.c;
-      rIps.push(S('text', { x: rpx[i], y: 97, class: 't tm mono xs', 'text-anchor': 'middle' }, gRt, v.gw + '/24'));
+      rIps.push(S('text', { x: rpx[i], y: 97, class: 't tm mono xs', 'text-anchor': 'middle' }, gRt, v.gw)); // la máscara va en la pastilla de la red
     });
 
     // cables
@@ -121,8 +121,8 @@ SCENES.concept = {
     const pcs = [], pcCab = [];
     VL.forEach((v, i) => dx.forEach((d, j) => {
       pcCab.push(link(gCab, 0, 378, 0, 440, '#64748b', 2.5));
-      const p = pc(gPc, 0, 470, 'PC' + (i * 3 + j + 1), `${v.gw.slice(0, -1)}${11 + j}`);
-      p.ipT.style.opacity = 0; p.ipT.style.fontSize = '9.5px';
+      const p = pc(gPc, 0, 470, 'PC' + (i * 3 + j + 1), `.${11 + j}`); // la red completa va en la pastilla de abajo
+      p.ipT.style.opacity = 0;
       pcs.push({ p, i, j });
     }));
 

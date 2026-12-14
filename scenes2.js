@@ -187,7 +187,7 @@ SCENES.dot1q = {
     const segs = [
       { a: 0, n: 16, c: '#6366f1', l: 'TPID · 16 bits', v: '= 0x8100' },
       { a: 16, n: 3, c: '#ec4899', l: 'PCP · 3', v: 'prioridad 0' },
-      { a: 19, n: 1, c: '#f97316', l: 'DEI · 1', v: '0' },
+      { a: 19, n: 1, c: '#f97316', l: 'DEI · 1', v: '0', dy: 42 }, // una línea más abajo: no cabe junto a PCP
       { a: 20, n: 12, c: COL.v10, l: 'VID · 12 bits', v: '= VLAN 10' }
     ];
     // conectores desde la etiqueta hasta la barra de bits
@@ -200,8 +200,8 @@ SCENES.dot1q = {
       for (let k = 0; k < s.n; k++) {
         S('text', { x: X0 + (s.a + k) * BW + BW / 2, y: ZY + 28, class: 't mono', 'text-anchor': 'middle' }, g, bits[s.a + k]);
       }
-      const l = S('text', { x: X0 + (s.a + s.n / 2) * BW, y: ZY + 66, class: 't sm', 'text-anchor': 'middle' }, g, s.l); l.style.fill = s.c;
-      const v = S('text', { x: X0 + (s.a + s.n / 2) * BW, y: ZY + 83, class: 't tm xs', 'text-anchor': 'middle' }, g, s.v);
+      const l = S('text', { x: X0 + (s.a + s.n / 2) * BW, y: ZY + 66 + (s.dy || 0), class: 't sm', 'text-anchor': 'middle' }, g, s.l); l.style.fill = s.c;
+      const v = S('text', { x: X0 + (s.a + s.n / 2) * BW, y: ZY + 85 + (s.dy || 0), class: 't tm xs', 'text-anchor': 'middle' }, g, s.v);
       g.style.opacity = 0;
       return { g, r };
     });
@@ -278,23 +278,22 @@ SCENES.trunk = {
   ],
   build(stage, A) {
     const svg = svgStage(stage);
-    link(svg, 230, 170, 770, 170, '#64748b', 12);
+    link(svg, 250, 170, 750, 170, '#64748b', 12); // cajas más anchas: el texto de cada puerto cabe con la letra grande
     S('text', { x: 500, y: 140, class: 't sm', 'text-anchor': 'middle' }, svg, 'TRONCAL 802.1Q');
     const info = {};
-    [[90, 'SW1'], [770, 'SW2']].forEach(([x, name], k) => {
-      S('rect', { x, y: 80, width: 140, height: 180, rx: 10, class: 'dev' }, svg);
-      S('text', { x: x + 70, y: 106, class: 't lg', 'text-anchor': 'middle' }, svg, name);
-      S('text', { x: x + 70, y: 134, class: 't tm mono xs', 'text-anchor': 'middle' }, svg, 'Gi0/1: trunk');
+    [[60, 'SW1'], [750, 'SW2']].forEach(([x, name], k) => {
+      S('rect', { x, y: 80, width: 190, height: 180, rx: 10, class: 'dev' }, svg);
+      S('text', { x: x + 95, y: 110, class: 't lg', 'text-anchor': 'middle' }, svg, name);
+      S('text', { x: x + 95, y: 144, class: 't tm mono xs', 'text-anchor': 'middle' }, svg, 'Gi0/1: trunk');
       info[k + 1] = {
-        nat: S('text', { x: x + 70, y: 156, class: 't mono xs', 'text-anchor': 'middle' }, svg, 'native: 99'),
-        alw: S('text', { x: x + 70, y: 178, class: 't tm mono xs', 'text-anchor': 'middle' }, svg, 'allowed: todas')
+        nat: S('text', { x: x + 95, y: 170, class: 't mono xs', 'text-anchor': 'middle' }, svg, 'native: 99'),
+        alw: S('text', { x: x + 95, y: 196, class: 't tm mono xs', 'text-anchor': 'middle' }, svg, 'allowed: todas')
       };
       info[k + 1].nat.style.fill = COL.v99;
     });
     S('line', { x1: 0, y1: 292, x2: 1000, y2: 292, class: 'sep' }, svg);
     const lens = frameLens(svg, 350);
-    const badgeT = S('text', { x: 840, y: 290 - 8, class: 't sm', 'text-anchor': 'middle' }, svg, '');
-    badgeT.setAttribute('y', 215);
+    const badgeT = S('text', { x: 500, y: 222, class: 't', 'text-anchor': 'middle' }, svg, ''); // bajo el troncal, centrado
     const o = {
       lens, last: null,
       clear() { badgeT.textContent = ''; if (o.last) o.last.remove(); o.xs.splice(0).forEach(x => x.remove()); },
@@ -305,15 +304,15 @@ SCENES.trunk = {
       async send(vid, delay, tagged, blocked) {
         await A.sleep(delay);
         const p = packet(svg, VCOL[vid]); o.last = p;
-        p.pos(230, 170);
+        p.pos(250, 170);
         if (tagged) { o.lens.setTag(vid, VCOL[vid]); await p.tag(A, vid, VCOL[vid]); }
         if (blocked) {
-          await A.move(p.g, [[230, 170], [300, 170]], 500);
-          o.xs.push(S('text', { x: 300, y: 178, class: 'xmark', 'text-anchor': 'middle' }, svg, '✕'));
+          await A.move(p.g, [[250, 170], [320, 170]], 500);
+          o.xs.push(S('text', { x: 320, y: 180, class: 'xmark', 'text-anchor': 'middle' }, svg, '✕'));
           p.remove();
           return;
         }
-        await A.move(p.g, [[230, 170], [770, 170]], 1600);
+        await A.move(p.g, [[250, 170], [750, 170]], 1600);
         if (tagged) { await p.tag(A, null); p.remove(); }
       }
     };
@@ -407,23 +406,23 @@ SCENES.rtr = {
     link(svg, 200, 298, 420, 215, COL.v10, 4); link(svg, 800, 298, 580, 215, COL.v20, 4);
     const pcA = pc(svg, 200, 330, 'PC-A', '192.168.10.11', COL.v10);
     const pcB = pc(svg, 800, 330, 'PC-B', '192.168.20.22', COL.v20);
-    S('text', { x: 200, y: 384, class: 't tm xs', 'text-anchor': 'middle' }, svg, 'GW 192.168.10.1');
-    S('text', { x: 800, y: 384, class: 't tm xs', 'text-anchor': 'middle' }, svg, 'GW 192.168.20.1');
-    S('line', { x1: 0, y1: 396, x2: 1000, y2: 396, class: 'sep' }, svg);
+    S('text', { x: 200, y: 391, class: 't tm xs', 'text-anchor': 'middle' }, svg, 'GW 192.168.10.1');
+    S('text', { x: 800, y: 391, class: 't tm xs', 'text-anchor': 'middle' }, svg, 'GW 192.168.20.1');
+    S('line', { x1: 0, y1: 400, x2: 1000, y2: 400, class: 'sep' }, svg);
     // panel de campos
-    const locT = S('text', { x: 500, y: 418, class: 't sm', 'text-anchor': 'middle' }, svg, '');
+    const locT = S('text', { x: 500, y: 421, class: 't sm', 'text-anchor': 'middle' }, svg, '');
     const fx = { dst: 150, src: 400, tag: 650 }, fy = 428;
     const fld = {};
     const mk = (k, lbl, x, y, w) => {
-      const r = S('rect', { x, y, width: w, height: 40, rx: 5, class: 'fld' }, svg);
-      S('text', { x: x + 8, y: y + 13, class: 't tm xs' }, svg, lbl);
-      const v = S('text', { x: x + w / 2, y: y + 32, class: 't mono sm', 'text-anchor': 'middle' }, svg, '');
+      const r = S('rect', { x, y, width: w, height: 52, rx: 5, class: 'fld' }, svg);
+      S('text', { x: x + 8, y: y + 17, class: 't tm xs' }, svg, lbl);
+      const v = S('text', { x: x + w / 2, y: y + 42, class: 't mono sm', 'text-anchor': 'middle' }, svg, '');
       fld[k] = { r, v };
     };
-    mk('dst', 'MAC destino', 150, 428, 230); mk('src', 'MAC origen', 400, 428, 230); mk('tag', 'Etiqueta 802.1Q', 650, 428, 230);
-    mk('sip', 'IP origen', 150, 490, 230); mk('dip', 'IP destino', 400, 490, 230); mk('ttl', 'TTL', 650, 490, 230);
-    S('text', { x: 20, y: 452, class: 't tm xs' }, svg, 'CAPA 2');
-    S('text', { x: 20, y: 514, class: 't tm xs' }, svg, 'CAPA 3');
+    mk('dst', 'MAC destino', 150, 432, 230); mk('src', 'MAC origen', 400, 432, 230); mk('tag', 'Etiqueta 802.1Q', 650, 432, 230);
+    mk('sip', 'IP origen', 150, 494, 230); mk('dip', 'IP destino', 400, 494, 230); mk('ttl', 'TTL', 650, 494, 230);
+    S('text', { x: 20, y: 463, class: 't tm xs' }, svg, 'CAPA 2');
+    S('text', { x: 20, y: 525, class: 't tm xs' }, svg, 'CAPA 3');
     const cur = {};
     const o = {
       p: packet(svg, COL.v10), pcB,

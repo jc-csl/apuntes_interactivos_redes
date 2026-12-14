@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratorio VLAN · Simulador interactivo</title>
-<link rel="stylesheet" href="temas.css?v=20">
+<link rel="stylesheet" href="temas.css?v=21">
 <style>
 /* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
 .labbar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:4px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
@@ -126,20 +126,20 @@ pre{margin:0}
         <span><i style="background:#3b82f6"></i>VLAN 10</span><span><i style="background:#22c55e"></i>VLAN 20</span><span><i style="background:#f59e0b"></i>VLAN 30</span><span><i style="background:#a855f7"></i>VLAN 99</span><span><i style="background:#94a3b8"></i>VLAN 1</span><span><i style="background:#64748b;height:8px"></i>Troncal</span><span><i style="background:#ef4444"></i>Fallo / desajuste</span>
       </div>
     </section>
-    <section class="card ping-card">
-      <h2>Enviar un ping</h2>
-      <p class="lead">Selecciona el origen y el destino para ver el recorrido en la topología.</p>
+    <section class="card ping-card"><details class="ping-det lr-pdet" open><summary><h2>Ping y tracert</h2></summary>
+      <p class="lead">Selecciona el origen y el destino para ver el recorrido en la topología. Tracert muestra los routers que atraviesa el paquete.</p>
       <div class="row">
         <label>Desde <select id="psrc"></select></label>
         <label>Destino <select id="pdest"></select></label>
         <label>IP de destino <input type="text" id="pdst" size="16" value="192.168.10.12" aria-label="IP de destino"></label>
         <button id="pgo" class="primary">▶ Ping</button>
+        <button id="ptr">⇢ Tracert</button>
       </div>
       <div class="out" id="pout" style="margin-top:8px">Aquí verás el resultado del ping y, si falla, el diagnóstico del simulador.</div>
       <h3>Direcciones IP de los PCs (editables)</h3>
       <div class="pcs" id="pcs"></div>
       <p class="lead">Prueba PC1 → PC3 (misma VLAN) o PC1 → PC4 (entre VLAN).</p>
-    </section>
+    </details></section>
   </div>
   <div class="workspace work-row">
     <section class="card missions">
@@ -1002,6 +1002,28 @@ function doPing() {
   $('#ping-route').textContent = `Ping: ${src} (${PCS[src].ip}) → ${dst || '(sin IP de destino)'}`;
   $('#pout').innerHTML = pingOutput(src, dst, R); animate(R);
 }
+// tracert: entre VLAN el primer salto es R1 (la subinterfaz de la puerta de enlace); en la misma VLAN, solo el destino
+function traceOutput(src, dst, R) {
+  const pc = PCS[src], other = ip2n(pc.ip) && ip2n(dst) && validMask(pc.mask) && !sameNet(pc.ip, dst, pc.mask);
+  const L = [`C:\\> tracert ${dst}`, '', `Traza a la dirección ${dst} sobre un máximo de 30 saltos:`, ''], row = (k, t) => `  ${k}    &lt;1 ms    &lt;1 ms    &lt;1 ms  ${t}`;
+  const star = k => `<span class="badd">  ${k}     *        *        *     Tiempo de espera agotado para esta solicitud.</span>`;
+  let h = L.map(esc).join('\n') + '\n';
+  if (R.ok) {
+    const viaR1 = other && R.ttl === 127; // a una IP del propio R1 hay un solo salto
+    h += (viaR1 ? `<span class="okk">${row(1, esc(pc.gw) + '  (R1)')}</span>\n<span class="okk">${row(2, esc(dst))}</span>` : `<span class="okk">${row(1, esc(dst))}</span>`) + '\n\nTraza completa.';
+    h += `\n\n<span class="okk">✔ ${viaR1 ? 'Dos saltos: el paquete atraviesa R1 (enrutamiento entre VLAN).' : R.ttl === 255 ? 'Un salto: responde el propio R1.' : 'Un salto: misma VLAN, sin pasar por un router.'}</span>`;
+  } else {
+    const gwOk = other && pc.gw && sim(src, pc.gw).ok;
+    h += gwOk ? `<span class="okk">${row(1, esc(pc.gw) + '  (R1)')}</span>\n${star(2)}` : star(1);
+    if (R.why) h += `\n\n<span class="diag">🔎 Diagnóstico del simulador: ${esc(R.why)}</span>`;
+  }
+  return h;
+}
+function doTrace() {
+  const src = $('#psrc').value, dst = $('#pdst').value.trim(), R = sim(src, dst);
+  $('#ping-route').textContent = `Tracert: ${src} (${PCS[src].ip}) → ${dst || '(sin IP de destino)'}`;
+  $('#pout').innerHTML = traceOutput(src, dst, R); animate(R);
+}
 function clearPingResult() {
   $('#ping-route').textContent = 'Selecciona origen y destino para visualizar un ping.';
   $('#pout').textContent = 'Aquí verás el resultado del ping y, si falla, el diagnóstico del simulador.';
@@ -1142,7 +1164,7 @@ const MISSIONS = [
     sol: 'S1: interface gi0/1\n switchport mode trunk\nR1: interface g0/0\n no shutdown\n interface g0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.0\n interface g0/0.20\n encapsulation dot1Q 20\n ip address 192.168.20.1 255.255.255.0',
     chk: () => { const s = n => S.R1.subs[n]; return [['S1 Gi0/1 es troncal hacia el router', isTr('S1', 'Gi0/1')], ['R1 G0/0 activa (no shutdown)', !S.R1.ifs['G0/0'].shut],
       ['g0/0.10: dot1Q 10 + 192.168.10.1/24', !!s('G0/0.10') && s('G0/0.10').vid === 10 && s('G0/0.10').ip === '192.168.10.1'], ['g0/0.20: dot1Q 20 + 192.168.20.1/24', !!s('G0/0.20') && s('G0/0.20').vid === 20 && s('G0/0.20').ip === '192.168.20.1'],
-      ['PC1 alcanza su gateway 192.168.10.1', sim('PC1', '192.168.10.1').ok], ['PC1 ↔ PC4 (entre VLAN, pasando por R1)', ping2('PC1', 'PC4')]]; } },
+      ['PC1 alcanza su gateway 192.168.10.1', sim('PC1', '192.168.10.1').ok], ['PC1 ↔ PC4 (entre VLAN, pasando por R1)', ping2('PC1', 'PC4')], ['Tracert PC1 → PC4: primer salto R1 (192.168.10.1) y después PC4', (r => r.ok && r.ttl === 127)(sim('PC1', PCS.PC4.ip))]]; } },
   { t: 'Reto final: repara la red averiada', d: 'Carga el escenario averiado: la red estaba bien configurada pero alguien ha tocado 5 cosas. Usa los show de la terminal y el ping para encontrarlas y arreglarlas.', chal: true, hint: 'show vlan brief (S2), show interfaces trunk (S1 y S2), show ip interface brief y show running-config (R1), y las IP de los PCs.',
     sol: 'S2 Fa0/1 → switchport access vlan 10\nS2 Gi0/1 → switchport trunk allowed vlan add 20\nS2 Gi0/1 → switchport trunk native vlan 99\nR1 g0/0.20 → encapsulation dot1Q 20\nPC4 → gateway 192.168.20.1',
     chk: () => CHAL ? [['PC3 (S2 Fa0/1) está en la VLAN 10', P_('S2', 'Fa0/1').access === 10], ['S2 Gi0/1 permite la VLAN 20', aHas(P_('S2', 'Gi0/1').allowed, 20)], ['La VLAN nativa coincide en ambos extremos', P_('S1', 'Gi0/2').native === P_('S2', 'Gi0/1').native],
@@ -1219,7 +1241,7 @@ function initFullscreen() {
 }
 function init() {
   freshState(); initSessions(); buildTopo(); buildPcs(); initFullscreen();
-  $('#pgo').onclick = doPing; $('#pdst').addEventListener('keydown', e => { if (e.key === 'Enter') doPing(); });
+  $('#pgo').onclick = doPing; $('#ptr').onclick = doTrace; $('#pdst').addEventListener('keydown', e => { if (e.key === 'Enter') doPing(); });
   $('#pdest').onchange = drawIps;
   $('#pdst').addEventListener('input', () => { $('#pdest').value = ''; });
   $('#spd').onchange = () => { SPEED = +$('#spd').value; };
@@ -1273,6 +1295,6 @@ function selfTest() {
 document.addEventListener('DOMContentLoaded', init);
 window.LAB = { get S() { return S; }, get PCS() { return PCS; }, sim, simRtr, exec, runScript, newSes, applySolved, loadChallenge, evalMissions, MISSIONS, get DONE() { return DONE; }, refresh, resetAll, eff, animate };
 </script>
-<script src="zoom.js?v=3"></script>
+<script src="zoom.js?v=4"></script>
 </body>
 </html>

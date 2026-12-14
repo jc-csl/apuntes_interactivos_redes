@@ -358,7 +358,18 @@ console.log('show run, pistas y hostname: OK');
   assert.match(run('ssh 10.0.23.2'), /Usage: ssh -l username target/);
   run('ssh -l ssh-user 10.0.23.2'); assert.strictEqual(pcPrompt(ps), 'Password: '); run('Sanluis123'); assert.strictEqual(pcPrompt(ps), 'R3>'); run('exit');
   assert.match(run('ipconfig'), /192\.168\.1\.10/);
-  assert.match(run('tracert 192.168.3.10'), /R1[\s\S]*R2[\s\S]*R3[\s\S]*Trace complete/);
+  assert.match(run('tracert 192.168.3.10'), /1   0 ms .* 192\.168\.1\.254\n.*10\.0\.12\.2\n.*10\.0\.23\.2\n.*192\.168\.3\.10\n\nTrace complete\.\n  Saltos: R1/);
+  // tracert sin ruta de vuelta en R3: su salto sale con * y no aprueba la comprobación
+  texts.R3 = LABS.r1remoto.sol.R3.replace(/ip route 0\.0\.0\.0 .*\n/, '');
+  assert.match(run('tracert 192.168.3.10'), / 3   \*[\s\S]*R3 no puede devolver la respuesta/);
+  assert.ok(LABS.r1remoto.checks(getNet()).some(c => !c[0] && /^Tracert PC1 → SRV/.test(c[1])));
+  texts.R3 = LABS.r1remoto.sol.R3;
+  // traceroute y ping en la terminal IOS de un router
+  { const st = { text: LABS.r1remoto.sol.R1, mode: 'priv' }, cl = l => cliLine(LABS.r1remoto, 'R1', st, l, getNet).map(x => x[0]).join('\n');
+    assert.match(cl('traceroute 192.168.3.10'), /Tracing the route to 192\.168\.3\.10\n\n  1 10\.0\.12\.2 0 msec[\s\S]*  3 192\.168\.3\.10 0 msec/);
+    assert.match(cl('ping 192.168.3.253'), /!!!!!\nSuccess rate is 100 percent/);
+    assert.match(cl('ping 192.168.9.9'), /\.\.\.\.\.[\s\S]*Motivo/);
+    st.mode = 'cfg'; assert.match(cl('do traceroute 10.0.23.2'), /  2 10\.0\.23\.2/); assert.match(cl('ping 10.0.23.2'), /do ping/); }
   // 2960: no enruta
   const st = { text: '', mode: 'user' };
   for (const l of ['enable', 'conf t']) cliLine(LABS.r1remoto, 'SW3', st, l, getNet);

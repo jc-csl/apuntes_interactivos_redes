@@ -904,7 +904,7 @@ function build(lab, texts) {
   }
   const ownerOf = ip => Object.values(D).find(d => d.l3.some(i => i.ip === ip));
   // anota cada enlace entre equipos que cruza el paquete (para dibujar el enlace exacto si hay dos entre los mismos)
-  let used = [];
+  let used = [], hopRec = null; // hopRec: equipos de capa 3 por los que pasa el paquete (para tracert)
   const wrap = f => (...a) => { used = []; const r = f(...a); r.used = used; return r; };
   // ping ICMP salto a salto desde un equipo final; kind = echo (ida) o echo-reply (vuelta)
   function forward0(fromHost, dstIp, kind, srcIp) {
@@ -940,6 +940,7 @@ function build(lab, texts) {
     let ttl = 16;
     while (ttl--) {
       path.push(dev);
+      if (hopRec) hopRec.push({ dev, inIf, src });
       const d = D[dev];
       // orden de IOS: ACL de entrada · NAT fuera→dentro · enrutamiento · NAT dentro→fuera · ACL de salida
       let why = aclDrop(dev, inIf, 'in', src, dst, kind);
@@ -978,6 +979,43 @@ function build(lab, texts) {
     if (!go.ok) return { ok: false, go, why: go.why };
     const back = H[go.to] ? forward(go.to, go.src, 'echo-reply', ip) : fromDev(go.to, go.src, 'echo-reply', ip);
     return { ok: back.ok, go, back, why: back.ok ? '' : 'Falla la respuesta: ' + back.why };
+  }
+  // IP con la que sale un equipo hacia dst (la de la interfaz de salida de su ruta)
+  const srcFor = (dev, dst) => {
+    const own = D[dev].l3.find(i => i.ip === dst); if (own) return own.ip;
+    const r = routes[dev].filter(r => inNet(dst, r.net, r.len)).sort((a, b) => b.len - a.len || adOf(a) - adOf(b))[0];
+    const i = r && D[dev].l3.find(x => x.name === r.out);
+    return i ? i.ip : (D[dev].l3[0] || {}).ip;
+  };
+  // ping desde un router o switch (IOS): ida desde la IP de su interfaz de salida y vuelta
+  function pingDev(dev, ip) {
+    const src = srcFor(dev, ip), go = fromDev(dev, ip, 'echo', src);
+    if (!go.ok) return { ok: false, go, why: go.why, src };
+    const back = H[go.to] ? forward(go.to, go.src, 'echo-reply', ip) : go.to === dev ? go : fromDev(go.to, go.src, 'echo-reply', ip);
+    return { ok: back.ok, go, back, src, why: back.ok ? '' : 'Falla la respuesta: ' + back.why };
+  }
+  // tracert / traceroute: cada router del camino responde (ICMP time-exceeded) desde la IP por la que entró el paquete;
+  // esa respuesta tiene que volver al origen: si el router no sabe volver, su salto sale como * (falta la ruta de vuelta)
+  function traceRun(go, rec, ip, final, skipFirst) {
+    const hops = rec.slice(skipFirst ? 1 : 0).map(({ dev, inIf, src }) => {
+      const i = inIf && D[dev].l3.find(x => x.name === inIf), hip = i ? i.ip : srcFor(dev, src);
+      const last = go.ok && go.to === dev;
+      const b = last ? final : fromDev(dev, src, 'time-exceeded', hip);
+      return { dev, ip: last ? ip : hip, ok: b.ok, why: b.ok ? '' : b.why };
+    });
+    if (go.ok && (!hops.length || hops[hops.length - 1].dev !== go.to)) hops.push({ dev: go.to, ip, ok: final.ok, why: final.ok ? '' : final.why });
+    const bad = hops.find(h => !h.ok);
+    return { ok: go.ok && !bad, go, hops, why: !go.ok ? go.why : bad ? `${bad.dev} no puede devolver la respuesta: ${bad.why}` : '' };
+  }
+  function trace(a, ip) {
+    hopRec = [];
+    const go = forward(a, ip, 'echo'), rec = hopRec; hopRec = null;
+    return traceRun(go, rec, ip, go.ok ? pingIp(a, ip) : go, false);
+  }
+  function traceDev(dev, ip) {
+    hopRec = [];
+    const src = srcFor(dev, ip), go = fromDev(dev, ip, 'echo', src), rec = hopRec; hopRec = null;
+    return traceRun(go, rec, ip, go.ok ? pingDev(dev, ip) : go, true);
   }
 
   // DHCP: cada equipo con DHCP pide IP en su red; responde el router o SVI con un pool de esa red o, con ip helper-address, el servidor al que reenvía
@@ -1019,7 +1057,7 @@ function build(lab, texts) {
     const d = D[dev], lo = d.l3.filter(i => i.name.startsWith('Lo')), pool = lo.length ? lo : d.l3;
     return (d.cfg.ospf && d.cfg.ospf.rid) || (pool.length ? n2ip(Math.max(...pool.map(i => ip2n(i.ip)))) : '0.0.0.0');
   };
-  return { D, hosts: H, routes, adj, oAdj, trunks, ping, pingIp, forward, fromDev, neighbors, l3For, rid, serial, natLog, leases, stp, vdom,
+  return { D, hosts: H, routes, adj, oAdj, trunks, ping, pingIp, pingDev, trace, traceDev, forward, fromDev, neighbors, l3For, rid, serial, natLog, leases, stp, vdom,
     assoc: n => assoc(H[n]), ownerOf: ip => (ownerOf(ip) || {}).name, ospfOn: i => ospfOn(D[i.dev], i), ripOn: i => ripOn(D[i.dev], i) };
 }
 
@@ -1435,6 +1473,16 @@ function browse(net, host, url) {
 }
 
 /* ---------- símbolo del sistema de un PC: ipconfig, ping, tracert, nslookup, ssh, telnet; dentro de una sesión, la CLI del equipo remoto ---------- */
+// líneas de un tracert (PC, formato de Packet Tracer) o traceroute (IOS); al final, el motivo si falla
+function traceLines(t, pc) {
+  const L = [], n = k => String(k).padStart(3);
+  t.hops.forEach((h, k) => L.push(h.ok ? [pc ? `${n(k + 1)}   0 ms      0 ms      0 ms      ${h.ip}` : `${n(k + 1)} ${h.ip} 0 msec 0 msec 0 msec`, 'o']
+    : [pc ? `${n(k + 1)}   *         *         *         Request timed out.` : `${n(k + 1)}  *  *  *`, 'err']));
+  if (!t.go.ok) L.push([pc ? `${n(t.hops.length + 1)}   *         *         *         Request timed out.` : `${n(t.hops.length + 1)}  *  *  *`, 'err']);
+  L.push(t.ok ? [pc ? '\nTrace complete.' : '', 'o'] : ['  Motivo (simulador): ' + t.why, 'info']);
+  if (t.hops.length) L.push(['  Saltos: ' + t.hops.map(h => `${h.dev} (${h.ip})`).join(' → '), 'info']);
+  return L.filter(l => l[0] !== '');
+}
 const pcPrompt = ps => ps.wait ? ps.wait.prompt : ps.sess ? promptOf(ps.sess.dev, ps.sess.st) : 'C:\\>';
 const PC_HELP = 'ipconfig · ipconfig /all · ipconfig /renew · ping IP|NOMBRE · tracert IP|NOMBRE · nslookup NOMBRE · ssh -l USUARIO IP · telnet IP · exit (cierra la sesión remota)';
 // ps = { sess, wait }: estado del PC. devST(d) da el estado de la terminal del equipo remoto ({ text }): lo escrito por Telnet/SSH cambia su configuración
@@ -1496,15 +1544,14 @@ function pcLine(lab, host, ps, line, getNet, devST) {
       return out;
     }
     if (r.err) { say(`Ping request could not find host ${x}. Please check the name and try again.`, 'err'); say('  ' + r.err + (r.why ? ': ' + r.why : ''), 'info'); return out; }
-    const p = net.pingIp(host, r.ip);
-    out.ping = r.ip;
     if (c0 === 'tracert') {
+      out.trace = r.ip;
       say(`Tracing route to ${x === r.ip ? r.ip : x + ' [' + r.ip + ']'} over a maximum of 30 hops:\n`, 'o');
-      const hops = (p.go.path || []).slice(1).filter(n => lab.devices[n] ? lab.devices[n].type === 'router' || lab.devices[n].type === 'mls' : true);
-      hops.forEach((n, k) => say(`  ${k + 1}   0 ms      0 ms      0 ms      ${n}`, 'o'));
-      if (!p.ok) say(`  ${hops.length + 1}   *         *         *         Request timed out.`, 'err'); else say('\nTrace complete.', 'o');
+      traceLines(net.trace(host, r.ip), true).forEach(l => out.push(l));
       return out;
     }
+    const p = net.pingIp(host, r.ip);
+    out.ping = r.ip;
     say(`Pinging ${x === r.ip ? r.ip : x + ' [' + r.ip + ']'} with 32 bytes of data:\n`, 'o');
     for (let k = 0; k < 4; k++) say(p.ok ? `Reply from ${r.ip}: bytes=32 time<1ms TTL=${255 - (p.go.path.length - 2)}` : 'Request timed out.', p.ok ? 'o' : 'err');
     say(`\nPing statistics for ${r.ip}:\n    Packets: Sent = 4, Received = ${p.ok ? 4 : 0}, Lost = ${p.ok ? 0 : 4} (${p.ok ? 0 : 100}% loss),`, 'o');
@@ -2351,6 +2398,18 @@ function missionsOf(lab, res) {
   for (const r of res) (ms.find(m => m.m.test(r[1])) || ms[ms.length - 1]).c.push(r);
   return ms.filter(m => m.c.length).map(m => ({ ...m, done: m.c.every(c => c[0]) }));
 }
+// tracert entre parejas de equipos (lab.traces): debe llegar, responder cada salto y pasar por los mismos routers que con la solución
+const M_TRACE = { t: 'Comprueba el camino con tracert', m: /^Tracert /, d: 'Lanza tracert desde el panel de arriba (botón Tracert) o desde el símbolo del sistema de un PC; en un router, traceroute IP. Cada línea es un router del camino, con la IP de la interfaz por la que entra el paquete. Un * significa que ese router no sabe devolver la respuesta: le falta la ruta de vuelta.', hint: '! En un PC (símbolo del sistema):\ntracert 192.168.20.10\n! En un router (modo privilegiado):\ntraceroute 192.168.20.10\n! Si un salto sale con *: show ip route en ese router' };
+function traceChecks(net, lab) {
+  if (!lab._trExp) { const s = build(lab, lab.sol); lab._trExp = lab.traces.map(([a, b]) => s.trace(a, s.hosts[b].ip).hops.map(h => h.dev)); }
+  return lab.traces.map(([a, b], k) => {
+    const exp = lab._trExp[k], txt = `Tracert ${a} → ${b}: ${exp.join(' → ')}`, ip = net.hosts[b] && net.hosts[b].ip;
+    if (!ip) return [false, `${txt}: ${b} no tiene IP`];
+    const t = net.trace(a, ip), got = t.hops.map(h => h.dev);
+    if (!t.ok) return [false, `${txt}: ${t.why}`];
+    return got.join() === exp.join() ? [true, txt] : [false, `${txt}: ahora va por ${got.join(' → ')}`];
+  });
+}
 function baseChecks(net, dev, base) {
   const b = parse(base), c = net.D[dev].cfg, out = [];
   if (b.hostname) out.push([c.hostSet && c.hostname === b.hostname, `${dev}: hostname ${b.hostname}`]);
@@ -2369,7 +2428,9 @@ for (const lab of Object.values(LABS)) {
   lab.sol = Object.assign({}, lab.sol);
   lab.devices = Object.fromEntries(Object.entries(lab.devices).map(([n, d]) => { const { base, ...rest } = d; return [n, rest]; }));
   for (const [n, base] of bases) lab.sol[n] = base + (lab.sol[n] ? '\n' + lab.sol[n] : '');
-  lab.checks = net => bases.flatMap(([n, base]) => baseChecks(net, n, base)).concat(lab.endCfg ? endChecks(net, lab) : [], own(net));
+  const tr = lab.traces ? net => traceChecks(net, lab) : () => [];
+  lab.checks = net => bases.flatMap(([n, base]) => baseChecks(net, n, base)).concat(lab.endCfg ? endChecks(net, lab) : [], own(net), tr(net));
+  if (lab.traces) lab.missions = lab.missions.concat(M_TRACE);
 }
 
 /* ---------- terminal IOS (sin DOM, para poder probarla): modos user > priv # config (config-if)... ---------- */
@@ -2438,7 +2499,23 @@ function cliLine(lab, dev, st, line, getNet) {
     if (cfgMode && t[0] !== 'do') { bad('En modo configuración: do show …'); return out; }
     say(runShow(getNet(), lab, dev, line.trim().replace(/^do\s+/i, ''), st.text), 'o'); return out;
   }
-  if (is(ex[0], 'ping', 2) || is(ex[0], 'traceroute', 3)) { say('El ping se lanza desde un PC: usa el panel «Enviar un ping».', 'info'); return out; }
+  if ((is(ex[0], 'ping', 2) || is(ex[0], 'traceroute', 3)) && (st.mode === 'user' || st.mode === 'priv' || t[0] === 'do')) {
+    const ip = ex[1];
+    if (!ip || ip2n(ip) === null) { say(ip ? '% Unrecognized host or address, or protocol not running.' : '% Incomplete command.', 'err'); return out; }
+    const net = getNet();
+    if (is(ex[0], 'ping', 2)) {
+      const p = net.pingDev(dev, ip);
+      say(`Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ${ip}, timeout is 2 seconds:\n${p.ok ? '!!!!!' : '.....'}\n` + (p.ok ? 'Success rate is 100 percent (5/5), round-trip min/avg/max = 0/0/1 ms' : 'Success rate is 0 percent (0/5)'), 'o');
+      if (!p.ok) say('  Motivo (simulador): ' + p.why, 'info');
+      out.ping = { dev, ip };
+    } else {
+      say(`Type escape sequence to abort.\nTracing the route to ${ip}\n`, 'o');
+      traceLines(net.traceDev(dev, ip), false).forEach(l => out.push(l));
+      out.trace = { dev, ip };
+    }
+    return out;
+  }
+  if (cfgMode && (is(t[0], 'ping', 2) || is(t[0], 'traceroute', 3))) { bad('En modo configuración: do ' + t[0] + ' …'); return out; }
   if (is(ex[0], 'write', 2) || is(ex[0], 'copy', 2)) { say('Building configuration...\n[OK]'); return out; }
   if (st.mode === 'user') {
     if (is(t[0], 'enable', 2)) st.mode = 'priv';
@@ -2527,12 +2604,12 @@ function mount(el, id) {
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
         <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}${hasWl ? '<span><i class="wl"></i>Wi-Fi</span>' : ''}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
-      <section class="lr-card"><h3>Enviar un ping</h3>
+      <section class="lr-card lr-pcard"><details class="lr-pdet" open><summary><h3>Ping y tracert</h3></summary>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
-          <button type="button" class="btn primary" data-a="ping">▶ Ping</button></div>
-        <pre class="lr-pout" aria-live="polite">Elige origen y destino y pulsa Ping: verás el camino de ida y vuelta en la red.</pre>
-        <table class="lr-hosts"></table></section>
+          <button type="button" class="btn primary" data-a="ping">▶ Ping</button><button type="button" class="btn" data-a="trace">⇢ Tracert</button></div>
+        <pre class="lr-pout" aria-live="polite">Elige origen y destino y pulsa Ping (camino de ida y vuelta) o Tracert (routers que atraviesa, salto a salto).</pre>
+        <table class="lr-hosts"></table></details></section>
     </div>
     <div class="lr-row lr-bottom">
       <section class="lr-card"><div class="lr-head"><h3>Misiones</h3><span class="lr-count"></span></div>
@@ -2605,9 +2682,21 @@ function mount(el, id) {
     drawMissions(); drawTopo($('.lab-topo'), lab, path, net);
   }
   // el último ping se repite al cambiar la configuración: así se ve cómo cambia el recorrido (por ejemplo, con ip ospf cost)
+  // last = [origen (equipo final o router), destino (equipo final o IP), 'ping' | 'trace']
   function showPing() {
-    const [a, b] = last, ip = lab.hosts[b] ? net.hosts[b].ip : b, q = path = ip ? net.pingIp(a, ip) : net.ping(a, b);
-    $('.lr-pout').innerHTML = `${a}> ping ${ip || b}\n` + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
+    const [a, b, mode] = last, dev = !lab.hosts[a], ip = lab.hosts[b] ? net.hosts[b].ip : b, po = $('.lr-pout');
+    const head = `${a}${dev ? '#' : '>'} ${mode === 'trace' ? (dev ? 'traceroute' : 'tracert') : 'ping'} ${ip || b}\n`;
+    if (mode === 'trace') {
+      if (!ip) { path = null; po.innerHTML = esc(head) + `<span class="badd">${esc(b)} no tiene dirección IP</span>`; return; }
+      const t = dev ? net.traceDev(a, ip) : net.trace(a, ip);
+      path = { ok: t.ok, go: t.go, back: t.go, hops: t.hops };
+      po.innerHTML = esc(head) + t.hops.map((h, k) => `<span class="${h.ok ? 'okk' : 'badd'}">${String(k + 1).padStart(2)}  ${h.ok ? esc(h.ip.padEnd(15)) : '*  *  *        '}</span>  ${esc(h.dev)}`).join('\n')
+        + (t.go.ok ? '' : `\n<span class="badd">${String(t.hops.length + 1).padStart(2)}  *  *  *</span>`)
+        + (t.ok ? '\n<span class="okk">Trace complete.</span>' : `\n <span class="diag">${esc(t.why)}</span>`);
+      return;
+    }
+    const q = path = dev ? net.pingDev(a, ip) : ip ? net.pingIp(a, ip) : net.ping(a, b);
+    po.innerHTML = esc(head) + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
       : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
   }
   function drawMissions() {
@@ -2645,13 +2734,16 @@ function mount(el, id) {
       const out = pcLine(lab, cur, ps, line, () => net, d => ST[d]);
       out.forEach(([x, c]) => print(cur, x, c));
       if (out.changed) { save(); refresh(); }
-      if (out.ping) { last = [cur, out.ping]; showPing(); drawTopo($('.lab-topo'), lab, path, net); }
+      if (out.ping || out.trace) { last = [cur, out.ping || out.trace, out.trace ? 'trace' : 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); }
       renderTerm(); return;
     }
     print(cur, prompt() + ' ' + line, 'echo');
     if (line.trim()) { st.hist.push(line); st.hi = st.hist.length; }
-    for (const [x, c] of cliLine(lab, cur, st, line, () => net)) print(cur, x, c);
+    const res = cliLine(lab, cur, st, line, () => net);
+    for (const [x, c] of res) print(cur, x, c);
     if (st.text !== before) { save(); refresh(); }
+    const pr = res.ping || res.trace; // ping o traceroute desde el router: también en el panel y en la topología
+    if (pr) { last = [cur, pr.ip, res.trace ? 'trace' : 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); }
     renderTerm();
   }
   input.onkeydown = e => {
@@ -2667,9 +2759,8 @@ function mount(el, id) {
   };
   screen.onclick = () => input.focus();
   el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); if (!gui.includes(cur) || isHost(cur)) input.focus(); });
-  $('[data-a=ping]').onclick = () => {
-    last = [selA.value, selB.value]; showPing(); drawTopo($('.lab-topo'), lab, path, net);
-  };
+  $('[data-a=ping]').onclick = () => { last = [selA.value, selB.value, 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); };
+  $('[data-a=trace]').onclick = () => { last = [selA.value, selB.value, 'trace']; showPing(); drawTopo($('.lab-topo'), lab, path, net); };
   $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Solución completa' : 'Ocultar solución'; };
   $('[data-a=apply]').onclick = () => {
     all.filter(d => lab.sol[d]).forEach(d => { ST[d].text = lab.sol[d]; ST[d].mode = 'priv'; if (devs.includes(d)) print(d, '! Solución aplicada: compruébala con show running-config', 'lab'); });
@@ -2701,7 +2792,7 @@ function drawTopo(box, lab, q, net) {
   const NSs = 'http://www.w3.org/2000/svg';
   const mk = (tag, a, p, txt) => { const e = document.createElementNS(NSs, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; p.appendChild(e); return e; };
   box.innerHTML = '';
-  const go = q ? q.go.path : null, back = q && q.ok ? q.back.path : null;
+  const go = q ? q.go.path : null, back = q && q.ok && !q.hops ? q.back.path : null;
   const backOwn = !!back && pathTxt(back) !== pathTxt(go.slice().reverse());
   const pos = n => lab.devices[n] || lab.hosts[n];
   const P = Object.values(lab.devices).concat(Object.values(lab.hosts)).map(d => [d.x, d.y]).concat((lab.labels || []).map(([x, y]) => [x, y]));
@@ -2807,7 +2898,12 @@ function drawTopo(box, lab, q, net) {
     svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, g, t));
   }
   if (q) {
-    mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:' + (q.ok ? '#0b8763' : '#c62828') }, svg, (back && !backOwn ? 'Ida y vuelta: ' : 'Ida: ') + pathTxt(go) + (q.ok ? '' : '  ✗ falla'));
+    mk('text', { x: x0 + 14, y: y0 + 28, class: 't sm', style: 'fill:' + (q.ok ? '#0b8763' : '#c62828') }, svg, q.hops ? 'Tracert: ' + q.hops.map((h, k) => `${k + 1} ${h.dev}`).join(' → ') + (q.ok ? '' : '  ✗ falla')
+      : (back && !backOwn ? 'Ida y vuelta: ' : 'Ida: ') + pathTxt(go) + (q.ok ? '' : '  ✗ falla'));
+    // tracert: número de salto junto a cada equipo que responde (rojo si su respuesta no vuelve)
+    if (q.hops) q.hops.forEach((h, k) => { const P = pos(h.dev); if (!P) return;
+      mk('circle', { cx: P.x - 34, cy: P.y - 34, r: 17, fill: h.ok ? '#0b8763' : '#c62828', stroke: '#fff', 'stroke-width': 3 }, svg);
+      mk('text', { x: P.x - 34, y: P.y - 27, 'text-anchor': 'middle', class: 't', style: 'fill:#fff;font-size:20px' }, svg, h.ok ? k + 1 : '*'); });
     if (backOwn) mk('text', { x: x0 + 14, y: y0 + 60, class: 't sm', style: 'fill:#d9700a' }, svg, 'Vuelta: ' + pathTxt(back));
     if (!q.ok) { const P = pos(go[go.length - 1]); mk('text', { x: P.x + 26, y: P.y - 26, class: 't', style: 'fill:#c62828' }, svg, '✗'); }
   }

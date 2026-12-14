@@ -8,6 +8,10 @@
     const row = btn.closest('.lab-red, main');
     on = row.classList.toggle('term-zoomed', on);
     btn.textContent = on ? '✕ Reducir terminal' : '⛶ Ampliar terminal'; btn.setAttribute('aria-pressed', on);
+    // con la terminal ampliada falta sitio arriba: el panel de ping y tracert se pliega (desplegable) y al reducir vuelve como estaba
+    row.querySelectorAll('details.lr-pdet, details.ping-det').forEach(d => {
+      if (on) { d.dataset.wasOpen = d.open; d.open = false; } else if (d.dataset.wasOpen !== undefined) { d.open = d.dataset.wasOpen === 'true'; delete d.dataset.wasOpen; }
+    });
     const inp = row.querySelector('input'); if (inp) inp.focus();
   };
   const toggle = box => { const on = box.classList.toggle('zoomed'); box.setAttribute('aria-expanded', on); };

@@ -52,7 +52,7 @@ function newCfg() {
 }
 function iface(cfg, name) {
   return cfg.ifs[name] || (cfg.ifs[name] = { name, ip: null, len: null, shut: null, noSw: false, mode: null, vlan: 1, cost: null, bw: null, encap: false, allowed: null,
-    encapS: null, clock: null, ppp: null, papSent: null, aclIn: null, aclOut: null, nat: null, helper: null, dhcpCl: false, dot1q: null,
+    encapS: null, clock: null, ppp: null, papSent: null, aclIn: null, aclOut: null, nat: null, helper: null, dhcpCl: false, dot1q: null, dot1qNat: false, native: null, noneg: false,
     ps: null, chan: null, portfast: false, bpdu: false, hsrp: null });
 }
 // interfaces pasivas: admite "passive-interface default" y las excepciones "no passive-interface X"
@@ -393,14 +393,24 @@ function parse(text) {
       if (is(t[2], 'mode', 2)) return all(i => { i.mode = null; });
       if (is(t[2], 'trunk', 2) && is(t[3], 'encapsulation', 2)) return all(i => { i.encap = false; });
       if (is(t[2], 'trunk', 2) && is(t[3], 'allowed', 2)) return all(i => { i.allowed = null; });
-      if (is(t[2], 'trunk', 2) || is(t[2], 'nonegotiate', 3)) return true;
+      if (is(t[2], 'trunk', 2) && is(t[3], 'native', 2)) return all(i => { i.native = null; });
+      if (is(t[2], 'nonegotiate', 3)) return all(i => { i.noneg = false; });
+      if (is(t[2], 'trunk', 2)) return true;
       return false;
     }
     if (is(t[0], 'switchport', 2)) {
       if (t.length === 1) return all(i => { i.noSw = false; });
       if (is(t[1], 'mode', 2) && is(t[2], 'access', 2)) return all(i => { i.mode = 'access'; });
       if (is(t[1], 'mode', 2) && is(t[2], 'trunk', 2)) return all(i => { i.mode = 'trunk'; });
-      if (is(t[1], 'mode', 2) && is(t[2], 'dynamic', 2)) return all(i => { i.mode = 'dynamic'; });
+      if (is(t[1], 'mode', 2) && is(t[2], 'dynamic', 2)) {
+        if (cur.some(i => i.noneg)) { cfg.warn.push("Command rejected: Conflict between 'nonegotiate' and 'dynamic' status." + ' (antes: no switchport nonegotiate)'); return true; }
+        return all(i => { i.mode = is(t[3], 'desirable', 1) ? 'desirable' : 'dynamic'; });
+      }
+      if (is(t[1], 'nonegotiate', 3)) {
+        if (cur.some(i => i.mode !== 'access' && i.mode !== 'trunk')) { cfg.warn.push("Command rejected: Conflict between 'nonegotiate' and 'dynamic' status." + ' (antes: switchport mode trunk o access)'); return true; }
+        return all(i => { i.noneg = true; });
+      }
+      if (is(t[1], 'trunk', 2) && is(t[2], 'native', 2) && is(t[3], 'vlan', 2) && +t[4] >= 1 && +t[4] <= 4094) return all(i => { i.native = +t[4]; });
       if (is(t[1], 'access', 2) && is(t[2], 'vlan', 2) && +t[3]) return all(i => { i.vlan = +t[3]; });
       if (is(t[1], 'trunk', 2) && is(t[2], 'encapsulation', 2) && is(t[3], 'dot1q', 2)) return all(i => { i.encap = true; });
       if (is(t[1], 'trunk', 2) && is(t[2], 'allowed', 2) && is(t[3], 'vlan', 2) && t[4]) {
@@ -417,7 +427,7 @@ function parse(text) {
           else i.allowed = new Set(vs);
         });
       }
-      if (is(t[1], 'trunk', 2) || is(t[1], 'nonegotiate', 3)) return true;
+      if (is(t[1], 'trunk', 2)) return true;
       return false;
     }
     if (t[0] === 'ip' && is(t[1], 'ospf', 2) && is(t[2], 'cost', 2) && +t[3]) return all(i => { i.cost = +t[3]; });
@@ -430,7 +440,7 @@ function parse(text) {
     const all = f => { cur.forEach(f); return true; }, no = t[0] === 'no', w = no ? t.slice(1) : t, W = no ? T.slice(1) : T;
     if (is(w[0], 'encapsulation', 3)) {
       if (/^(ppp|hdlc)$/.test(w[1] || '')) return all(i => { i.encapS = no ? null : w[1]; });
-      if (is(w[1], 'dot1q', 2) && (no || +w[2])) return all(i => { i.dot1q = no ? null : +w[2]; });
+      if (is(w[1], 'dot1q', 2) && (no || +w[2])) return all(i => { i.dot1q = no ? null : +w[2]; i.dot1qNat = !no && is(w[3], 'native', 2); });
       return null;
     }
     if (is(w[0], 'clock', 2) && is(w[1], 'rate', 2)) { if (!no && !+w[2]) return false; return all(i => { i.clock = no ? null : +w[2]; }); }
@@ -617,14 +627,23 @@ function build(lab, texts) {
   // troncal: switchport mode trunk (en el 3560 con encapsulation dot1q antes); un 2960 en dynamic auto se hace troncal frente a un trunk (DTP)
   const wantsTrunk = (dev, port) => { const i = portIf(dev, port); return swKind(dev) && !i.noSw && i.mode === 'trunk' && i.shut !== true && (D[dev].type !== 'mls' || i.encap); };
   const autoTrunk = (dev, port) => { const i = portIf(dev, port); return D[dev].type === 'switch' && (!i.mode || i.mode === 'dynamic') && i.shut !== true; };
-  const trunks = lab.links.filter(([a, pa, b, pb]) => swKind(a) && swKind(b) && ((wantsTrunk(a, pa) && (wantsTrunk(b, pb) || autoTrunk(b, pb))) || (autoTrunk(a, pa) && wantsTrunk(b, pb))));
+  // dynamic desirable propone el troncal; con switchport nonegotiate el puerto trunk no envía DTP y un dynamic auto no lo acepta
+  const desir = (dev, port) => { const i = portIf(dev, port); return D[dev].type === 'switch' && i.mode === 'desirable' && i.shut !== true; };
+  const asks = (dev, port) => (wantsTrunk(dev, port) && !portIf(dev, port).noneg) || desir(dev, port);
+  const dtpEnd = (dev, port) => autoTrunk(dev, port) || desir(dev, port);
+  const trunks = lab.links.filter(([a, pa, b, pb]) => swKind(a) && swKind(b)
+    && ((wantsTrunk(a, pa) && wantsTrunk(b, pb)) || (asks(a, pa) && (wantsTrunk(b, pb) || dtpEnd(b, pb))) || (asks(b, pb) && (wantsTrunk(a, pa) || dtpEnd(a, pa)))));
+  const isTrunk = (dev, port) => wantsTrunk(dev, port) || trunks.some(([a, pa, b, pb]) => (a === dev && pa === port) || (b === dev && pb === port));
+  const nativeOf = (dev, port) => portIf(dev, port).native || 1;
   const carries = (dev, port, v) => { const i = portIf(dev, port); return D[dev].cfg.vlans.has(v) && (!i.allowed || i.allowed.has(v)); };
-  const accessIn = (dev, port, v) => swKind(dev) && !portIf(dev, port).noSw && upPort(dev, port) && !wantsTrunk(dev, port) && accessVlan(D[dev].cfg, port) === v;
+  // VLAN nativa distinta en los dos extremos (CDP avisa). Simplificación: esas VLAN nativas no cruzan el troncal; las etiquetadas sí
+  const natOk = ([a, pa, b, pb], v) => nativeOf(a, pa) === nativeOf(b, pb) || (v !== nativeOf(a, pa) && v !== nativeOf(b, pb));
+  const accessIn = (dev, port, v) => swKind(dev) && !portIf(dev, port).noSw && upPort(dev, port) && !isTrunk(dev, port) && accessVlan(D[dev].cfg, port) === v;
   // enlaces entre switches que llevan la VLAN v: troncal que la permite o puertos access en la misma VLAN por los dos lados
   const l2Links = v => lab.links.filter(l => {
     const [a, pa, b, pb] = l;
     if (!swKind(a) || !swKind(b) || !D[a].cfg.vlans.has(v) || !D[b].cfg.vlans.has(v)) return false;
-    return trunks.includes(l) ? carries(a, pa, v) && carries(b, pb, v) : accessIn(a, pa, v) && accessIn(b, pb, v);
+    return trunks.includes(l) ? carries(a, pa, v) && carries(b, pb, v) && natOk(l, v) : accessIn(a, pa, v) && accessIn(b, pb, v);
   });
   // STP (PVST, 802.1D): por VLAN, raíz = menor (prioridad + VLAN, MAC); coste Fa 19, Gi 4; puerto raíz, designado o bloqueado (Altn)
   const STP = {};
@@ -691,8 +710,15 @@ function build(lab, texts) {
   // puertos de capa 3 (router o puerto no switchport) conectados a un dominio de capa 2
   function attach(dom, v) {
     const out = [];
-    for (const [a, pa, b, pb] of lab.links) for (const [s, ps, t, pt] of [[a, pa, b, pb], [b, pb, a, pa]])
-      if (s in dom && l3Port(t, pt) && (D[s].type === 'ap' || accessIn(s, ps, v))) out.push({ dev: t, port: pt, sw: s });
+    for (const [a, pa, b, pb] of lab.links) for (const [s, ps, t, pt] of [[a, pa, b, pb], [b, pb, a, pa]]) {
+      if (!(s in dom) || !l3Port(t, pt)) continue;
+      if (D[s].type === 'ap' || accessIn(s, ps, v)) out.push({ dev: t, port: pt, sw: s });
+      else if (D[t].type === 'router' && wantsTrunk(s, ps) && carries(s, ps, v)) { // router-on-a-stick: la nativa va sin etiqueta (puerto físico o dot1Q N native); el resto, a la subinterfaz dot1Q v
+        const nat = nativeOf(s, ps) === v;
+        if (nat) out.push({ dev: t, port: pt, sw: s });
+        for (const i of Object.values(D[t].cfg.ifs)) if (i.name.startsWith(pt + '.') && i.dot1q === v && i.dot1qNat === nat) out.push({ dev: t, port: i.name, sw: s });
+      }
+    }
     return out;
   }
   // una VLAN está activa en un switch si algún puerto conectado está en ella (access o troncal que la lleva)
@@ -716,7 +742,8 @@ function build(lab, texts) {
     for (const i of Object.values(c.ifs)) {
       if (!i.ip) continue;
       let up;
-      if (d.type === 'router') up = i.shut === false;
+      if (d.type === 'router' && i.name.includes('.')) up = i.shut !== true && !!i.dot1q && (c.ifs[i.name.split('.')[0]] || {}).shut === false; // subinterfaz: activa si lo está la física
+      else if (d.type === 'router') up = i.shut === false;
       else if (i.name.startsWith('Vlan')) { const v = +i.name.slice(4); up = i.shut === false && c.vlans.has(v) && vlanUp(d.name, v); }
       else up = d.type === 'mls' && i.noSw && i.shut !== true;
       if (!up) continue;
@@ -1116,8 +1143,8 @@ function showIpIntBrief(net, lab, dev) {
   const L = [pad('Interface', 23) + pad('IP-Address', 16) + 'OK? Method ' + pad('Status', 22) + 'Protocol'];
   for (const n of names) {
     const c = d.cfg.ifs[n] || {}, l3 = d.l3.find(i => i.name === n);
-    const admin = d.type === 'router' || n.startsWith('Vlan') ? c.shut !== false : c.shut === true;
-    const ser = net.serial[dev + '|' + n], lineUp = l3 ? true : !admin && (n.startsWith('Vlan') ? false : wired.has(n));
+    const sub = n.includes('.'), admin = sub ? c.shut === true : d.type === 'router' || n.startsWith('Vlan') ? c.shut !== false : c.shut === true;
+    const ser = net.serial[dev + '|' + n], lineUp = l3 ? true : !admin && (n.startsWith('Vlan') ? false : sub ? (d.cfg.ifs[n.split('.')[0]] || {}).shut === false : wired.has(n));
     const up = lineUp && (!ser || ser === 'up'); // serie: línea up pero protocolo down si falla PPP/HDLC
     const st = admin ? 'administratively down' : lineUp ? 'up' : 'down';
     L.push(pad(ifLong(n), 23) + pad(c.ip || (c.dhcpCl ? 'unassigned' : 'unassigned'), 16) + 'YES ' + pad(c.dhcpCl ? 'DHCP' : c.ip ? 'manual' : 'unset', 7) + pad(st, 22) + (up ? 'up' : 'down'));
@@ -1149,7 +1176,7 @@ function showVlan(net, lab, dev) {
   const ports = [...new Set([...portsOf(lab, dev), ...Object.keys(d.cfg.ifs)])].filter(n => /^(Fa|Gi)/.test(n)).sort(byIf);
   const L = [pad('VLAN', 5) + pad('Name', 33) + pad('Status', 10) + 'Ports', '---- -------------------------------- --------- -------------------------------'];
   for (const v of [...d.cfg.vlans].sort((a, b) => a - b)) {
-    const ps = ports.filter(n => { const c = d.cfg.ifs[n] || {}; return !c.noSw && c.mode !== 'trunk' && (c.vlan || 1) === v; });
+    const ps = ports.filter(n => { const c = d.cfg.ifs[n] || {}; return !c.noSw && c.mode !== 'trunk' && !net.trunks.some(([a, pa, b, pb]) => (a === dev && pa === n) || (b === dev && pb === n)) && (c.vlan || 1) === v; });
     L.push(pad(v, 5) + pad(d.cfg.vlanNames[v] || (v === 1 ? 'default' : 'VLAN' + String(v).padStart(4, '0')), 33) + pad('active', 10) + ps.join(', '));
   }
   return L.join('\n');
@@ -1157,14 +1184,16 @@ function showVlan(net, lab, dev) {
 function showTrunk(net, dev) {
   const d = net.D[dev];
   if (d.type === 'router') return '% Invalid input detected: show interfaces trunk es un comando de switch';
-  const tr = Object.values(d.cfg.ifs).filter(i => i.mode === 'trunk' && !i.noSw).sort((a, b) => byIf(a.name, b.name));
+  const peer = n => net.trunks.map(([a, pa, b, pb]) => a === dev && pa === n ? [b, pb] : b === dev && pb === n ? [a, pa] : null).find(Boolean);
+  const tr = Object.values(d.cfg.ifs).filter(i => !i.noSw && (i.mode === 'trunk' || peer(i.name))).sort((a, b) => byIf(a.name, b.name));
   if (!tr.length) return '';
-  const on = n => net.trunks.some(([a, pa, b, pb]) => (a === dev && pa === n) || (b === dev && pb === n));
+  const nat = (x, n) => (net.D[x].cfg.ifs[n] || {}).native || 1, mode = i => i.mode === 'trunk' ? 'on' : i.mode === 'desirable' ? 'desirable' : 'auto';
   const L = ['Port        Mode         Encapsulation  Status        Native vlan'];
-  tr.forEach(i => L.push(pad(i.name, 12) + pad('on', 13) + pad(i.encap ? '802.1q' : '(falta dot1q)', 15) + pad(on(i.name) ? 'trunking' : 'not-trunking', 14) + '1'));
+  tr.forEach(i => L.push(pad(i.name, 12) + pad(mode(i), 13) + pad(i.encap || d.type === 'switch' ? '802.1q' : '(falta dot1q)', 15) + pad(peer(i.name) || i.mode === 'trunk' && i.shut !== true ? 'trunking' : 'not-trunking', 14) + (i.native || 1)));
   const list = s => { if (!s) return '1-4094'; const v = [...s].sort((a, b) => a - b), out = []; for (let k = 0; k < v.length; k++) { let j = k; while (v[j + 1] === v[j] + 1) j++; out.push(j > k ? `${v[k]}-${v[j]}` : `${v[k]}`); k = j; } return out.join(',') || 'none'; };
   L.push('', 'Port        Vlans allowed on trunk'); tr.forEach(i => L.push(pad(i.name, 12) + list(i.allowed)));
   L.push('', 'Port        Vlans allowed and active in management domain'); tr.forEach(i => L.push(pad(i.name, 12) + list(new Set([...d.cfg.vlans].filter(v => !i.allowed || i.allowed.has(v))))));
+  for (const i of tr) { const p = peer(i.name); if (p && nat(dev, i.name) !== nat(...p)) L.push('', `%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on ${ifLong(i.name)} (${nat(dev, i.name)}), with ${p[0]} ${ifLong(p[1])} (${nat(...p)}).`); }
   return L.join('\n');
 }
 // show interfaces X switchport: modo administrativo (lo escrito) y operativo (sin modo, el puerto hacia un PC funciona como access)
@@ -1174,9 +1203,10 @@ function showSwitchport(net, dev, n) {
   const i = c.ifs[n] || { mode: null, vlan: 1, noSw: false, encap: false, allowed: null };
   if (i.noSw) return `Name: ${n}\nSwitchport: Disabled`;
   const nm = v => !c.vlans.has(v) ? 'Inactive' : c.vlanNames[v] || (v === 1 ? 'default' : 'VLAN' + String(v).padStart(4, '0'));
-  return [`Name: ${n}`, 'Switchport: Enabled', `Administrative Mode: ${i.mode === 'trunk' ? 'trunk' : i.mode === 'access' ? 'static access' : 'dynamic auto'}`,
-    `Operational Mode: ${i.mode === 'trunk' ? 'trunk' : 'static access'}`, `Administrative Trunking Encapsulation: ${i.encap ? 'dot1q' : 'negotiate'}`,
-    `Access Mode VLAN: ${i.vlan} (${nm(i.vlan)})`, 'Trunking Native Mode VLAN: 1 (default)', `Trunking VLANs Enabled: ${i.allowed ? [...i.allowed].sort((a, b) => a - b).join(',') : 'ALL'}`].join('\n');
+  const on = i.mode === 'trunk' || net.trunks.some(([a, pa, b, pb]) => (a === dev && pa === n) || (b === dev && pb === n)), nv = i.native || 1;
+  return [`Name: ${n}`, 'Switchport: Enabled', `Administrative Mode: ${i.mode === 'trunk' ? 'trunk' : i.mode === 'access' ? 'static access' : i.mode === 'desirable' ? 'dynamic desirable' : 'dynamic auto'}`,
+    `Operational Mode: ${on ? 'trunk' : 'static access'}`, `Administrative Trunking Encapsulation: ${i.encap || d.type === 'switch' ? 'dot1q' : 'negotiate'}`, `Negotiation of Trunking: ${i.noneg ? 'Off' : 'On'}`,
+    `Access Mode VLAN: ${i.vlan} (${nm(i.vlan)})`, `Trunking Native Mode VLAN: ${nv} (${nv === 1 ? 'default' : nm(nv)})`, `Trunking VLANs Enabled: ${i.allowed ? [...i.allowed].sort((a, b) => a - b).join(',') || 'NONE' : 'ALL'}`].join('\n');
 }
 function showOspf(net, dev) {
   const o = net.D[dev].cfg.ospf;
@@ -1213,7 +1243,7 @@ function runningConfig(lab, dev, text, plain) {
     const svi = i.name.startsWith('Vlan'), l3 = !sw || svi || i.noSw, sub = i.name.includes('.');
     sep(); add('interface ' + ifLong(i.name));
     (i.extra || []).filter(l => /^desc/i.test(l)).forEach(l => add(' ' + l));
-    if (i.dot1q) add(' encapsulation dot1Q ' + i.dot1q);
+    if (i.dot1q) add(' encapsulation dot1Q ' + i.dot1q + (i.dot1qNat ? ' native' : ''));
     if (sw && !svi && i.noSw) add(' no switchport');
     if (i.ip) add(` ip address ${i.ip} ${mask(i.len)}`); else if (i.dhcpCl) add(' ip address dhcp'); else if (l3 && !plain) add(' no ip address');
     if (i.helper) add(' ip helper-address ' + i.helper);
@@ -1231,9 +1261,11 @@ function runningConfig(lab, dev, text, plain) {
     if (i.clock) add(' clock rate ' + i.clock);
     if (sw && !l3) {
       if (i.encap) add(' switchport trunk encapsulation dot1q');
-      if (i.allowed) add(' switchport trunk allowed vlan ' + ([...i.allowed].sort((a, b) => a - b).join(',') || 'none'));
       if (i.vlan !== 1) add(' switchport access vlan ' + i.vlan);
-      if (i.mode && i.mode !== 'dynamic') add(' switchport mode ' + i.mode);
+      if (i.native) add(' switchport trunk native vlan ' + i.native);
+      if (i.allowed) add(' switchport trunk allowed vlan ' + ([...i.allowed].sort((a, b) => a - b).join(',') || 'none'));
+      if (i.mode && i.mode !== 'dynamic') add(' switchport mode ' + (i.mode === 'desirable' ? 'dynamic desirable' : i.mode));
+      if (i.noneg) add(' switchport nonegotiate');
       if (i.ps) { const P = i.ps; if (P.max !== 1) add(' switchport port-security maximum ' + P.max); if (P.violation !== 'shutdown') add(' switchport port-security violation ' + P.violation);
         if (P.sticky) add(' switchport port-security mac-address sticky'); P.macs.forEach(m => add(' switchport port-security mac-address ' + m)); if (P.on) add(' switchport port-security'); }
       if (i.chan) add(` channel-group ${i.chan.n} mode ${i.chan.mode}`);
@@ -1675,6 +1707,33 @@ const vRoute = (r, pfx, nh, cmd) => [r, cmd || 'show ip route', net => { const [
   `${pfx === '0.0.0.0/0' ? 'S* 0.0.0.0/0 (Gateway of last resort)' : pfx}${nh ? ' via ' + nh : ''}`];
 const pathTxt = p => p.join(' → ');
 
+/* ---------- laboratorio VLAN (reto 2): dos 2960 con troncal y router-on-a-stick, y su versión averiada ---------- */
+const VLAN_SW = 'vlan 10\n name VENTAS\nvlan 20\n name ADMIN\nvlan 99\n name NATIVA\ninterface fa0/1\n switchport mode access\n switchport access vlan 10\ninterface fa0/2\n switchport mode access\n switchport access vlan 20';
+const VLAN_TR = (p, nat = 99, allow = '10,20,99') => `interface ${p}\n switchport mode trunk${nat ? '\n switchport trunk native vlan ' + nat : ''}\n switchport trunk allowed vlan ${allow}`;
+const VLAN_R1 = (v20 = 20) => `interface gi0/0\n no shutdown\ninterface gi0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.0\ninterface gi0/0.20\n encapsulation dot1Q ${v20}\n ip address 192.168.20.1 255.255.255.0`;
+const VLAN_DEV = () => ({ S1: { type: 'switch', x: 320, y: 280 }, S2: { type: 'switch', x: 740, y: 280 }, R1: { type: 'router', x: 320, y: 70 } });
+const VLAN_PCS = { PC1: ['S1', 'Fa0/1', '192.168.10.11'], PC2: ['S1', 'Fa0/2', '192.168.20.11'], PC3: ['S2', 'Fa0/1', '192.168.10.12'], PC4: ['S2', 'Fa0/2', '192.168.20.12'] };
+const VLAN_X = { PC1: 180, PC2: 440, PC3: 620, PC4: 880 };
+const vlanHosts = withIp => Object.fromEntries(Object.entries(VLAN_PCS).map(([n, [s, p, ip]]) => [n, Object.assign({ kind: 'pc', x: VLAN_X[n], y: 470, at: [s, p] }, withIp ? { ip, gw: ip.replace(/\d+$/, '1') } : {})]));
+const VLAN_PCTXT = Object.fromEntries(Object.entries(VLAN_PCS).map(([n, [, , ip]]) => [n, `ip ${ip} 255.255.255.0\ngateway ${ip.replace(/\d+$/, '1')}`]));
+const VLAN_LINKS = [['S1', 'Gi0/1', 'R1', 'Gi0/0'], ['S1', 'Gi0/2', 'S2', 'Gi0/1']];
+const VLAN_LABELS = [[455, 175, 'troncal · S1 Gi0/1 ↔ R1 Gi0/0 (subinterfaces .10 y .20)'], [530, 245, 'troncal 802.1Q · S1 Gi0/2 ↔ S2 Gi0/1'],
+  [180, 430, 'Fa0/1 · VLAN 10'], [440, 430, 'Fa0/2 · VLAN 20'], [620, 430, 'Fa0/1 · VLAN 10'], [880, 430, 'Fa0/2 · VLAN 20']];
+const ifc = (net, d, n) => net.D[d].cfg.ifs[n] || {};
+const trk = (net, d, n) => net.trunks.some(([a, pa, b, pb]) => (a === d && pa === n) || (b === d && pb === n));
+const vlist = s => s ? [...s].sort((a, b) => a - b).join(',') || 'ninguna' : 'todas';
+const now = (ok, txt) => ok ? '' : ` (ahora: ${txt})`; // en una comprobación en rojo, lo que hay ahora
+const modeTxt = i => i.mode === 'desirable' ? 'dynamic desirable' : i.mode && i.mode !== 'dynamic' ? i.mode : 'dynamic auto';
+const subOk = (net, v, tag = v) => { const i = ifc(net, 'R1', 'Gi0/0.' + v); return i.dot1q === tag && !i.dot1qNat && i.ip === `192.168.${v}.1` && i.len === 24 && i.shut !== true; };
+const VLAN_VERIFY = [
+  ['S1', 'show vlan brief', net => ifc(net, 'S1', 'Fa0/1').vlan === 10 && ifc(net, 'S1', 'Fa0/2').vlan === 20 && net.D.S1.cfg.vlanNames[99] === 'NATIVA', 'Fa0/1 en VENTAS (10), Fa0/2 en ADMIN (20) y la VLAN 99 NATIVA'],
+  ['S1', 'show interfaces trunk', net => trk(net, 'S1', 'Gi0/2') && ifc(net, 'S1', 'Gi0/1').mode === 'trunk' && ifc(net, 'S1', 'Gi0/2').native === 99, 'Gi0/1 y Gi0/2 en trunking; Gi0/2 con nativa 99 y VLAN 10,20,99'],
+  ['S2', 'show interfaces trunk', net => trk(net, 'S2', 'Gi0/1') && ifc(net, 'S2', 'Gi0/1').native === 99 && !/NATIVE_VLAN_MISMATCH/.test(showTrunk(net, 'S2')), 'Gi0/1 en trunking con nativa 99, sin aviso de CDP'],
+  ['R1', 'show ip interface brief', net => ['Gi0/0.10', 'Gi0/0.20'].every(n => net.D.R1.l3.some(i => i.name === n)), 'Gi0/0.10 (192.168.10.1) y Gi0/0.20 (192.168.20.1) up / up']];
+const VLAN_PING = { t: 'Comprueba con ping', m: /^Ping/, d: 'Desde el panel de arriba (o con ping en el router): la misma VLAN cruza el troncal y entre VLAN el paquete sube a R1 y vuelve a bajar por el mismo cable. Si falla, el motivo dice dónde se pierde.', hint: '! En R1 (modo privilegiado):\nping 192.168.10.12\nping 192.168.20.12\n! Si falla: show interfaces trunk en S1 y S2, show vlan brief y show ip interface brief en R1' };
+const vlanPings = net => [pingChk(net, 'PC1', 'PC3', 'VLAN 10 a través del troncal'), pingChk(net, 'PC2', 'PC4', 'VLAN 20 a través del troncal'), pingChk(net, 'PC1', 'PC4', 'entre VLAN, pasando por R1'), pingChk(net, 'PC3', 'PC2', 'entre VLAN, pasando por R1')];
+const TRK = cmd => new RegExp(`^(?:S1: interface GigabitEthernet0/2|S2: interface GigabitEthernet0/1) > ${cmd}`);
+
 const LABS = {
   rip: Object.assign({}, TRI, {
     traces: [['PCA', 'PCC'], ['PCA', 'PCB'], ['PCB', 'PCC']],
@@ -2035,6 +2094,69 @@ const LABS = {
         [i1('Gi0/2').noSw && i1('Gi0/2').ip === '10.0.0.1', 'MLS1: Gi0/2 no switchport · 10.0.0.1/30 hacia R1'],
         [net.routes.MLS1.some(r => r.t === 'S' && r.len === 0 && r.nh === '10.0.0.2'), 'MLS1: ruta por defecto hacia R1 (10.0.0.2)'],
         ...pings.map(([a, b, t]) => { const p = net.ping(a, b); return [p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]; })
+      ];
+    }
+  },
+  // VLAN: la red de laboratorio.html, configurada desde cero paso a paso
+  vlan: {
+    devices: Object.assign(VLAN_DEV(), { S1: Object.assign(VLAN_DEV().S1, { base: VLAN_SW }), S2: Object.assign(VLAN_DEV().S2, { base: VLAN_SW }) }),
+    hosts: vlanHosts(true),
+    links: VLAN_LINKS,
+    labels: VLAN_LABELS,
+    traces: [['PC1', 'PC4'], ['PC1', 'PC3']],
+    sol: { S1: VLAN_TR('gi0/2') + '\ninterface gi0/1\n switchport mode trunk', S2: VLAN_TR('gi0/1'), R1: VLAN_R1() },
+    missions: [
+      { t: 'Crea las VLAN 10, 20 y 99 en S1 y S2', m: /^S\d: VLAN/, k: kx('S1|S2', 'vlan \\d+'), d: 'Cada switch tiene su propia lista de VLAN: créalas en los dos, cada una con su nombre (10 VENTAS, 20 ADMIN y 99 NATIVA).' },
+      { t: 'Puertos de acceso', m: /^S\d: puertos access/, k: kx('S1|S2', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'PC1 y PC3 (Fa0/1) en la VLAN 10; PC2 y PC4 (Fa0/2) en la VLAN 20: modo access y su VLAN.' },
+      { t: 'Troncal entre S1 y S2', m: /^Troncal S1–S2: (S\d Gi0\/\d en modo trunk|el enlace)/, k: TRK('switchport mode'), d: 'S1 Gi0/2 ↔ S2 Gi0/1. Los dos están en dynamic auto y así no negocian el troncal: ponlos en modo trunk.' },
+      { t: 'VLAN nativa 99 en los dos extremos', m: /^Troncal S1–S2: nativa/, k: TRK('switchport trunk native'), d: 'Cambia la nativa del troncal a 99 en S1 y en S2. Si solo lo haces en un lado, show interfaces trunk muestra el aviso de CDP (native VLAN mismatch).' },
+      { t: 'Limita las VLAN permitidas: 10, 20 y 99', m: /^Troncal S1–S2: solo/, k: TRK('switchport trunk allowed'), d: 'Que por el troncal solo viajen las VLAN necesarias, en los dos extremos.' },
+      { t: 'Troncal hacia el router', m: /^S1 Gi0\/1/, k: /^S1: interface GigabitEthernet0\/1 > switchport mode/, d: 'S1 Gi0/1 va a R1 Gi0/0. El router no negocia DTP: el puerto del switch va en modo trunk.' },
+      { t: 'R1: subinterfaces (router-on-a-stick)', m: /^R1: /, k: kx('R1', 'interface \\S+ > (?:encapsulation|ip address|(?:no )?shutdown)'), d: 'La interfaz física solo necesita no shutdown. Cada subinterfaz: encapsulation dot1Q N y la puerta de enlace de su VLAN (.1/24).' },
+      VLAN_PING
+    ],
+    verify: VLAN_VERIFY,
+    checks(net) {
+      const ends = [['S1', 'Gi0/2'], ['S2', 'Gi0/1']], I = (d, n) => ifc(net, d, n);
+      return [
+        ...ends.map(([d, n]) => [I(d, n).mode === 'trunk', `Troncal S1–S2: ${d} ${n} en modo trunk` + now(I(d, n).mode === 'trunk', modeTxt(I(d, n)))]),
+        [trk(net, 'S1', 'Gi0/2'), 'Troncal S1–S2: el enlace funciona como troncal (trunking)'],
+        ...ends.map(([d, n]) => { const v = I(d, n).native || 1; return [v === 99, `Troncal S1–S2: nativa 99 en ${d} ${n}` + now(v === 99, v)]; }),
+        ...ends.map(([d, n]) => { const a = I(d, n).allowed, ok = !!a && a.size === 3 && [10, 20, 99].every(v => a.has(v)); return [ok, `Troncal S1–S2: solo VLAN 10,20,99 en ${d} ${n}` + now(ok, vlist(a))]; }),
+        [I('S1', 'Gi0/1').mode === 'trunk', 'S1 Gi0/1 (hacia R1) en modo trunk' + now(I('S1', 'Gi0/1').mode === 'trunk', modeTxt(I('S1', 'Gi0/1')))],
+        [I('R1', 'Gi0/0').shut === false, 'R1: Gi0/0 con no shutdown'],
+        ...[10, 20].map(v => [subOk(net, v), `R1: Gi0/0.${v} con encapsulation dot1Q ${v} e IP 192.168.${v}.1/24`]),
+        ...vlanPings(net)
+      ];
+    }
+  },
+  // VLAN, reto final: la misma red bien configurada pero con cinco fallos (S2, R1 y un PC). Empieza cargada (start)
+  vlanreto: {
+    endCfg: true,
+    devices: VLAN_DEV(),
+    hosts: vlanHosts(false),
+    links: VLAN_LINKS,
+    labels: VLAN_LABELS,
+    traces: [['PC1', 'PC4'], ['PC1', 'PC3']],
+    sol: Object.assign({ S1: VLAN_SW + '\n' + VLAN_TR('gi0/2') + '\ninterface gi0/1\n switchport mode trunk', S2: VLAN_SW + '\n' + VLAN_TR('gi0/1'), R1: VLAN_R1() }, VLAN_PCTXT),
+    start: Object.assign({ S1: VLAN_SW + '\n' + VLAN_TR('gi0/2') + '\ninterface gi0/1\n switchport mode trunk',
+      S2: VLAN_SW.replace('access vlan 10', 'access vlan 20') + '\n' + VLAN_TR('gi0/1', null, '10,99'), R1: VLAN_R1(30) }, VLAN_PCTXT, { PC4: VLAN_PCTXT.PC4.replace(/\.1$/, '.254') }),
+    missions: [
+      { t: 'Revisa S2: VLAN de los puertos y troncal', m: /^S2 /, k: kx('S2', 'interface \\S+ > switchport'), d: 'Hay tres fallos en S2. Compara show vlan brief y show interfaces trunk de S2 con los de S1.' },
+      { t: 'Revisa R1: subinterfaces', m: /^R1: /, k: kx('R1', 'interface \\S+ > (?:encapsulation|ip address|(?:no )?shutdown)'), d: 'Hay un fallo en R1: show ip interface brief y show running-config.' },
+      { t: 'Revisa la configuración IP de los PC', m: /^PC\d: IP/, g: /^PC\d$/, f: 'ip', d: 'Hay un fallo en un PC: ipconfig en el símbolo del sistema de cada uno (la puerta de enlace es la .1 de su VLAN).' },
+      VLAN_PING
+    ],
+    verify: VLAN_VERIFY,
+    checks(net) {
+      const I = (d, n) => ifc(net, d, n), a = I('S2', 'Gi0/1').allowed, nat = [I('S1', 'Gi0/2').native || 1, I('S2', 'Gi0/1').native || 1], sub = I('R1', 'Gi0/0.20');
+      const okA = !a || [10, 20, 99].every(v => a.has(v));
+      return [
+        [I('S2', 'Fa0/1').vlan === 10, 'S2 Fa0/1: PC3 en la VLAN 10' + now(I('S2', 'Fa0/1').vlan === 10, 'VLAN ' + I('S2', 'Fa0/1').vlan)],
+        [okA, 'S2 Gi0/1: el troncal permite las VLAN 10, 20 y 99' + now(okA, vlist(a))],
+        [nat[0] === 99 && nat[1] === 99, 'S2 Gi0/1: nativa 99, igual que S1 Gi0/2' + now(nat[1] === 99, nat[1])],
+        [subOk(net, 10) && subOk(net, 20), 'R1: Gi0/0.10 y Gi0/0.20 con su dot1Q y su IP .1' + now(subOk(net, 20), 'Gi0/0.20 con dot1Q ' + sub.dot1q)],
+        ...vlanPings(net)
       ];
     }
   },
@@ -2632,7 +2754,7 @@ const HELP = {
   user: 'enable · show … · exit',
   priv: 'configure terminal · show … · write · copy running-config startup-config · disable',
   g: 'hostname · interface X · ip routing · ip route … · router rip · router ospf N · vlan N · access-list N … · ip access-list standard|extended NOMBRE · ip nat inside source … · ip nat pool … · ip dhcp excluded-address … · ip dhcp pool NOMBRE · ip domain-name · crypto key generate rsa [modulus N] · ip ssh version 2 · username U secret P · username U privilege N secret P · enable secret · service password-encryption · banner motd #…# · line console 0 · line vty 0 4 · ip default-gateway IP · spanning-tree mode pvst|rapid-pvst · spanning-tree vlan N root primary|secondary · spanning-tree vlan N priority N · do show … · end',
-  if: 'ip address IP MÁSCARA | dhcp · no shutdown · description · encapsulation ppp|hdlc|dot1Q N · clock rate N · ppp authentication chap|pap · ppp chap hostname NOMBRE · ppp chap password P · ppp pap sent-username U password P · bandwidth · ip ospf cost · ip access-group ACL in|out · ip nat inside|outside · ip helper-address IP · switchport mode access|trunk · switchport access vlan N · switchport trunk … · switchport port-security … · channel-group N mode … · spanning-tree portfast|bpduguard enable · standby N ip|priority|preempt · no switchport · exit',
+  if: 'ip address IP MÁSCARA | dhcp · no shutdown · description · encapsulation ppp|hdlc · encapsulation dot1Q N [native] · clock rate N · ppp authentication chap|pap · ppp chap hostname NOMBRE · ppp chap password P · ppp pap sent-username U password P · bandwidth · ip ospf cost · ip access-group ACL in|out · ip nat inside|outside · ip helper-address IP · switchport mode access|trunk · switchport mode dynamic auto|desirable · switchport nonegotiate · switchport access vlan N · switchport trunk native vlan N · switchport trunk allowed vlan LISTA|all|none · switchport trunk allowed vlan add|remove|except LISTA · switchport trunk encapsulation dot1q · switchport port-security … · channel-group N mode … · spanning-tree portfast|bpduguard enable · standby N ip|priority|preempt · no switchport · exit',
   rip: 'version 2 · no auto-summary · network RED · passive-interface X|default · redistribute static · default-information originate · exit',
   ospf: 'router-id · network RED WILDCARD area N · passive-interface · auto-cost reference-bandwidth N · redistribute static subnets · default-information originate · exit',
   vlan: 'name NOMBRE · exit',
@@ -2786,7 +2908,8 @@ function mount(el, id) {
   const isHost = d => !!lab.hosts[d], uid = 'lr' + Math.random().toString(36).slice(2, 8);
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { saved = {}; }
-  const ST = Object.fromEntries(all.map(d => [d, { text: saved[d] || '', mode: 'user', out: [], hist: [], hi: 0 }]));
+  const start = d => (lab.start || {})[d] || ''; // laboratorio de averías: la red empieza con la configuración estropeada
+  const ST = Object.fromEntries(all.map(d => [d, { text: d in saved ? saved[d] : start(d), mode: 'user', out: [], hist: [], hi: 0 }]));
   const PS = Object.fromEntries(hosts.map(h => [h, { sess: null, wait: null }])); // símbolo del sistema de cada equipo final
   let SHOWN = saved._shown || {}; // show lanzados por equipo desde el último cambio de configuración (misión «Verifica con show»)
   let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null, last = null;
@@ -2829,10 +2952,11 @@ function mount(el, id) {
   const intro = d => {
     if (lab.devices[d] && lab.devices[d].type === 'ap') return;
     if (isHost(d)) { const h = lab.hosts[d]; print(d, `${d} · ${kind(d)} (simulado). Arriba, su ventana gráfica: Configuración IP${h.at[1] === 'wifi' ? ', Inalámbrico' : ''}${h.kind === 'server' ? ', Servicios (HTTP y DNS)' : ''}. Aquí, el símbolo del sistema: ${PC_HELP}.`, 'info'); return; }
-    print(d, `${d} · ${kind(d)} (simulado), sin configurar. Escribe "enable" para empezar; "?" muestra ayuda.`, 'info');
-    if (ST[d].text) print(d, 'Recuperada la configuración que escribiste antes en este navegador.', 'info');
+    const mine = ST[d].text && ST[d].text !== start(d);
+    print(d, `${d} · ${kind(d)} (simulado), ${start(d) ? 'con la configuración de partida (averiada): encuentra los fallos con show' : 'sin configurar'}. Escribe "enable" para empezar; "?" muestra ayuda.`, 'info');
+    if (mine) print(d, 'Recuperada la configuración que escribiste antes en este navegador.', 'info');
     // trabajos guardados cuando la configuración básica venía cargada: avisar de que ahora la escribe el alumno
-    if (ST[d].text && !/hostname/i.test(ST[d].text)) print(d, 'Ahora la configuración básica (hostname, IP, VLAN…) también la escribes tú: mira la misión 1.', 'info');
+    if (mine && /hostname/.test(lab.sol[d] || '') && !/hostname/i.test(ST[d].text)) print(d, 'Ahora la configuración básica (hostname, IP, VLAN…) también la escribes tú: mira la misión 1.', 'info');
   };
   devs.concat(lab.endCfg ? hosts : []).forEach(intro);
   function save() { try { localStorage.setItem(key, JSON.stringify(Object.assign(Object.fromEntries(all.map(d => [d, ST[d].text])), { _shown: SHOWN }))); } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ } }
@@ -2996,8 +3120,8 @@ function mount(el, id) {
     SHOWN = {}; gbox.dataset.d = ''; save(); refresh(); renderTerm();
   };
   $('[data-a=clear]').onclick = () => {
-    if (!confirm('¿Borrar todo lo que has configurado en este laboratorio?')) return;
-    all.forEach(d => { Object.assign(ST[d], { text: '', mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
+    if (!confirm(lab.start ? '¿Volver a la red averiada del principio? Se pierde lo que has cambiado.' : '¿Borrar todo lo que has configurado en este laboratorio?')) return;
+    all.forEach(d => { Object.assign(ST[d], { text: start(d), mode: 'user', out: [], hist: [], hi: 0 }); intro(d); });
     hosts.forEach(h => { PS[h] = { sess: null, wait: null }; });
     path = last = null; $('.lr-pout').textContent = 'Elige origen y destino y pulsa Ping.'; OPEN.clear(); HINT.clear(); CHK.clear(); Object.keys(NOTE).forEach(k => delete NOTE[k]); SHOWN = {}; prevDone = null; gbox.dataset.d = '';
     save(); refresh(); renderTerm();

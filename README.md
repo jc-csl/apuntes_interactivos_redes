@@ -35,7 +35,7 @@ En los laboratorios del reto 1 los routers y switches se configuran en la termin
 
 | Página | Contenido |
 |---|---|
-| `vlan.html` + `laboratorio.html` | VLAN (contenido original): 802.1Q, troncal, nativa, router-on-a-stick, DTP/VTP, laboratorio IOS y test final |
+| `vlan.html` + `laboratorio.html` | VLAN (contenido original): 802.1Q, troncal, nativa, router-on-a-stick, DTP/VTP y test final. `laboratorio.html`: laboratorio VLAN (troncal, nativa, router-on-a-stick) y reto de red averiada, con `lab-red.js` |
 | `multicapa.html` | Switch multicapa: animaciones router-on-a-stick → MLS con uno y con dos switches por troncal (SVI, `ip routing`, `no switchport`), comandos y dos laboratorios (un MLS; dos MLS unidos por troncal con VLAN 10, 20 y 99 y salida `no switchport` a un router) |
 | `rip.html` | RIP: animación de vector distancia (actualizaciones, saltos, métrica 16), comandos y laboratorio |
 | `ospf.html` | OSPF: animación de vecinos, costes y SPF; costes (Gi, Fa, serie y serie con `ip ospf cost 20`), wildcard, router-id, interfaz pasiva, `show` para analizar costes y cinco laboratorios: OSPF básico en un triángulo con tres PC; el triángulo con costes; cuatro routers en el área 0 con lados Gi y diagonales serie en cruz, donde `ip ospf cost` decide si el tráfico va por la diagonal; y un triángulo MLS (2 VLAN) + R1 + R2 con un servidor remoto, OSPF sin tocar costes; y un router de borde que reparte su ruta por defecto con `default-information originate` hacia un servidor exterior |
@@ -47,10 +47,9 @@ Cada laboratorio tiene la misma disposición que el laboratorio VLAN: arriba la 
 
 El panel **Ping y tracert** lanza un ping (ida y vuelta) o un tracert (cada router del camino con la IP por la que entra el paquete; un `*` si ese router no sabe devolver la respuesta) y los dibuja en la topología con el número de salto. También `tracert` en el símbolo del sistema de los PC y `ping` / `traceroute` en la terminal IOS de routers y switches. Cada laboratorio tiene la misión *Comprueba el camino con tracert*: llega y pasa por los mismos routers que la solución. Con la terminal ampliada, el panel se pliega (desplegable).
 
-Lo escrito se guarda en el navegador (`localStorage`). El simulador (`lab-red.js`) calcula rutas conectadas, estáticas, RIP (saltos) y OSPF (Dijkstra con coste = referencia / ancho de banda) en un área; dominios de capa 2 con switches 2960 (troncales DTP, STP PVST con raíz, roles y puertos bloqueados), puntos de acceso Wi-Fi (SSID, WPA2), DHCP con rangos y relay, Telnet y SSH (vty, usuarios, contraseñas tipo 5 y 7, claves RSA), DNS y web, y enlaces serie PPP con CHAP y reloj en el DCE; y además ACL estándar y extendidas, NAT/PAT, pools DHCP, SSH, enlaces serie con HDLC/PPP (PAP y CHAP), HSRP, EtherChannel y port-security a nivel de comandos y `show`; no simula temporizadores ni el resumen automático de RIP.
+Lo escrito se guarda en el navegador (`localStorage`). El simulador (`lab-red.js`) calcula rutas conectadas, estáticas, RIP (saltos) y OSPF (Dijkstra con coste = referencia / ancho de banda) en un área; dominios de capa 2 con switches 2960 (troncales DTP auto/desirable/nonegotiate, VLAN nativa con aviso de CDP, router-on-a-stick con subinterfaces dot1Q, STP PVST con raíz, roles y puertos bloqueados), puntos de acceso Wi-Fi (SSID, WPA2), DHCP con rangos y relay, Telnet y SSH (vty, usuarios, contraseñas tipo 5 y 7, claves RSA), DNS y web, y enlaces serie PPP con CHAP y reloj en el DCE; y además ACL estándar y extendidas, NAT/PAT, pools DHCP, SSH, enlaces serie con HDLC/PPP (PAP y CHAP), HSRP, EtherChannel y port-security a nivel de comandos y `show`; no simula temporizadores ni el resumen automático de RIP.
 
 Autocomprobación del simulador: `node lab-red.test.js` (debe mostrar `lab-red: OK`).
-Autocomprobación del laboratorio VLAN: abre `laboratorio.html#selftest` y mira la consola (`selftest: OK`).
 
 ## Archivos
 

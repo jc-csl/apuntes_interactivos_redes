@@ -226,7 +226,7 @@ for (const [id, L] of Object.entries(LABS)) for (const texts of [{}, L.sol]) {
 // misión a misión: «Aplicar esta misión» desde los equipos vacíos completa esa misión (la pista es completa) y ninguna está hecha antes de aplicarla
 { const { applyOf, hintOf } = require('./lab-red.js');
   for (const [id, L] of Object.entries(LABS)) {
-    const texts = {};
+    const texts = Object.assign({}, L.start); // el laboratorio de averías empieza con su configuración estropeada
     L.missions.forEach((m, i) => {
       if (m.k || m.g) {
         assert.ok(!missionsOf(L, L.checks(build(L, texts)))[i].done, `${id}: «${m.t}» ya hecha antes de aplicarla`);
@@ -297,7 +297,7 @@ assert.ok(allOk('rip', { ...LABS.rip.sol, R1: LABS.rip.sol.R1.replace('hostname 
     [/^router ospf /, 'router os '], [/^ network /, ' net '], [/ area /, ' a '], [/^ passive-interface /, ' pass '], [/^ auto-cost reference-bandwidth /, ' auto ref '],
     [/^ ip ospf cost /, ' ip os co '], [/^ version /, ' ver '], [/^ no auto-summary$/, ' no au'], [/^ip routing$/, 'ip routi'], [/^ no switchport$/, ' no sw'], [/^vlan /, 'vl '],
     [/^ name /, ' na '], [/^ switchport mode access$/, ' sw mo acc'], [/^ switchport access vlan /, ' sw acc vl '], [/^ switchport trunk encapsulation dot1q$/, ' sw tr enc dot'],
-    [/^ switchport mode trunk$/, ' sw mo tr'], [/gi(\d)/g, 'g$1'], [/fa(\d)/g, 'f$1'], [/ vlan (\d+)$/, ' vl$1']];
+    [/^ switchport mode trunk$/, ' sw mo tr'], [/^ switchport trunk native vlan /, ' sw tr nat vl '], [/^ switchport trunk allowed vlan /, ' sw tr al vl '], [/^ encapsulation dot1Q /, ' enc dot '], [/gi(\d)/g, 'g$1'], [/fa(\d)/g, 'f$1'], [/ vlan (\d+)$/, ' vl$1']];
   for (const [id, L] of Object.entries(LABS)) for (const d of iosDevs(L).filter(d => L.sol[d])) {
     const st = { text: '', mode: 'user' }, lines = ['en', 'conf t', ...L.sol[d].split('\n').map(l => AB.reduce((x, [re, to]) => x.replace(re, to), l)), 'end'];
     for (const l of lines) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), `${id} ${d}: «${l}» rechazado`);
@@ -440,38 +440,47 @@ console.log('show run, pistas y hostname: OK');
 }
 console.log('reto 1: OK');
 
-// laboratorio VLAN (laboratorio.html, simulador propio): su selfTest con un DOM falso mínimo
-{ const fs = require('fs'), vm = require('vm');
-  const code = [...fs.readFileSync(__dirname + '/laboratorio.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
-  const dummy = new Proxy(function () {}, { // cualquier propiedad o llamada del DOM devuelve otro objeto falso
-    get: (t, k) => k === Symbol.toPrimitive ? () => '' : k === Symbol.iterator ? [][Symbol.iterator] : k === 'length' ? 0
-      : ['value', 'textContent', 'innerHTML'].includes(k) ? '' : ['checked', 'hidden'].includes(k) ? false : dummy,
-    apply: () => dummy, construct: () => dummy, set: () => true });
-  const ctx = vm.createContext({ document: dummy, window: dummy, localStorage: dummy, location: dummy, navigator: dummy, console,
-    performance: { now: () => 0 }, requestAnimationFrame: () => 0, setTimeout: () => 0, clearTimeout: () => 0, addEventListener: () => 0, getComputedStyle: () => dummy, matchMedia: () => dummy });
-  vm.runInContext(code + '\n;this.__st = selfTest; this.__init = init; this.__x = { runScript, resetAll, MISSIONS, solutionScripts };', ctx);
-  ctx.__init();
-  assert.deepStrictEqual(Array.from(ctx.__st()), [], 'laboratorio VLAN: selfTest');
-  // puerto de acceso con un solo comando abreviado (sin switchport mode access): la tarea lo da por buena
-  const X = ctx.__x; X.resetAll();
-  const out = X.runScript('S1', ['conf t', 'int f0/1', 'sw acc vl 10', 'int fa0/2', 'sw mo acc', 'sw acc vl 20', 'end', 'sh int f0/1 sw']).out.map(o => o.t).join('\n');
-  assert.ok(!/Invalid|Incomplete|Ambiguous/.test(out) && out.includes('Operational Mode: static access') && out.includes('Access Mode VLAN: 10'), out);
-  const acc = Array.from(X.MISSIONS[1].chk()).filter(c => c[0].startsWith('S1'));
-  assert.deepStrictEqual(acc.map(c => c[1]), [true, true], 'S1 Fa0/1 con solo switchport access vlan 10');
-  // router-on-a-stick de R1 abreviado
-  const ro = X.runScript('R1', ['conf t', 'ho R1', 'int g0/0', 'no sh', 'int g0/0.10', 'enc dot 10', 'ip add 192.168.10.1 255.255.255.0', 'int g0/0.99', 'enc dot 99 nat',
-    'ex', 'do sh ip int br', 'end', 'sh ip int br', 'sh ip ro', 'sh ip ro con', 'sh run', 'wr', 'copy run start', 'disa', 'en']).out;
-  assert.ok(!ro.some(o => /Invalid|Incomplete|Ambiguous|^% /.test(o.t)), ro.map(o => o.t).join('\n'));
-  // show interfaces de una subinterfaz: IP y VLAN de su encapsulation dot1Q
-  const si = X.runScript('R1', ['sh int g0/0.10', 'show interfaces GigabitEthernet0/0.99', 'sh int g0/0.30']).out.map(o => o.t).join('\n');
-  assert.ok(si.includes('GigabitEthernet0/0.10 is up, line protocol is up') && si.includes('Internet address is 192.168.10.1/24') && si.includes('Vlan ID  10.'), si);
-  assert.ok(si.includes('Vlan ID  99.') && si.includes('GigabitEthernet0/0.30 no existe'), si);
-  // misión «Verifica con show»: la configuración sola no basta; los show abreviados sí; cambiar la configuración obliga a repetirlos
-  X.resetAll(); const sc = X.solutionScripts(5), vi = X.MISSIONS.findIndex(m => m.t === 'Verifica con show'), vok = () => Array.from(X.MISSIONS[vi].chk()).every(c => c[1]);
-  for (const d in sc) X.runScript(d, sc[d]);
-  assert.ok(!vok(), 'sin show no se da por verificado');
-  X.runScript('S1', ['sh vl br', 'sh int tr']); X.runScript('S2', ['sh int tru']); X.runScript('R1', ['sh ip int br']);
-  assert.ok(vok(), 'con los show abreviados queda verificado');
-  X.runScript('S2', ['conf t', 'int gi0/1', 'sw tr nat vl 99', 'end']);
-  assert.ok(!vok(), 'un cambio en S2 obliga a repetir su show');
+// laboratorio VLAN (troncal, nativa, DTP y router-on-a-stick) y su versión averiada
+{ const L = LABS.vlan, S = L.sol, sh = (net, dev, cmd, t = S[dev]) => String(runShow(net, L, dev, cmd, t));
+  const mod = (dev, f) => ({ ...S, [dev]: f(S[dev]) }), ping = (t, a, b) => build(L, t).ping(a, b);
+  // con la solución: misma VLAN por el troncal y entre VLAN subiendo a R1 por el mismo cable
+  let n = build(L, S);
+  assert.deepStrictEqual(n.ping('PC1', 'PC4').go.path, ['PC1', 'S1', 'R1', 'S1', 'S2', 'PC4']);
+  assert.ok(n.ping('PC2', 'PC4').ok && n.ping('PC3', 'PC2').ok);
+  assert.match(sh(n, 'S1', 'show interfaces trunk'), /Gi0\/1 +on +802\.1q +trunking +1\n.*Gi0\/2 +on +802\.1q +trunking +99/s);
+  assert.match(sh(n, 'S1', 'sh int g0/2 sw'), /Trunking Native Mode VLAN: 99 \(NATIVA\)[\s\S]*Trunking VLANs Enabled: 10,20,99/);
+  assert.ok(!/Gi0\/[12]/.test(sh(n, 'S1', 'show vlan brief')), 'los troncales no salen en show vlan brief');
+  assert.match(sh(n, 'R1', 'show ip interface brief'), /GigabitEthernet0\/0\.10 +192\.168\.10\.1 +YES manual up +up/);
+  assert.match(sh(n, 'R1', 'show interfaces gi0/0.20'), /Vlan ID 20/);
+  assert.match(sh(n, 'S1', 'show running-config'), /interface GigabitEthernet0\/2\n switchport trunk native vlan 99\n switchport trunk allowed vlan 10,20,99\n switchport mode trunk/);
+  // dos dynamic auto no negocian; desirable sí; trunk con nonegotiate frente a auto no
+  const base = S.S2.slice(0, S.S2.indexOf('\ninterface gi0/1'));
+  const dtp = (m1, m2) => ping({ ...S, S1: base + `\ninterface gi0/1\n switchport mode trunk\ninterface gi0/2\n${m1}`, S2: base + `\ninterface gi0/1\n${m2}` }, 'PC1', 'PC3').ok;
+  assert.deepStrictEqual([dtp('', ''), dtp(' switchport mode dynamic desirable', ''), dtp(' switchport mode dynamic desirable', ' switchport mode dynamic desirable'), dtp(' switchport mode trunk', ''),
+    dtp(' switchport mode trunk\n switchport nonegotiate', ''), dtp(' switchport mode trunk\n switchport nonegotiate', ' switchport mode trunk')], [false, true, true, true, false, true], 'DTP: auto, desirable, trunk y nonegotiate');
+  // nativa solo en un lado: CDP avisa y la VLAN 10 (etiquetada) sigue pasando
+  n = build(L, mod('S2', x => x.replace(' switchport trunk native vlan 99\n', '')));
+  assert.match(sh(n, 'S1', 'show interfaces trunk'), /NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on GigabitEthernet0\/2 \(99\), with S2 GigabitEthernet0\/1 \(1\)/);
+  assert.ok(n.ping('PC1', 'PC3').ok);
+  // fallos del router-on-a-stick: S1 Gi0/1 sin trunk, subinterfaz con otra VLAN, Gi0/0 apagada; VLAN 20 no permitida
+  assert.ok(!ping(mod('S1', x => x.replace('interface gi0/1\n switchport mode trunk', '')), 'PC1', 'PC4').ok);
+  assert.ok(!ping(mod('R1', x => x.replace('dot1Q 20', 'dot1Q 30')), 'PC1', 'PC4').ok);
+  assert.ok(!ping(mod('R1', x => x.replace('interface gi0/0\n no shutdown\n', '')), 'PC1', 'PC4').ok);
+  assert.ok(!ping(mod('S2', x => x.replace('allowed vlan 10,20,99', 'allowed vlan 10,99')), 'PC2', 'PC4').ok);
+  // subinterfaz para la nativa: encapsulation dot1Q 99 native
+  const r99 = S.R1 + '\ninterface gi0/0.99\n encapsulation dot1Q 99 native\n ip address 192.168.99.1 255.255.255.0';
+  assert.match(sh(build(L, { ...S, R1: r99 }), 'R1', 'show running-config', r99), /encapsulation dot1Q 99 native/);
+  // la terminal acepta los comandos abreviados y rechaza nonegotiate en un puerto dinámico
+  const st = { text: '', mode: 'priv' }, run = (d, l) => cliLine(L, d, st, l, () => build(L, {}));
+  for (const l of ['conf t', 'int g0/2', 'sw mo dyn des', 'sw mo tr', 'sw tr nat vl 99', 'sw tr al vl 10,20,99', 'sw noneg', 'no sw noneg', 'end']) assert.ok(!run('S1', l).some(x => x[1] === 'err'), l);
+  assert.ok(run('S2', 'conf t') && run('S2', 'int g0/1') && run('S2', 'sw noneg').some(x => x[1] === 'err'), 'nonegotiate en dynamic auto: rechazado');
+  const rt = { text: '', mode: 'priv' };
+  for (const l of ['conf t', 'int g0/0.10', 'enc dot 10', 'ip add 192.168.10.1 255.255.255.0', 'end']) assert.ok(!cliLine(L, 'R1', rt, l, () => build(L, {})).some(x => x[1] === 'err'), l);
+  assert.strictEqual(promptOf('R1', { text: 'interface gi0/0.10', mode: 'cfg' }), 'R1(config-subif)#');
+  // reto: empieza averiado (5 fallos) y la solución lo arregla
+  const R = LABS.vlanreto, bad = R.checks(build(R, R.start)).filter(c => !c[0]).map(c => c[1]);
+  for (const t of ['S2 Fa0/1: PC3 en la VLAN 10 (ahora: VLAN 20)', 'S2 Gi0/1: el troncal permite las VLAN 10, 20 y 99 (ahora: 10,99)', 'S2 Gi0/1: nativa 99, igual que S1 Gi0/2 (ahora: 1)', 'R1: Gi0/0.10 y Gi0/0.20 con su dot1Q y su IP .1 (ahora: Gi0/0.20 con dot1Q 30)'])
+    assert.ok(bad.includes(t), t + '\n' + bad.join('\n'));
+  assert.ok(bad.some(t => /^PC4: IP estática/.test(t)));
 }
+console.log('vlan: OK');

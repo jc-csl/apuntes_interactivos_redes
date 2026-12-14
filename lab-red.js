@@ -1807,6 +1807,8 @@ const vtpChk = (net, d, mode) => { const v = net.D[d].cfg.vtp, ok = v.mode === m
 const accChk = (net, d, ps) => { const ok = ps.every(([p, v]) => { const i = ifc(net, d, p); return i.mode === 'access' && i.vlan === v; }); return [ok, `${d}: puertos access ${ps.map(([p, v]) => `${p} → VLAN ${v}`).join(', ')}`]; };
 const vlanChk = (net, d, vl) => { const c = net.D[d].cfg, ok = vl.every(([v, n]) => c.vlans.has(v) && c.vlanNames[v] === n); return [ok, `${d}: VLAN ${vl.map(([v, n]) => `${v} (${n})`).join(', ')}`]; };
 const learned = (net, d, vs) => { const c = net.D[d].cfg, ok = vs.every(v => c.vlans.has(v)); return [ok, `${d}: tiene las VLAN ${vs.join(', ')} aprendidas por VTP` + now(ok, 'solo ' + [...c.vlans].sort((x, y) => x - y).join(', '))]; };
+// ruta estática flotante: la misma red por otro vecino con distancia administrativa mayor que 1
+const floatOf = (net, d, ip, nh) => net.D[d].cfg.statics.find(s => n2ip(s.net) === ip && s.len === 24 && s.nh === nh && s.ad > 1);
 // Reto 2, simulacro del examen
 const R2X_V = [[10, 'ADMIN'], [20, 'BULEGOA'], [99, 'NATIVA']];
 const R2X_DNS = [['server0.nombre-alumno.com', '192.168.10.34'], ['server1.nombre-alumno.com', '192.168.10.35'], ['http.nombre-alumno.com', '192.168.10.43'], ['dns.nombre-alumno.com', '192.168.10.44'], ['www.nombre-alumno.com', '192.168.10.43']];
@@ -3186,6 +3188,231 @@ const LABS = {
       [net.D.R2.cfg.statics.length > 0 && !net.D.R2.cfg.statics.some(s => s.len === 0), 'R2: sin ruta por defecto (lo pide el examen)'],
       pingChk(net, 'PC1', 'SRV'), pingChk(net, 'PC1', 'INET', 'a Internet'), pingChk(net, 'SRV', 'INET', 'a Internet')]
   },
+  // R1-2B: triángulo de tres routers con una LAN cada uno; rutas estáticas a cada LAN y rutas flotantes de respaldo (distancia 5)
+  r1rutas2: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 220, y: 130, base: rb('R1', [['gi0/0', '10.0.12.1/30'], ['gi0/1', '10.0.13.1/30'], ['gi0/2', '192.168.1.254/24']]) },
+      R2: { type: 'router', x: 780, y: 130, base: rb('R2', [['gi0/0', '10.0.12.2/30'], ['gi0/1', '10.0.23.1/30'], ['gi0/2', '192.168.2.254/24']]) },
+      R3: { type: 'router', x: 500, y: 420, base: rb('R3', [['gi0/0', '10.0.13.2/30'], ['gi0/1', '10.0.23.2/30'], ['gi0/2', '192.168.3.254/24']]) }
+    },
+    hosts: { PC1: { kind: 'pc', x: 40, y: 330, at: ['R1', 'Gi0/2'] }, PC2: { kind: 'pc', x: 960, y: 330, at: ['R2', 'Gi0/2'] }, PC3: { kind: 'pc', x: 500, y: 620, at: ['R3', 'Gi0/2'] } },
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R1', 'Gi0/1', 'R3', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/1']],
+    labels: [[500, 100, 'Gi · 10.0.12.0/30'], [250, 300, 'Gi · 10.0.13.0/30'], [750, 300, 'Gi · 10.0.23.0/30']],
+    traces: [['PC1', 'PC3'], ['PC2', 'PC1'], ['PC3', 'PC2']],
+    sol: {
+      R1: 'ip route 192.168.2.0 255.255.255.0 10.0.12.2\nip route 192.168.3.0 255.255.255.0 10.0.13.2\nip route 192.168.3.0 255.255.255.0 10.0.12.2 5',
+      R2: 'ip route 192.168.1.0 255.255.255.0 10.0.12.1\nip route 192.168.3.0 255.255.255.0 10.0.23.2',
+      R3: 'ip route 192.168.1.0 255.255.255.0 10.0.13.1\nip route 192.168.2.0 255.255.255.0 10.0.23.1\nip route 192.168.1.0 255.255.255.0 10.0.23.1 5',
+      PC1: pcCfg('192.168.1.10/24', '192.168.1.254'), PC2: pcCfg('192.168.2.10/24', '192.168.2.254'), PC3: pcCfg('192.168.3.10/24', '192.168.3.254')
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, k: K_IP('R\\d'), d: 'Los tres routers empiezan vacíos: hostname y la IP de sus tres interfaces con no shutdown. La puerta de enlace de cada LAN es la .254.' },
+      { t: 'IP de los PC', m: /^PC\d: IP/, g: /^PC\d$/, f: 'ip', d: 'Configuración IP estática en cada PC: IP, máscara y puerta de enlace.' },
+      { t: 'Rutas estáticas por el camino directo', m: /^R\d: ruta estática/, k: kx('R\\d', 'ip route \\S+ \\S+ \\S+$'), d: 'Cada router necesita una ruta hacia cada LAN que no tiene conectada (dos por router), por el router vecino que la tiene.' },
+      { t: 'Rutas flotantes de respaldo', m: /^R\d: ruta flotante/, k: kx('R[13]', 'ip route \\S+ \\S+ \\S+ \\d+$'), d: 'Si cae el enlace R1–R3, que el tráfico entre LAN1 y LAN3 dé la vuelta por R2. En R1 hacia LAN3 y en R3 hacia LAN1: una segunda ruta por R2 con distancia administrativa 5. No se usa mientras la principal (distancia 1) funcione.' },
+      M_PING
+    ],
+    verify: [['R1', 'show ip route', net => sroute(net, 'R1', '192.168.3.0/24', '10.0.13.2') && sroute(net, 'R1', '192.168.2.0/24', '10.0.12.2'), 'S 192.168.2.0/24 via 10.0.12.2 y S 192.168.3.0/24 via 10.0.13.2 (la flotante no aparece)'],
+      ['R1', 'show running-config', net => !!floatOf(net, 'R1', '192.168.3.0', '10.0.12.2'), 'ip route 192.168.3.0 255.255.255.0 10.0.12.2 5']],
+    checks: net => [routeChk(net, 'R1', '192.168.2.0/24', '10.0.12.2', 'Gi0/0'), routeChk(net, 'R1', '192.168.3.0/24', '10.0.13.2', 'Gi0/1'),
+      routeChk(net, 'R2', '192.168.1.0/24', '10.0.12.1', 'Gi0/0'), routeChk(net, 'R2', '192.168.3.0/24', '10.0.23.2', 'Gi0/1'),
+      routeChk(net, 'R3', '192.168.1.0/24', '10.0.13.1', 'Gi0/0'), routeChk(net, 'R3', '192.168.2.0/24', '10.0.23.1', 'Gi0/1'),
+      [!!floatOf(net, 'R1', '192.168.3.0', '10.0.12.2'), 'R1: ruta flotante a 192.168.3.0/24 por R2 (10.0.12.2) con distancia mayor que 1 (p. ej. 5)'],
+      [!!floatOf(net, 'R3', '192.168.1.0', '10.0.23.1'), 'R3: ruta flotante a 192.168.1.0/24 por R2 (10.0.23.1) con distancia mayor que 1 (p. ej. 5)'],
+      pingChk(net, 'PC1', 'PC3', 'por el enlace directo R1–R3'), pingChk(net, 'PC2', 'PC1'), pingChk(net, 'PC3', 'PC2')]
+  },
+  // R1-3B: un solo servidor DHCP (R2) para las dos LAN; R1 reenvía las peticiones de su LAN con ip helper-address
+  r1dhcp2: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 300, y: 130, base: rb('R1', [['gi0/0', '10.0.0.1/30'], ['gi0/1', '192.168.10.254/24']]) },
+      R2: { type: 'router', x: 780, y: 130, base: rb('R2', [['gi0/0', '10.0.0.2/30'], ['gi0/1', '192.168.20.254/24']]) },
+      SW1: { type: 'switch', x: 300, y: 330 }, SW2: { type: 'switch', x: 780, y: 330 }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 160, y: 520, at: ['SW1', 'Fa0/1'], dhcp: true, range: ['192.168.10.50', '192.168.10.99'], gw: '192.168.10.254', dns: '192.168.20.10' },
+      PC2: { kind: 'pc', x: 440, y: 520, at: ['SW1', 'Fa0/2'], dhcp: true, range: ['192.168.10.50', '192.168.10.99'], gw: '192.168.10.254', dns: '192.168.20.10' },
+      PC3: { kind: 'pc', x: 680, y: 520, at: ['SW2', 'Fa0/1'], dhcp: true, range: ['192.168.20.50', '192.168.20.99'], gw: '192.168.20.254', dns: '192.168.20.10' },
+      SRV: { kind: 'server', x: 920, y: 520, at: ['SW2', 'Fa0/2'] }
+    },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW2', 'Gi0/1']],
+    labels: [[540, 100, 'Gi · 10.0.0.0/30'], [95, 330, '192.168.10.0/24'], [1000, 330, '192.168.20.0/24']],
+    traces: [['PC1', 'SRV'], ['PC3', 'PC2']],
+    sol: {
+      R1: 'interface gi0/1\n ip helper-address 10.0.0.2\nip route 192.168.20.0 255.255.255.0 10.0.0.2',
+      R2: [10, 20].map(v => `ip dhcp excluded-address 192.168.${v}.1 192.168.${v}.49\nip dhcp excluded-address 192.168.${v}.100 192.168.${v}.254\nip dhcp pool LAN${v}\n network 192.168.${v}.0 255.255.255.0\n default-router 192.168.${v}.254\n dns-server 192.168.20.10`).join('\n') + '\nip route 192.168.10.0 255.255.255.0 10.0.0.1',
+      PC1: 'dhcp', PC2: 'dhcp', PC3: 'dhcp', SRV: pcCfg('192.168.20.10/24', '192.168.20.254')
+    },
+    missions: [
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, k: K_IP('R\\d'), d: 'En R1 y R2: hostname y la IP de cada interfaz con no shutdown. La puerta de enlace de cada LAN es la .254.' },
+      { t: 'Servidor con IP estática', m: /^SRV: IP/, g: /^SRV$/, f: 'ip', d: 'SRV: 192.168.20.10/24, gateway 192.168.20.254. Será el DNS que repartan los pool.' },
+      { t: 'Rutas estáticas', m: /^R\d: ruta/, k: kx('R\\d', 'ip route'), d: 'Cada router, una ruta hacia la LAN del otro. Hacen falta también para el DHCP: R2 responde a la LAN de R1 a través de R1.' },
+      { t: 'DHCP en R2 para su LAN: de .50 a .99', m: /^(R2: (pool DHCP de 192\.168\.20|excluded-address para que el pool solo reparta de 192\.168\.20)|PC3: recibe)/, k: kx('R2', 'ip dhcp excluded-address 192\\.168\\.20', 'ip dhcp pool LAN20'), g: /^PC3$/, f: 'ip', d: 'Pool LAN20 con su red, default-router y dns-server 192.168.20.10; excluye todo menos la .50 – .99. PC3 en DHCP.' },
+      { t: 'DHCP de la LAN de R1, servido por R2', m: /^(R2: (pool|excluded)|DHCP|PC[12]: recibe)/, k: /^(?:R2: ip dhcp|R1: interface GigabitEthernet0\/1 > ip helper-address)/, g: /^PC[12]$/, f: 'ip', d: 'R2 tiene también el pool de 192.168.10.0/24. El Discover de PC1 es broadcast y no cruza R1: en la Gi0/1 de R1, ip helper-address 10.0.0.2 lo reenvía a R2 como unicast.' },
+      M_PING
+    ],
+    verify: [['R2', 'show ip dhcp binding', net => (net.leases || []).filter(l => l.server === 'R2').length >= 3, 'las IP de PC1, PC2 (192.168.10.x) y PC3 (192.168.20.x)'], vRoute('R2', '192.168.10.0/24', '10.0.0.1')],
+    checks: net => { const l = net.hosts.PC1.lease;
+      return [poolChk(net, 'R2', '192.168.20.0/24', '192.168.20.254', '192.168.20.10'), exclChk(net, 'R2', '192.168.20.0/24', '192.168.20.50', '192.168.20.99'),
+        poolChk(net, 'R2', '192.168.10.0/24', '192.168.10.254', '192.168.20.10'), exclChk(net, 'R2', '192.168.10.0/24', '192.168.10.50', '192.168.10.99'),
+        [!!l && l.server === 'R2' && l.relay === 'R1', 'DHCP: PC1 recibe la IP de R2, reenviada por R1 (ip helper-address 10.0.0.2 en Gi0/1)'],
+        routeChk(net, 'R1', '192.168.20.0/24', '10.0.0.2', 'Gi0/0'), routeChk(net, 'R2', '192.168.10.0/24', '10.0.0.1', 'Gi0/0'),
+        pingChk(net, 'PC1', 'SRV'), pingChk(net, 'PC3', 'PC2')]; }
+  },
+  // R1-4B: dos redes Wi-Fi en un router: PLANTILLA con WPA2 e INVITADOS abierta, cada una con su pool DHCP (.100–.149)
+  r1wifi2: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 500, y: 100, base: rb('R1', [['gi0/0', '192.168.50.254/24'], ['gi0/1', '192.168.60.254/24']]) },
+      SW1: { type: 'switch', x: 250, y: 280 }, SW2: { type: 'switch', x: 750, y: 280 },
+      AP1: { type: 'ap', x: 330, y: 460 }, AP2: { type: 'ap', x: 750, y: 460 }
+    },
+    hosts: {
+      PC0: { kind: 'pc', x: 90, y: 460, at: ['SW1', 'Fa0/1'] },
+      Laptop1: { kind: 'laptop', x: 230, y: 640, at: ['AP1', 'wifi'], dhcp: true, range: ['192.168.50.100', '192.168.50.149'], gw: '192.168.50.254' },
+      Laptop2: { kind: 'laptop', x: 430, y: 640, at: ['AP1', 'wifi'], dhcp: true, range: ['192.168.50.100', '192.168.50.149'], gw: '192.168.50.254' },
+      Laptop3: { kind: 'laptop', x: 750, y: 640, at: ['AP2', 'wifi'], dhcp: true, range: ['192.168.60.100', '192.168.60.149'], gw: '192.168.60.254' }
+    },
+    links: [['R1', 'Gi0/0', 'SW1', 'Gi0/1'], ['R1', 'Gi0/1', 'SW2', 'Gi0/1'], ['SW1', 'Fa0/3', 'AP1', 'Port0'], ['SW2', 'Fa0/3', 'AP2', 'Port0']],
+    labels: [[110, 195, 'PLANTILLA · 192.168.50.0/24'], [900, 195, 'INVITADOS · 192.168.60.0/24']],
+    traces: [['Laptop1', 'PC0'], ['Laptop3', 'PC0']],
+    sol: {
+      R1: [[50, 'PLANTILLA'], [60, 'INVITADOS']].map(([v, n]) => `ip dhcp excluded-address 192.168.${v}.1 192.168.${v}.99\nip dhcp excluded-address 192.168.${v}.150 192.168.${v}.254\nip dhcp pool ${n}\n network 192.168.${v}.0 255.255.255.0\n default-router 192.168.${v}.254`).join('\n'),
+      AP1: 'ssid PLANTILLA\nsecurity wpa2\nkey Asir2026!', AP2: 'ssid INVITADOS',
+      PC0: pcCfg('192.168.50.10/24', '192.168.50.254'),
+      Laptop1: 'dhcp\nssid PLANTILLA\nsecurity wpa2\nkey Asir2026!', Laptop2: 'dhcp\nssid PLANTILLA\nsecurity wpa2\nkey Asir2026!', Laptop3: 'dhcp\nssid INVITADOS'
+    },
+    missions: [
+      { t: 'Nombre e IP del router', m: /^R1: (hostname|IP y no shutdown)/, k: K_IP('R1'), d: 'R1: hostname y la IP .254 de cada LAN con no shutdown.' },
+      { t: 'IP estática de PC0', m: /^PC0: IP/, g: /^PC0$/, f: 'ip', d: 'PC0: 192.168.50.10/24, gateway 192.168.50.254 (fuera del rango DHCP).' },
+      { t: 'Dos redes Wi-Fi', m: /^(AP\d|Laptop\d): (Wi-Fi|conectado)/, g: /^(AP\d|Laptop\d)$/, f: 'wifi', d: 'AP1: SSID PLANTILLA con WPA2-PSK y clave Asir2026!. AP2: SSID INVITADOS abierta (sin seguridad). Laptop1 y Laptop2 a PLANTILLA y Laptop3 a INVITADOS, con el mismo SSID, seguridad y clave que su AP.' },
+      { t: 'Dos pool DHCP en R1: de .100 a .149', m: /^(R1: (pool|excluded)|Laptop\d: recibe)/, k: kx('R1', 'ip dhcp'), g: /^Laptop\d$/, f: 'ip', d: 'Un pool por LAN con su red y su default-router; en cada una, excluye 1–99 y 150–254. R1 elige el pool por la red de la interfaz que recibe la petición. Portátiles en DHCP.' },
+      M_PING
+    ],
+    verify: [['R1', 'show ip dhcp binding', net => (net.leases || []).filter(l => l.server === 'R1').length >= 3, 'las IP de los tres portátiles: dos en 192.168.50.x y una en 192.168.60.x']],
+    checks: net => [poolChk(net, 'R1', '192.168.50.0/24', '192.168.50.254'), exclChk(net, 'R1', '192.168.50.0/24', '192.168.50.100', '192.168.50.149'),
+      poolChk(net, 'R1', '192.168.60.0/24', '192.168.60.254'), exclChk(net, 'R1', '192.168.60.0/24', '192.168.60.100', '192.168.60.149'),
+      pingChk(net, 'Laptop1', 'PC0', 'Wi-Fi → cable, misma LAN'), pingChk(net, 'Laptop3', 'PC0', 'de INVITADOS a PLANTILLA, por R1'), pingChk(net, 'Laptop3', 'Laptop2')]
+  },
+  // R1-5B: SSH a un switch 2960 (dominio, claves, usuario) y Telnet a un router con contraseña de línea (login, sin usuarios)
+  r1remoto2: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 300, y: 130, base: rb('R1', [['gi0/0', '10.0.0.1/30'], ['gi0/1', '192.168.1.254/24']]) },
+      R2: { type: 'router', x: 780, y: 130, base: rb('R2', [['gi0/0', '10.0.0.2/30'], ['gi0/1', '192.168.2.254/24']]) },
+      SW1: { type: 'switch', x: 300, y: 330, base: rb('SW1', [['vlan 1', '192.168.1.253/24']]) },
+      SW2: { type: 'switch', x: 780, y: 330 }
+    },
+    hosts: { PC1: { kind: 'pc', x: 300, y: 520, at: ['SW1', 'Fa0/1'] }, PC2: { kind: 'pc', x: 680, y: 520, at: ['SW2', 'Fa0/1'] }, Laptop0: { kind: 'laptop', x: 900, y: 520, at: ['SW2', 'Fa0/2'] } },
+    links: [['R1', 'Gi0/1', 'SW1', 'Gi0/1'], ['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'SW2', 'Gi0/1']],
+    labels: [[540, 100, 'Gi · 10.0.0.0/30'], [95, 330, '192.168.1.0/24'], [1000, 330, '192.168.2.0/24']],
+    traces: [['PC2', 'PC1']],
+    sol: {
+      R1: 'ip route 192.168.2.0 255.255.255.0 10.0.0.2',
+      R2: 'ip route 192.168.1.0 255.255.255.0 10.0.0.1\nenable secret enable\nline vty 0 4\n password cisco\n login\n transport input telnet',
+      SW1: 'ip default-gateway 192.168.1.254\nenable secret enable\nip domain-name asir.local\ncrypto key generate rsa modulus 1024\nusername admin secret Sanluis123\nip ssh version 2\nline vty 0 4\n login local\n transport input ssh',
+      PC1: pcCfg('192.168.1.10/24', '192.168.1.254'), PC2: pcCfg('192.168.2.10/24', '192.168.2.254'), Laptop0: pcCfg('192.168.2.11/24', '192.168.2.254')
+    },
+    missions: [
+      M_RED('R1, R2 y SW1 (SW1: IP de gestión en interface vlan 1 e ip default-gateway 192.168.1.254)'),
+      { t: 'IP de los PC', m: /^(PC\d|Laptop\d): IP/, g: /^(PC\d|Laptop\d)$/, f: 'ip', d: 'IP estática, máscara y puerta de enlace (.254 de su LAN).' },
+      { t: 'Rutas estáticas', m: /^R\d: ruta/, k: kx('R\\d', 'ip route'), d: 'Cada router, una ruta hacia la LAN del otro. Sin ellas no hay gestión remota desde la otra LAN.' },
+      { t: 'SSH en SW1: dominio y claves', m: /^SW1: (enable|dominio)/, k: kx('SW1', 'enable secret', 'ip domain-name', 'crypto key', 'ip ssh'), d: 'Un 2960 también admite SSH: enable secret enable, ip domain-name asir.local y crypto key generate rsa con 1024 bits.' },
+      { t: 'SSH en SW1: usuario y vty', m: /^(SW1: (usuario|solo)|SSH|SW1 rechaza)/, k: kx('SW1', 'username', 'line vty'), d: 'username admin secret Sanluis123 y line vty 0 4 con login local y transport input ssh. Prueba desde PC2: ssh -l admin 192.168.1.253.' },
+      { t: 'Telnet a R2 con contraseña de línea', m: /^(R2: (enable|line)|Telnet)/, k: kx('R2', 'enable secret', 'line vty'), d: 'Sin usuarios: line vty 0 4 con password cisco y login (sin local), solo Telnet. Prueba desde PC1: telnet 10.0.0.2; pide solo la contraseña.' },
+      M_PING
+    ],
+    verify: [['SW1', 'show ip ssh', net => net.D.SW1.cfg.rsa >= 768 && net.D.SW1.cfg.sshVer === 2, 'SSH Enabled - version 2.0'], ['SW1', 'show ip interface brief', net => net.D.SW1.l3.some(i => i.name === 'Vlan1'), 'Vlan1 192.168.1.253 up/up']],
+    checks: net => { const v = net.D.R2.cfg.lines.vty || {}, t = remoteOk(net, 'PC1', '10.0.0.2', 'telnet', '', 'cisco');
+      return [routeChk(net, 'R1', '192.168.2.0/24', '10.0.0.2', 'Gi0/0'), routeChk(net, 'R2', '192.168.1.0/24', '10.0.0.1', 'Gi0/0'),
+        [net.D.SW1.cfg.defGw === '192.168.1.254', 'SW1: ip default-gateway 192.168.1.254'],
+        enableChk(net, ['SW1'], 'enable'), ...sshChks(net, 'SW1', 'asir.local', 1024, 'admin'),
+        remoteChk(net, 'ssh', 'PC2', '192.168.1.253', 'SW1', 'admin', 'Sanluis123'), remoteChk(net, 'ssh', 'Laptop0', '192.168.1.253', 'SW1', 'admin', 'Sanluis123'),
+        [!!vtyOpen(net, 'PC2', '192.168.1.253', 'telnet').err && !!net.D.SW1.cfg.lines.vty, 'SW1 rechaza Telnet (transport input ssh)'],
+        enableChk(net, ['R2'], 'enable'),
+        [v.login === 'line' && v.pass === 'cisco' && (v.input || ['all']).some(x => x === 'telnet' || x === 'all'), 'R2: line vty 0 4 con password cisco y login (contraseña de línea, sin usuarios)'],
+        [!t, 'Telnet PC1 → R2 (telnet 10.0.0.2 · contraseña cisco)' + (t ? ': ' + t : '')],
+        pingChk(net, 'PC2', 'PC1')]; }
+  },
+  // R1-6B: cuatro switches en cuadrado: SW4 raíz primaria, SW2 raíz secundaria; STP bloquea SW2 Gi0/2. Web y DNS en la LAN
+  r1stp2: {
+    endCfg: true,
+    devices: {
+      R1: { type: 'router', x: 500, y: 60, base: rb('R1', [['gi0/0', '172.16.10.254/24'], ['gi0/1', '192.168.1.254/24']]) },
+      SW1: { type: 'switch', x: 300, y: 240, mac: '0001.1111.1111', base: rb('SW1') },
+      SW2: { type: 'switch', x: 700, y: 240, mac: '0001.2222.2222', base: rb('SW2') },
+      SW3: { type: 'switch', x: 700, y: 480, mac: '0001.3333.3333', base: rb('SW3') },
+      SW4: { type: 'switch', x: 300, y: 480, mac: '0001.4444.4444', base: rb('SW4', [['vlan 1', '172.16.10.253/24']]) }
+    },
+    hosts: {
+      PC0: { kind: 'pc', x: 850, y: 60, at: ['R1', 'Gi0/1'] },
+      PC1: { kind: 'pc', x: 920, y: 240, at: ['SW2', 'Fa0/1'] }, PC2: { kind: 'pc', x: 920, y: 480, at: ['SW3', 'Fa0/1'] },
+      WEB: { kind: 'server', x: 180, y: 660, at: ['SW4', 'Fa0/1'] }, DNS: { kind: 'server', x: 420, y: 660, at: ['SW4', 'Fa0/2'] }
+    },
+    links: [['R1', 'Gi0/0', 'SW1', 'Fa0/24'], ['SW1', 'Gi0/1', 'SW2', 'Gi0/1'], ['SW2', 'Gi0/2', 'SW3', 'Gi0/2'], ['SW3', 'Gi0/1', 'SW4', 'Gi0/1'], ['SW4', 'Gi0/2', 'SW1', 'Gi0/2']],
+    labels: [[90, 360, 'LAN SERVIDORES · 172.16.10.0/24']],
+    traces: [['PC1', 'WEB'], ['PC0', 'DNS']],
+    sol: {
+      SW4: 'ip default-gateway 172.16.10.254\nspanning-tree vlan 1 root primary',
+      SW2: 'spanning-tree vlan 1 root secondary',
+      PC0: pcCfg('192.168.1.10/24', '192.168.1.254', '172.16.10.12'), PC1: pcCfg('172.16.10.1/24', '172.16.10.254', '172.16.10.12'), PC2: pcCfg('172.16.10.2/24', '172.16.10.254', '172.16.10.12'),
+      WEB: pcCfg('172.16.10.10/24', '172.16.10.254', '172.16.10.12', 'index Web de alumno'),
+      DNS: pcCfg('172.16.10.12/24', '172.16.10.254', '172.16.10.12', 'dns-service on\nrecord www.alumno.com 172.16.10.10\nrecord sw4.alumno.com 172.16.10.253')
+    },
+    missions: [
+      M_RED('R1 y los cuatro switches (SW4: IP de gestión en interface vlan 1 e ip default-gateway)'),
+      { t: 'IP, gateway y DNS de PC y servidores', m: /^(PC\d|WEB|DNS): IP/, g: /^(PC\d|WEB|DNS)$/, f: 'ip', d: 'Todos con IP estática, puerta de enlace .254 de su LAN y DNS 172.16.10.12.' },
+      { t: 'STP: SW4 raíz primaria', m: /^SW4: raíz/, k: kx('SW4', 'spanning-tree vlan'), d: 'Sin configurar, la raíz es SW1 (MAC más baja). Haz raíz a SW4 con spanning-tree vlan 1 root primary.' },
+      { t: 'STP: SW2 raíz secundaria', m: /^(SW2: raíz secundaria|STP: )/, k: kx('SW2', 'spanning-tree vlan'), d: 'Si SW4 cae, la raíz debe ser SW2: spanning-tree vlan 1 root secondary (prioridad 28672). Mira en show spanning-tree de SW2 qué puerto queda bloqueado (Altn).' },
+      { t: 'Web y DNS', m: /^(WEB: index|DNS: |PC0: (nslookup|navegador))/, g: /^(WEB|DNS)$/, f: 'srv', d: 'WEB: index.html con «Web de alumno». DNS: servicio activo con www.alumno.com y sw4.alumno.com. Prueba desde PC0 el navegador con http://www.alumno.com.' },
+      M_PING
+    ],
+    verify: [['SW4', 'show spanning-tree', net => net.stp(1).root.SW4 === 'SW4', 'This bridge is the root'], ['SW2', 'show spanning-tree', net => net.stp(1).roles['SW2|Gi0/2'] === 'Altn', 'Gi0/2 Altn BLK y Bridge ID Priority 28673']],
+    checks: net => [[net.D.SW4.cfg.defGw === '172.16.10.254', 'SW4: ip default-gateway 172.16.10.254'], stpRootChk(net, 'SW4', 1),
+      [net.D.SW2.cfg.stp.prio[1] === 28672, 'SW2: raíz secundaria (spanning-tree vlan 1 root secondary, prioridad 28672)'],
+      [net.stp(1).roles['SW2|Gi0/2'] === 'Altn', 'STP: queda bloqueado SW2 Gi0/2 (hacia SW3); el resto de enlaces del cuadrado reenvía'],
+      webChk(net, 'WEB', 'Web de alumno'), dnsChk(net, 'DNS', [['www.alumno.com', '172.16.10.10'], ['sw4.alumno.com', '172.16.10.253']]),
+      nsChk(net, 'PC0', 'www.alumno.com', '172.16.10.10'), webGetChk(net, 'PC0', 'www.alumno.com', 'Web de alumno'),
+      pingChk(net, 'PC1', 'WEB'), pingChk(net, 'PC2', 'PC1'), pingChk(net, 'PC0', 'DNS')]
+  },
+  // R1-7B: cadena de tres routers: R1–R2 con CHAP usando los hostname (username del vecino) y R2–R3 con PAP
+  r1ppp2: {
+    endCfg: true,
+    dce: ['R2|Se0/0/0', 'R2|Se0/0/1'],
+    devices: {
+      R1: { type: 'router', x: 200, y: 160, base: rb('R1', [['s0/0/0', '10.2.12.1/30'], ['gi0/0', '192.168.1.254/24']]) },
+      R2: { type: 'router', x: 600, y: 160, base: rb('R2', [['s0/0/0', '10.2.12.2/30'], ['s0/0/1', '10.2.23.1/30']]) },
+      R3: { type: 'router', x: 1000, y: 160, base: rb('R3', [['s0/0/0', '10.2.23.2/30'], ['gi0/0', '192.168.3.254/24']]) },
+      SW1: { type: 'switch', x: 200, y: 360 }, SW3: { type: 'switch', x: 1000, y: 360 }
+    },
+    hosts: { PC1: { kind: 'pc', x: 200, y: 540, at: ['SW1', 'Fa0/1'] }, SRV: { kind: 'server', x: 1000, y: 540, at: ['SW3', 'Fa0/1'] } },
+    links: [['R1', 'Se0/0/0', 'R2', 'Se0/0/0'], ['R2', 'Se0/0/1', 'R3', 'Se0/0/0'], ['R1', 'Gi0/0', 'SW1', 'Gi0/1'], ['R3', 'Gi0/0', 'SW3', 'Gi0/1']],
+    labels: [[400, 130, 'Serie CHAP · 10.2.12.0/30'], [800, 130, 'Serie PAP · 10.2.23.0/30'], [20, 360, '192.168.1.0/24'], [1180, 360, '192.168.3.0/24']],
+    traces: [['PC1', 'SRV']],
+    sol: {
+      R1: 'username R2 password cisco\ninterface s0/0/0\n encapsulation ppp\n ppp authentication chap\nip route 0.0.0.0 0.0.0.0 10.2.12.2',
+      R2: 'username R1 password cisco\nusername R3 password asir\ninterface s0/0/0\n clock rate 64000\n encapsulation ppp\n ppp authentication chap\ninterface s0/0/1\n clock rate 64000\n encapsulation ppp\n ppp authentication pap\n ppp pap sent-username R2 password asir\nip route 192.168.1.0 255.255.255.0 10.2.12.1\nip route 192.168.3.0 255.255.255.0 10.2.23.2',
+      R3: 'username R2 password asir\ninterface s0/0/0\n encapsulation ppp\n ppp authentication pap\n ppp pap sent-username R3 password asir\nip route 0.0.0.0 0.0.0.0 10.2.23.1',
+      PC1: pcCfg('192.168.1.10/24', '192.168.1.254'), SRV: pcCfg('192.168.3.10/24', '192.168.3.254')
+    },
+    missions: [
+      M_RED('R1, R2 y R3 (también los serie)'),
+      { t: 'IP de PC1 y del servidor', m: /^(PC1|SRV): IP/, g: /^(PC1|SRV)$/, f: 'ip', d: 'IP estática, máscara y puerta de enlace .254.' },
+      { t: 'R2 es el DCE de los dos serie', m: /^R2: clock/, k: kx('R2', 'interface Serial\\S+ > clock rate'), d: 'clock rate 64000 en Se0/0/0 y Se0/0/1 de R2.' },
+      { t: 'CHAP R1–R2 con los hostname', m: /^PPP R1–R2/, k: /^(?:R1: (?:username R2|interface Serial0\/0\/0 > (?:encapsulation|ppp))|R2: (?:username R1|interface Serial0\/0\/0 > (?:encapsulation|ppp)))/, d: 'Sin ppp chap hostname, cada router se presenta con su hostname: R1 necesita username R2 password cisco y R2, username R1 password cisco (la misma contraseña). encapsulation ppp y ppp authentication chap en los dos.' },
+      { t: 'PAP R2–R3', m: /^PAP R2–R3/, k: /^(?:R2: (?:username R3|interface Serial0\/0\/1 > (?:encapsulation|ppp))|R3: (?:username R2|interface Serial0\/0\/0 > (?:encapsulation|ppp)))/, d: 'PAP envía usuario y contraseña en claro: cada extremo, ppp authentication pap, ppp pap sent-username SU_NOMBRE password asir y el username del vecino con esa contraseña.' },
+      { t: 'Rutas', m: /^R\d: (ruta|sin ruta)/, k: kx('R\\d', 'ip route'), d: 'R1 y R3 con ruta por defecto hacia R2; R2 con una ruta estática a cada LAN.' },
+      M_PING
+    ],
+    verify: [['R2', 'show interfaces serial 0/0/1', net => net.serial['R2|Se0/0/1'] === 'up', 'Encapsulation PPP, LCP Open (PAP)'], ['R1', 'show ip interface brief', net => net.serial['R1|Se0/0/0'] === 'up', 'Serial0/0/0 up/up']],
+    checks: net => { const i = (d, p) => net.D[d].cfg.ifs[p] || {}, pap = (d, p) => i(d, p).encapS === 'ppp' && (i(d, p).ppp || [])[0] === 'pap' && !!i(d, p).papSent, st = net.serial['R2|Se0/0/1'];
+      return [clockChk(net, 'R2', ['Se0/0/0', 'Se0/0/1']), pppChk(net, 'R1', 'Se0/0/0', 'R2', 'Se0/0/0'),
+        [pap('R2', 'Se0/0/1') && pap('R3', 'Se0/0/0') && st === 'up', 'PAP R2–R3: encapsulation ppp, ppp authentication pap y ppp pap sent-username en los dos extremos, enlace up' + (st !== 'up' ? ` (ahora: ${st})` : '')],
+        routeChk(net, 'R1', '0.0.0.0/0', '10.2.12.2', 'Se0/0/0'), routeChk(net, 'R3', '0.0.0.0/0', '10.2.23.1', 'Se0/0/0'),
+        routeChk(net, 'R2', '192.168.1.0/24', '10.2.12.1', 'Se0/0/0'), routeChk(net, 'R2', '192.168.3.0/24', '10.2.23.2', 'Se0/0/1'),
+        pingChk(net, 'PC1', 'SRV')]; }
+  },
   // R1-8: simulacro del examen: la misma estructura que el reto 1 con otras direcciones
   r1examen: {
     endCfg: true,
@@ -3281,6 +3508,94 @@ const LABS = {
         ...telnetChks(net, 'SW3', 'telnet-user'), ...sshChks(net, 'R3', 'alumno.com', 1024, 'ssh-user'),
         remoteChk(net, 'telnet', 'Laptop0', '172.20.200.253', 'SW3', 'telnet-user', 'Sanluis123'), remoteChk(net, 'telnet', 'PC1', '172.20.200.253', 'SW3', 'telnet-user', 'Sanluis123'),
         remoteChk(net, 'ssh', 'Laptop0', '62.62.62.2', 'R3', 'ssh-user', 'Sanluis123'), remoteChk(net, 'ssh', 'PC1', '62.62.62.2', 'R3', 'ssh-user', 'Sanluis123')];
+    }
+  },
+  // R1-8B: segundo simulacro sin STP: cadena de serie PPP R1–R2–R3–R4 (R4 es Internet); DHCP de CLIENTES2 en R3 con relay en R2; R3 sin ruta por defecto
+  r1examen2: {
+    endCfg: true,
+    dce: ['R2|Se0/0/0', 'R2|Se0/0/1', 'R3|Se0/0/1'],
+    devices: {
+      R1: { type: 'router', x: 220, y: 200, base: rb('R1', [['s0/0/0', '10.30.12.1/30'], ['gi0/0', '172.31.10.254/24']]) },
+      R2: { type: 'router', x: 620, y: 200, base: rb('R2', [['s0/0/0', '10.30.12.2/30'], ['s0/0/1', '10.30.23.1/30'], ['gi0/0', '172.31.20.254/24']]) },
+      R3: { type: 'router', x: 1020, y: 200, base: rb('R3', [['s0/0/0', '10.30.23.2/30'], ['s0/0/1', '85.85.85.1/30'], ['gi0/0', '172.31.30.254/24']]) },
+      R4: { type: 'router', x: 1420, y: 200, base: rb('R4', [['s0/0/0', '85.85.85.2/30'], ['gi0/0', '8.8.8.1/24']]) },
+      SW1: { type: 'switch', x: 220, y: 400, base: rb('SW1') },
+      SW2: { type: 'switch', x: 620, y: 400, base: rb('SW2') },
+      AP1: { type: 'ap', x: 760, y: 580 },
+      SW3: { type: 'switch', x: 1020, y: 400, base: rb('SW3', [['vlan 1', '172.31.30.253/24']]) }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 120, y: 580, at: ['SW1', 'Fa0/1'] }, Laptop0: { kind: 'laptop', x: 320, y: 580, at: ['SW1', 'Fa0/2'] },
+      PC2: { kind: 'pc', x: 520, y: 580, at: ['SW2', 'Fa0/1'] },
+      Laptop1: { kind: 'laptop', x: 680, y: 760, at: ['AP1', 'wifi'], dhcp: true, range: ['172.31.20.150', '172.31.20.179'], gw: '172.31.20.254', dns: '172.31.30.12' },
+      Laptop2: { kind: 'laptop', x: 860, y: 760, at: ['AP1', 'wifi'], dhcp: true, range: ['172.31.20.150', '172.31.20.179'], gw: '172.31.20.254', dns: '172.31.30.12' },
+      PC0: { kind: 'pc', x: 960, y: 580, at: ['SW3', 'Fa0/1'] }, WEB1: { kind: 'server', x: 1110, y: 600, at: ['SW3', 'Fa0/2'] }, DNS: { kind: 'server', x: 1260, y: 580, at: ['SW3', 'Fa0/3'] },
+      INET: { kind: 'server', x: 1700, y: 200, at: ['R4', 'Gi0/0'] }
+    },
+    links: [['R1', 'Se0/0/0', 'R2', 'Se0/0/0'], ['R2', 'Se0/0/1', 'R3', 'Se0/0/0'], ['R3', 'Se0/0/1', 'R4', 'Se0/0/0'],
+      ['R1', 'Gi0/0', 'SW1', 'Gi0/1'], ['R2', 'Gi0/0', 'SW2', 'Gi0/1'], ['SW2', 'Fa0/3', 'AP1', 'Port0'], ['R3', 'Gi0/0', 'SW3', 'Gi0/1']],
+    labels: [[420, 170, 'Serie · 10.30.12.0/30'], [820, 170, 'Serie · 10.30.23.0/30'], [1220, 170, 'Serie · 85.85.85.0/30'],
+      [220, 715, 'LAN CLIENTES · 172.31.10.0/24'], [520, 680, 'LAN CLIENTES2 · 172.31.20.0/24'], [1110, 730, 'LAN SERVIDORES · 172.31.30.0/24'], [1700, 340, 'Internet · 8.8.8.0/24']],
+    traces: [['Laptop0', 'WEB1'], ['PC2', 'INET'], ['Laptop1', 'PC1']],
+    sol: (() => {
+      const ppp = ports => 'enable secret enable\nusername ppp-user password ppp1asir\n' + ports.map(([p, clock]) => `interface ${p}${clock ? '\n clock rate 64000' : ''}\n encapsulation ppp\n ppp authentication chap\n ppp chap hostname ppp-user`).join('\n');
+      const h = (ip, more) => pcCfg(ip + '/24', ip.replace(/\d+$/, '254'), '172.31.30.12', more);
+      return {
+        R1: ppp([['s0/0/0']]) + '\nip route 0.0.0.0 0.0.0.0 10.30.12.2',
+        R2: ppp([['s0/0/0', 1], ['s0/0/1', 1]]) + '\ninterface gi0/0\n ip helper-address 10.30.23.2\nip route 172.31.10.0 255.255.255.0 10.30.12.1\nip route 0.0.0.0 0.0.0.0 10.30.23.2' +
+          '\nip domain-name alumno.com\ncrypto key generate rsa modulus 1024\nusername ssh-user secret Sanluis123\nip ssh version 2\nline vty 0 4\n login local\n transport input ssh',
+        R3: ppp([['s0/0/0'], ['s0/0/1', 1]]) + '\nip dhcp excluded-address 172.31.20.1 172.31.20.149\nip dhcp excluded-address 172.31.20.180 172.31.20.254\nip dhcp pool CLIENTES2\n network 172.31.20.0 255.255.255.0\n default-router 172.31.20.254\n dns-server 172.31.30.12' +
+          '\nip route 172.31.10.0 255.255.255.0 10.30.23.1\nip route 172.31.20.0 255.255.255.0 10.30.23.1\nip route 8.8.8.0 255.255.255.0 85.85.85.2',
+        R4: ppp([['s0/0/0']]) + '\nip route 0.0.0.0 0.0.0.0 85.85.85.1',
+        SW3: 'ip default-gateway 172.31.30.254\nenable secret enable\nusername telnet-user secret Sanluis123\nline vty 0 4\n password telnet\n login local\n transport input telnet',
+        AP1: 'ssid alumno2\nsecurity wpa2\nkey Sanluis123',
+        PC1: h('172.31.10.1'), Laptop0: h('172.31.10.2'), PC2: h('172.31.20.1'),
+        Laptop1: 'dhcp\nssid alumno2\nsecurity wpa2\nkey Sanluis123', Laptop2: 'dhcp\nssid alumno2\nsecurity wpa2\nkey Sanluis123',
+        PC0: h('172.31.30.1'), WEB1: h('172.31.30.10', 'index WEB1 de alumno'),
+        DNS: h('172.31.30.12', 'dns-service on\nrecord web1.alumno.com 172.31.30.10\nrecord r2.alumno.com 10.30.12.2\nrecord sw3.alumno.com 172.31.30.253'),
+        INET: pcCfg('8.8.8.8/24', '8.8.8.1')
+      };
+    })(),
+    missions: [
+      M_RED('los cuatro routers y los switches (SW3: IP de gestión en interface vlan 1 e ip default-gateway)'),
+      { t: '1 · IP estáticas de PC y servidores', m: /^(Laptop0|PC\d|WEB1|DNS|INET): IP/, g: /^(Laptop0|PC\d|WEB1|DNS|INET)$/, f: 'ip', d: 'IP, máscara, gateway (.254 de su LAN) y DNS 172.31.30.12 en todos los equipos con IP fija.' },
+      { t: '2a · Servidor web', m: /^WEB1: index/, g: /^WEB1$/, f: 'srv', d: 'index.html de WEB1 con «WEB1 de alumno».' },
+      { t: '2b · Servidor DNS', m: /^DNS: /, g: /^DNS$/, f: 'srv', d: 'DNS: servicio activo y registros A de web1, r2 (IP de R2 en el serie con R1, 10.30.12.2) y sw3 en alumno.com.' },
+      { t: '3a · Wi-Fi: punto de acceso y portátiles', m: /^(AP1|Laptop[12]): (Wi-Fi|conectado)/, g: /^(AP1|Laptop[12])$/, f: 'wifi', d: 'AP1: SSID alumno2, WPA2-PSK, clave Sanluis123; los portátiles con los mismos datos.' },
+      { t: '3b · DHCP en R3 (rango .150 a .179) con relay en R2', m: /^R3: (pool|excluded)/, k: /^(?:R3: ip dhcp|R2: interface GigabitEthernet0\/0 > ip helper-address)/, d: 'El pool de la LAN CLIENTES2 está en R3, a dos saltos: R2 reenvía las peticiones con ip helper-address 10.30.23.2 (IP de R3 en su serie).' },
+      { t: '4a · DCE: clock rate en R2 y R3', m: /^R[23]: clock/, k: kx('R[23]', 'interface Serial\\S+ > clock rate'), d: 'R2 es el DCE de sus dos serie y R3 del serie con R4: clock rate 64000.' },
+      { t: '4b · PPP con CHAP: R1–R2 y R2–R3', m: /^PPP R(1–R2|2–R3)/, k: /^(?:R[12]: (?:username ppp|interface Serial0\/0\/[01] > (?:encapsulation|ppp))|R3: (?:username ppp|interface Serial0\/0\/0 > (?:encapsulation|ppp)))/, d: 'encapsulation ppp, ppp authentication chap, ppp chap hostname ppp-user y username ppp-user password ppp1asir en los extremos.' },
+      { t: '4c · PPP con CHAP: R3–R4', m: /^PPP R3–R4/, k: /^(?:R3: interface Serial0\/0\/1 > (?:encapsulation|ppp)|R4: (?:username ppp|interface Serial0\/0\/0 > (?:encapsulation|ppp)))/, d: 'Lo mismo en el serie hacia Internet.' },
+      { t: '5 · Enrutamiento estático', m: /^R\d: (ruta|sin ruta)/, k: kx('R\\d', 'ip route'), d: 'R1 y R4 con ruta por defecto; R2 con ruta por defecto hacia R3 y una estática a CLIENTES; R3 sin ruta por defecto: una estática a cada red que no tiene conectada (CLIENTES, CLIENTES2 e Internet).' },
+      { t: '2c · Prueba el DNS y la web desde Laptop0', m: /^Laptop0: (nslookup|navegador)/, d: 'En Laptop0: nslookup web1.alumno.com y el navegador con http://web1.alumno.com.', hint: 'Laptop0> nslookup web1.alumno.com\n! Si no responde: ping 172.31.30.12 y revisa las rutas' },
+      { t: '3c · Los portátiles reciben IP por DHCP', m: /^(DHCP|Laptop[12]: recibe)/, g: /^Laptop[12]$/, f: 'ip', d: 'Con el enrutamiento hecho, la petición reenviada por R2 llega a R3 y vuelve. Portátiles en DHCP y ipconfig /all.' },
+      { t: '6a · enable secret en todos y Telnet a SW3', m: /^(Telnet|(R|SW)\d(, (R|SW)\d)*: enable|SW3: (usuario|line))/, k: /^(?:(?:R\d|SW3): enable secret|SW3: (?:username|line vty))/, d: 'enable secret enable en todos. SW3: usuario telnet-user (Sanluis123), login local y transport input telnet. Prueba desde PC1: telnet 172.31.30.253.' },
+      { t: '6b · SSH a R2', m: /^(SSH|R2: (dominio|usuario|solo))/, k: kx('R2', 'ip domain-name', 'crypto key', 'ip ssh', 'username ssh', 'line vty'), d: 'R2: dominio alumno.com, claves de 1024 bits, usuario ssh-user y solo SSH. Prueba desde Laptop0 y PC2: ssh -l ssh-user 10.30.12.2.' },
+      { t: 'Conectividad total: todos con todos', m: /^(Ping|Conectividad)/, d: 'Todos los equipos deben hacerse ping entre sí.', hint: '! Si un ping falla, el motivo dice en qué router se pierde: show ip route en ese router' }
+    ],
+    verify: [['R3', 'show ip route', net => ['172.31.10.0/24', '172.31.20.0/24', '8.8.8.0/24'].every(x => net.routes.R3.some(r => r.t === 'S' && `${n2ip(r.net)}/${r.len}` === x)) && !net.routes.R3.some(r => r.len === 0), 'S hacia 172.31.10.0, 172.31.20.0 y 8.8.8.0, sin S*'],
+      ['R2', 'show interfaces serial 0/0/1', net => net.serial['R2|Se0/0/1'] === 'up' && (net.D.R2.cfg.ifs['Se0/0/1'] || {}).encapS === 'ppp', 'Encapsulation PPP, LCP Open'],
+      ['R3', 'show ip dhcp binding', net => (net.leases || []).filter(l => l.server === 'R3').length >= 2, 'las IP de Laptop1 y Laptop2 (entre .150 y .179)']],
+    checks: net => {
+      const hs = Object.keys(net.hosts), bad = [];
+      for (const a of hs) for (const b of hs) if (a !== b && !net.ping(a, b).ok) bad.push(a + ' → ' + b);
+      const l = net.hosts.Laptop1.lease;
+      return [webChk(net, 'WEB1', 'WEB1 de alumno'), dnsChk(net, 'DNS', [['web1.alumno.com', '172.31.30.10'], ['r2.alumno.com', '10.30.12.2'], ['sw3.alumno.com', '172.31.30.253']]),
+        nsChk(net, 'Laptop0', 'web1.alumno.com', '172.31.30.10'), webGetChk(net, 'Laptop0', 'web1.alumno.com', 'WEB1 de alumno'),
+        poolChk(net, 'R3', '172.31.20.0/24', '172.31.20.254', '172.31.30.12'), exclChk(net, 'R3', '172.31.20.0/24', '172.31.20.150', '172.31.20.179'),
+        [!!l && l.server === 'R3' && l.relay === 'R2', 'DHCP: los portátiles reciben la IP de R3, reenviada por R2 (ip helper-address 10.30.23.2 en gi0/0)'],
+        clockChk(net, 'R2', ['Se0/0/0', 'Se0/0/1']), clockChk(net, 'R3', ['Se0/0/1']),
+        pppChk(net, 'R1', 'Se0/0/0', 'R2', 'Se0/0/0'), pppChk(net, 'R2', 'Se0/0/1', 'R3', 'Se0/0/0'), pppChk(net, 'R3', 'Se0/0/1', 'R4', 'Se0/0/0'),
+        routeChk(net, 'R1', '0.0.0.0/0', '10.30.12.2', 'Se0/0/0'), routeChk(net, 'R4', '0.0.0.0/0', '85.85.85.1', 'Se0/0/0'),
+        routeChk(net, 'R2', '0.0.0.0/0', '10.30.23.2', 'Se0/0/1'), routeChk(net, 'R2', '172.31.10.0/24', '10.30.12.1', 'Se0/0/0'),
+        routeChk(net, 'R3', '172.31.10.0/24', '10.30.23.1', 'Se0/0/0'), routeChk(net, 'R3', '172.31.20.0/24', '10.30.23.1', 'Se0/0/0'), routeChk(net, 'R3', '8.8.8.0/24', '85.85.85.2', 'Se0/0/1'),
+        [net.D.R3.cfg.statics.length > 0 && !net.D.R3.cfg.statics.some(s => s.len === 0), 'R3: sin ruta por defecto (lo pide el simulacro)'],
+        pingChk(net, 'Laptop0', 'WEB1'), pingChk(net, 'PC2', 'INET'),
+        [!bad.length, 'Conectividad total: todos los equipos se hacen ping entre sí' + (bad.length ? ` (fallan ${bad.length}, p. ej. ${bad[0]})` : '')],
+        enableChk(net, ['R1', 'R2', 'R3', 'R4', 'SW3'], 'enable'),
+        ...telnetChks(net, 'SW3', 'telnet-user'), ...sshChks(net, 'R2', 'alumno.com', 1024, 'ssh-user'),
+        remoteChk(net, 'telnet', 'PC1', '172.31.30.253', 'SW3', 'telnet-user', 'Sanluis123'), remoteChk(net, 'telnet', 'Laptop0', '172.31.30.253', 'SW3', 'telnet-user', 'Sanluis123'),
+        remoteChk(net, 'ssh', 'Laptop0', '10.30.12.2', 'R2', 'ssh-user', 'Sanluis123'), remoteChk(net, 'ssh', 'PC2', '10.30.12.2', 'R2', 'ssh-user', 'Sanluis123')];
     }
   }
 

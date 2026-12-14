@@ -585,4 +585,29 @@ const h0 = (net, r) => net.routes[r].some(x => x.t === 'R' && x.len === 0);
   assert.deepStrictEqual(build(L, { ...L.sol, R1: L.sol.R1.replace('passive-interface gi0/0.20', 'passive-interface gi0/1') }).neighbors('R1').length, 0, 'R1 pasiva hacia S5 no tiene vecinos');
   assert.ok(!build(L, { ...L.sol, S3: L.sol.S3.replace('vtp domain ASIR', 'vtp domain asir') }).ping('PC3', 'PC1').ok, 'S3 en otro dominio VTP no tiene las VLAN: PC3 aislado');
 }
+// reto 1, laboratorios B: ruta flotante, relay DHCP, dos Wi-Fi, SSH al switch y Telnet con contraseña de línea, raíz secundaria, CHAP por hostname y PAP
+{ const L = LABS.r1rutas2, cut = { ...L.sol, R1: L.sol.R1.replace('10.0.13.1 255.255.255.252\n no shutdown', '10.0.13.1 255.255.255.252\n shutdown') };
+  assert.deepStrictEqual(build(L, L.sol).ping('PC1', 'PC3').go.path, ['PC1', 'R1', 'R3', 'PC3']);
+  assert.deepStrictEqual(build(L, cut).ping('PC1', 'PC3').go.path, ['PC1', 'R1', 'R2', 'R3', 'PC3'], 'con R1–R3 caído entra la ruta flotante');
+  assert.match(showRoute(build(L, cut), 'R1'), /S       192\.168\.3\.0\/24 \[5\/0\] via 10\.0\.12\.2/);
+  const D = LABS.r1dhcp2, d = build(D, D.sol);
+  assert.deepStrictEqual([d.hosts.PC1.ip, d.hosts.PC1.lease.relay, d.hosts.PC3.ip], ['192.168.10.50', 'R1', '192.168.20.50']);
+  assert.ok(!build(D, { ...D.sol, R1: D.sol.R1.replace(' ip helper-address 10.0.0.2\n', '') }).hosts.PC1.ip, 'sin helper no hay IP');
+  assert.strictEqual(build(LABS.r1wifi2, LABS.r1wifi2.sol).hosts.Laptop3.ip, '192.168.60.100');
+  const R = LABS.r1remoto2, r = build(R, R.sol);
+  assert.ok(remoteOk(r, 'PC1', '10.0.0.2', 'telnet', '', 'mala'), 'Telnet con otra contraseña falla');
+  assert.strictEqual(remoteOk(r, 'PC2', '192.168.1.253', 'ssh', 'admin', 'Sanluis123'), '');
+  const T = LABS.r1stp2;
+  assert.strictEqual(build(T, {}).stp(1).root.SW2, 'SW1', 'sin configurar la raíz es SW1 (MAC más baja)');
+  const P = LABS.r1ppp2;
+  assert.strictEqual(build(P, P.sol).serial['R2|Se0/0/1'], 'up');
+  assert.match(build(P, { ...P.sol, R3: P.sol.R3.replace('sent-username R3 password asir', 'sent-username R3 password otra') }).serial['R2|Se0/0/1'], /PAP: R2 rechaza el usuario R3/);
+  assert.match(build(P, { ...P.sol, R1: P.sol.R1.replace('username R2 password cisco', 'username R2 password otra') }).serial['R1|Se0/0/0'], /CHAP: las contraseñas no coinciden/);
+  // simulacro 2: DHCP en R3 a través de R2; con ruta por defecto en R3 falla su comprobación
+  const E = LABS.r1examen2, e = build(E, E.sol);
+  assert.ok(/^172\.31\.20\.1[5-7]\d$/.test(e.hosts.Laptop2.ip) && e.hosts.Laptop2.lease.server === 'R3' && e.hosts.Laptop2.lease.relay === 'R2');
+  assert.deepStrictEqual(e.ping('PC2', 'INET').go.path, ['PC2', 'SW2', 'R2', 'R3', 'R4', 'INET']);
+  assert.ok(!build(E, { ...E.sol, R2: E.sol.R2.replace(' ip helper-address 10.30.23.2\n', '') }).hosts.Laptop1.ip, 'sin helper no hay IP');
+  assert.ok(allOk('r1examen2', { ...E.sol, R3: E.sol.R3 + '\nip route 0.0.0.0 0.0.0.0 85.85.85.2' }).some(t => /R3: sin ruta por defecto/.test(t)));
+}
 console.log('vlan: OK');

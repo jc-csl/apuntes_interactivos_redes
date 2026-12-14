@@ -21,13 +21,13 @@ La barra superior de todas las páginas lleva a **Inicio · RETO 1 · RETO 2 · 
 | Página | Contenido |
 |---|---|
 | `tcpip.html` | Modelo TCP/IP de 5 capas (PDU, protocolos, direcciones, equipos), animación de encapsulación y desencapsulación, animación de ida y vuelta por un router (solo lee la MAC y la IP destino y reescribe las MAC; las capas 4 y 5 solo las leen los extremos), animación del viaje de un mensaje por tres redes (la trama se lee y se regenera en cada router: cambian las MAC, la IP no) y comprobaciones desde el PC |
-| `estaticas.html` | Rutas estáticas, ruta por defecto, ruta resumida y ruta de vuelta. Lab 1 (dos routers) y Lab 2 (tres routers con ISP) |
-| `dhcp.html` | Pool, rango con `excluded-address`, DORA, relay con `ip helper-address`. Lab 3 (dos routers con rangos distintos) |
-| `wifi.html` | Punto de acceso (SSID, WPA2-PSK, canal) y portátiles por DHCP de la .150 a la .179. Lab 4 |
-| `remoto.html` | Telnet a un 2960 (SVI, `ip default-gateway`) y SSH a un router lejano. Lab 5 (sesiones desde el símbolo del sistema del PC) |
-| `stp.html` | STP (raíz, roles, puerto bloqueado), DNS y servidores web. Lab 6 (SW3 raíz en un triángulo de switches) |
-| `ppp.html` | Serie: DCE y `clock rate`, PPP y CHAP con `ppp chap hostname`. Lab 7 (R2 central DCE de tres serie) |
-| `simulacro.html` | Simulacro del examen: todos los apartados juntos (Lab 8) y capturas que pide el examen |
+| `estaticas.html` | Rutas estáticas, ruta por defecto, ruta resumida y ruta de vuelta. Lab 1 (dos routers) y Lab 2 (tres routers con ISP) y Lab 2B (triángulo con rutas flotantes) |
+| `dhcp.html` | Pool, rango con `excluded-address`, DORA, relay con `ip helper-address`. Lab 3 (dos routers con rangos distintos) y Lab 3B (un servidor DHCP para dos LAN con relay) |
+| `wifi.html` | Punto de acceso (SSID, WPA2-PSK, canal) y portátiles por DHCP de la .150 a la .179. Lab 4 y Lab 4B (dos redes Wi-Fi: WPA2 y abierta) |
+| `remoto.html` | Telnet a un 2960 (SVI, `ip default-gateway`) y SSH a un router lejano. Lab 5 (sesiones desde el símbolo del sistema del PC) y Lab 5B (SSH a un switch y Telnet con contraseña de línea) |
+| `stp.html` | STP (raíz, roles, puerto bloqueado), DNS y servidores web. Lab 6 (SW3 raíz en un triángulo de switches) y Lab 6B (cuadrado con raíz primaria y secundaria) |
+| `ppp.html` | Serie: DCE y `clock rate`, PPP y CHAP con `ppp chap hostname`. Lab 7 (R2 central DCE de tres serie) y Lab 7B (CHAP con los hostname y PAP) |
+| `simulacro.html` | Simulacro del examen: todos los apartados juntos (Lab 8), un segundo simulacro sin STP con otra topología (Lab 8B) y capturas que pide el examen |
 
 En los laboratorios del reto 1 los routers y switches se configuran en la terminal IOS; los PC, portátiles, servidores y puntos de acceso tienen una pestaña ▣ con su ventana gráfica (configuración IP estática o DHCP, Wi-Fi, servicios HTTP y DNS) y un símbolo del sistema (`ipconfig`, `ping`, `tracert`, `nslookup`, `telnet`, `ssh -l`; dentro de la sesión, la CLI del equipo remoto).
 

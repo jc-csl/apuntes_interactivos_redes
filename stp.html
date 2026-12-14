@@ -93,6 +93,29 @@ spanning-tree vlan 1 root primary
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 6B">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 6B</span><h2>Cuadrado de switches: raíz primaria y secundaria</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cuatro switches en anillo: hay un bucle y STP bloquea un puerto. Sin configurar, la raíz sería SW1 (MAC más baja); el enunciado pide SW4.</p>
+  <ol>
+    <li>Nombre de R1 y los cuatro switches; IP de R1; SW4 con 172.16.10.253 en <code>interface vlan 1</code> e <code>ip default-gateway</code>.</li>
+    <li>PC y servidores con IP, gateway .254 y DNS 172.16.10.12.</li>
+    <li>SW4 raíz primaria y SW2 raíz secundaria de la VLAN 1.</li>
+    <li>Mira en <code>show spanning-tree</code> de SW2 qué puerto queda bloqueado.</li>
+    <li>WEB con «Web de alumno»; DNS con <code>www.alumno.com</code> y <code>sw4.alumno.com</code>. Prueba desde PC0.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1stp2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">SW4</span> spanning-tree vlan 1 root primary     <span class="c">! prioridad 24576: raíz</span>
+    interface vlan 1: 172.16.10.253/24 · ip default-gateway 172.16.10.254
+<span class="p">SW2</span> spanning-tree vlan 1 root secondary   <span class="c">! 28672: raíz si cae SW4</span>
+<span class="p">DNS</span> 172.16.10.12 · registros www.alumno.com → 172.16.10.10, sw4.alumno.com → 172.16.10.253
+<span class="p">WEB</span> 172.16.10.10 · index.html con «Web de alumno»</pre>
+  <p>Con SW4 raíz, SW1 y SW3 llegan a ella por su enlace directo (coste 4). SW2 está a dos saltos por los dos lados y empata en coste: su puerto raíz es el que va hacia SW1, que tiene el Bridge ID más bajo. En el enlace SW2–SW3, SW3 está más cerca de la raíz y su puerto es el designado, así que el de SW2 (Gi0/2) queda <i>Altn BLK</i>.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de STP, DNS y web</h2>
@@ -109,7 +132,7 @@ spanning-tree vlan 1 root primary
 
 <footer><a href="remoto.html">← Telnet y SSH</a><a href="ppp.html">Siguiente: PPP con CHAP →</a></footer>
 </main>
-<script src="lab-red.js?v=34"></script>
+<script src="lab-red.js?v=35"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

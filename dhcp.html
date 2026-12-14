@@ -89,6 +89,35 @@ ip route 172.16.10.0 255.255.255.0 10.0.0.1</pre>
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 3B">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 3B</span><h2>Un servidor DHCP para dos LAN con relay</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R2 reparte las IP de las dos LAN. Los PC de la LAN de R1 están a un router de distancia: R1 tiene que reenviar sus peticiones.</p>
+  <ol>
+    <li>Nombre, IP y <code>no shutdown</code> en R1 y R2; SRV con 192.168.20.10/24.</li>
+    <li>Una ruta estática en cada router hacia la LAN del otro.</li>
+    <li>R2: un pool por LAN que solo reparta de la .50 a la .99, con gateway .254 y DNS 192.168.20.10.</li>
+    <li>R1: <code>ip helper-address 10.0.0.2</code> en su interfaz de la LAN.</li>
+    <li>PC1, PC2 y PC3 en DHCP; ping de PC1 al servidor.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1dhcp2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R2</span>  ip dhcp excluded-address 192.168.10.1 192.168.10.49
+    ip dhcp excluded-address 192.168.10.100 192.168.10.254
+    ip dhcp pool LAN10
+     network 192.168.10.0 255.255.255.0
+     default-router 192.168.10.254
+     dns-server 192.168.20.10
+    <span class="c">! lo mismo con 192.168.20 para el pool LAN20</span>
+    ip route 192.168.10.0 255.255.255.0 10.0.0.1   <span class="c">! para responder a la LAN de R1</span>
+<span class="p">R1</span>  interface gi0/1
+     ip helper-address 10.0.0.2                <span class="c">! el Discover llega a R2 como unicast</span>
+    ip route 192.168.20.0 255.255.255.0 10.0.0.2</pre>
+  <p>R2 elige el pool por la dirección del relay (la IP de la Gi0/1 de R1, 192.168.10.254), no por la interfaz por la que entra la petición.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de DHCP</h2>
@@ -105,7 +134,7 @@ ip route 172.16.10.0 255.255.255.0 10.0.0.1</pre>
 
 <footer><a href="estaticas.html">← Rutas estáticas</a><a href="wifi.html">Siguiente: Wi-Fi →</a></footer>
 </main>
-<script src="lab-red.js?v=34"></script>
+<script src="lab-red.js?v=35"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

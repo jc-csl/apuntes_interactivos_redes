@@ -84,6 +84,48 @@ ip route 8.8.8.0 255.255.255.0 1.1.1.1
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 7B">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 7B</span><h2>CHAP con los hostname y PAP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Tres routers en cadena. En R1–R2, CHAP sin <code>ppp chap hostname</code>: cada router se presenta con su nombre. En R2–R3, PAP.</p>
+  <ol>
+    <li>Nombre e IP de R1, R2 y R3 (también los serie); IP de PC1 y SRV.</li>
+    <li>R2 es el DCE de los dos serie: <code>clock rate 64000</code>.</li>
+    <li>R1–R2: <code>encapsulation ppp</code>, <code>ppp authentication chap</code> y el <code>username</code> del vecino con la contraseña <code>cisco</code>.</li>
+    <li>R2–R3: PAP con la contraseña <code>asir</code>.</li>
+    <li>R1 y R3 con ruta por defecto hacia R2; R2 con una estática a cada LAN. Ping de PC1 a SRV.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1ppp2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>  username R2 password cisco              <span class="c">! el nombre del vecino</span>
+    interface s0/0/0
+     encapsulation ppp
+     ppp authentication chap
+    ip route 0.0.0.0 0.0.0.0 10.2.12.2
+<span class="p">R2</span>  username R1 password cisco
+    username R3 password asir
+    interface s0/0/0
+     clock rate 64000
+     encapsulation ppp
+     ppp authentication chap
+    interface s0/0/1
+     clock rate 64000
+     encapsulation ppp
+     ppp authentication pap
+     ppp pap sent-username R2 password asir <span class="c">! PAP: lo que envía al vecino</span>
+    ip route 192.168.1.0 255.255.255.0 10.2.12.1
+    ip route 192.168.3.0 255.255.255.0 10.2.23.2
+<span class="p">R3</span>  username R2 password asir
+    interface s0/0/0
+     encapsulation ppp
+     ppp authentication pap
+     ppp pap sent-username R3 password asir
+    ip route 0.0.0.0 0.0.0.0 10.2.23.1</pre>
+  <p>Direcciones: R1 s0/0/0 10.2.12.1/30, gi0/0 192.168.1.254/24 · R2 s0/0/0 10.2.12.2/30, s0/0/1 10.2.23.1/30 · R3 s0/0/0 10.2.23.2/30, gi0/0 192.168.3.254/24. PAP envía la contraseña en claro; CHAP no la envía nunca.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de PPP</h2>
@@ -100,7 +142,7 @@ ip route 8.8.8.0 255.255.255.0 1.1.1.1
 
 <footer><a href="stp.html">← STP, DNS y web</a><a href="simulacro.html">Siguiente: Simulacro →</a></footer>
 </main>
-<script src="lab-red.js?v=34"></script>
+<script src="lab-red.js?v=35"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

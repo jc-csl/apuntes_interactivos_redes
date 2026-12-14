@@ -109,6 +109,38 @@ C:\&gt; ssh -l ssh-user 10.0.23.2</pre>
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 5B">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 5B</span><h2>SSH a un switch y Telnet con contraseña de línea</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Dos LAN unidas por R1 y R2. SW1 se gestiona por SSH con usuario; R2, por Telnet con una contraseña de línea, sin usuarios.</p>
+  <ol>
+    <li>Nombre e IP de R1, R2 y SW1 (gestión en <code>interface vlan 1</code> con 192.168.1.253 e <code>ip default-gateway</code>); IP de PC1, PC2 y Laptop0.</li>
+    <li>Una ruta estática en cada router hacia la LAN del otro.</li>
+    <li>SW1: <code>enable secret enable</code>, dominio <code>asir.local</code>, claves RSA de 1024 bits, usuario <code>admin</code> / <code>Sanluis123</code> y solo SSH.</li>
+    <li>R2: <code>enable secret enable</code> y vty con <code>password cisco</code> y <code>login</code>, solo Telnet.</li>
+    <li>Desde PC2: <code>ssh -l admin 192.168.1.253</code>. Desde PC1: <code>telnet 10.0.0.2</code>.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1remoto2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">SW1</span> interface vlan 1: 192.168.1.253/24 · ip default-gateway 192.168.1.254
+    enable secret enable
+    ip domain-name asir.local
+    crypto key generate rsa modulus 1024
+    username admin secret Sanluis123
+    ip ssh version 2
+    line vty 0 4
+     login local                <span class="c">! pide usuario y contraseña</span>
+     transport input ssh
+<span class="p">R2</span>  enable secret enable
+    line vty 0 4
+     password cisco
+     login                      <span class="c">! sin local: solo la contraseña de la línea</span>
+     transport input telnet
+<span class="p">R1</span>  ip route 192.168.2.0 255.255.255.0 10.0.0.2 · <span class="p">R2</span> ip route 192.168.1.0 255.255.255.0 10.0.0.1</pre>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de Telnet y SSH</h2>
@@ -125,7 +157,7 @@ C:\&gt; ssh -l ssh-user 10.0.23.2</pre>
 
 <footer><a href="wifi.html">← Wi-Fi</a><a href="stp.html">Siguiente: STP, DNS y web →</a></footer>
 </main>
-<script src="lab-red.js?v=34"></script>
+<script src="lab-red.js?v=35"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

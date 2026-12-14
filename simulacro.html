@@ -80,6 +80,47 @@
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 8B">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 8B</span><h2>Simulacro 2: otra topología, sin STP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Los mismos apartados con otra red: cuatro routers en cadena por serie (R4 es Internet), una LAN detrás de cada uno de R1, R2 y R3 y la LAN SERVIDORES con un solo switch. El pool DHCP está a dos routers de los portátiles y R3 no tiene ruta por defecto.</p>
+  <ol>
+    <li>Nombre e IP de todos los equipos; IP estáticas con DNS 172.31.30.12.</li>
+    <li>WEB1 y DNS (web1, r2 = 10.30.12.2 y sw3 en <code>alumno.com</code>).</li>
+    <li>AP1 con SSID <code>alumno2</code>, WPA2, clave <code>Sanluis123</code>; portátiles por DHCP de la .150 a la .179 con el pool en <b>R3</b>.</li>
+    <li>PPP CHAP en los tres serie; R2 es el DCE de sus dos serie y R3 del serie con R4.</li>
+    <li>Rutas: por defecto en R1, R2 y R4; R3 sin ella, con una estática a cada red que no tiene conectada.</li>
+    <li><code>enable secret enable</code> en todos; Telnet a SW3 desde PC1 y Laptop0; SSH a R2 desde Laptop0 y PC2.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1examen2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>  s0/0/0 10.30.12.1/30 · gi0/0 172.31.10.254/24 · ip route 0.0.0.0 0.0.0.0 10.30.12.2
+<span class="p">R2</span>  s0/0/0 10.30.12.2/30 · s0/0/1 10.30.23.1/30 (los dos clock rate 64000) · gi0/0 172.31.20.254/24
+    interface gi0/0
+     ip helper-address 10.30.23.2          <span class="c">! el pool está en R3</span>
+    ip route 172.31.10.0 255.255.255.0 10.30.12.1
+    ip route 0.0.0.0 0.0.0.0 10.30.23.2
+    ip domain-name alumno.com · crypto key generate rsa modulus 1024
+    username ssh-user secret Sanluis123 · line vty 0 4: login local, transport input ssh
+<span class="p">R3</span>  s0/0/0 10.30.23.2/30 · s0/0/1 85.85.85.1/30 (clock rate 64000) · gi0/0 172.31.30.254/24
+    ip dhcp excluded-address 172.31.20.1 172.31.20.149
+    ip dhcp excluded-address 172.31.20.180 172.31.20.254
+    ip dhcp pool CLIENTES2
+     network 172.31.20.0 255.255.255.0
+     default-router 172.31.20.254
+     dns-server 172.31.30.12
+    ip route 172.31.10.0 255.255.255.0 10.30.23.1
+    ip route 172.31.20.0 255.255.255.0 10.30.23.1
+    ip route 8.8.8.0 255.255.255.0 85.85.85.2   <span class="c">! sin ruta por defecto</span>
+<span class="p">R4</span>  s0/0/0 85.85.85.2/30 · gi0/0 8.8.8.1/24 · ip route 0.0.0.0 0.0.0.0 85.85.85.1
+<span class="p">SW3</span> interface vlan 1: 172.31.30.253/24 · ip default-gateway 172.31.30.254
+    username telnet-user secret Sanluis123 · line vty 0 4: password telnet, login local, transport input telnet
+<span class="p">Todos</span> enable secret enable · username ppp-user password ppp1asir · ppp chap hostname ppp-user</pre>
+  <p>R3 no conoce la red 10.30.12.0/30: por eso el SSH a R2 se prueba desde Laptop0 y PC2, que llegan sin pasar por R3.</p>
+  </details>
+</section>
+
 <section class="slide" id="capturas" data-tab="Capturas">
   <div class="kicker">Entrega</div>
   <h2>Capturas que pide el examen</h2>
@@ -96,7 +137,7 @@
 
 <footer><a href="ppp.html">← PPP con CHAP</a><a href="reto1.html">Siguiente: Reto 1 →</a></footer>
 </main>
-<script src="lab-red.js?v=34"></script>
+<script src="lab-red.js?v=35"></script>
 <script src="zoom.js?v=4"></script>
 <script src="tabs.js?v=4"></script>
 </body>

@@ -59,6 +59,34 @@ ip route 172.26.44.0 255.255.255.0 10.10.10.1
   </details>
 </section>
 
+<section class="slide" id="lab2" data-tab="Laboratorio 4B">
+  <details class="lab-intro"><summary><span class="kicker">Reto 1 · Laboratorio 4B</span><h2>Dos redes Wi-Fi: plantilla con WPA2 e invitados abierta</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Un router con dos LAN: PLANTILLA (192.168.50.0/24) con PC0 y AP1, e INVITADOS (192.168.60.0/24) con AP2. Cada LAN tiene su pool DHCP.</p>
+  <ol>
+    <li>R1: nombre e IP .254 en cada LAN; PC0 con 192.168.50.10/24.</li>
+    <li>AP1: SSID <code>PLANTILLA</code>, WPA2-PSK, clave <code>Asir2026!</code>. AP2: SSID <code>INVITADOS</code> abierta.</li>
+    <li>Laptop1 y Laptop2 a PLANTILLA; Laptop3 a INVITADOS.</li>
+    <li>R1: un pool por LAN que solo reparta de la .100 a la .149.</li>
+    <li>Ping de los portátiles a PC0.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
+  </details>
+  <div data-lab="r1wifi2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>  gi0/0 192.168.50.254/24 · gi0/1 192.168.60.254/24
+    ip dhcp excluded-address 192.168.50.1 192.168.50.99
+    ip dhcp excluded-address 192.168.50.150 192.168.50.254
+    ip dhcp pool PLANTILLA
+     network 192.168.50.0 255.255.255.0
+     default-router 192.168.50.254
+    <span class="c">! lo mismo con 192.168.60 para el pool INVITADOS</span>
+<span class="p">AP1</span> SSID PLANTILLA · WPA2-PSK · clave Asir2026!
+<span class="p">AP2</span> SSID INVITADOS · Disabled (abierta)
+<span class="p">Laptop1, Laptop2</span> PLANTILLA, WPA2-PSK, Asir2026!, DHCP · <span class="p">Laptop3</span> INVITADOS, sin seguridad, DHCP</pre>
+  <p>Una red abierta no pide clave: cualquiera se conecta. Por eso suele ir en una LAN distinta de la de la plantilla.</p>
+  </details>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de Wi-Fi</h2>
@@ -75,7 +103,7 @@ ip route 172.26.44.0 255.255.255.0 10.10.10.1
 
 <footer><a href="dhcp.html">← DHCP</a><a href="remoto.html">Siguiente: Telnet y SSH →</a></footer>
 </main>
-<script src="lab-red.js?v=34"></script>
+<script src="lab-red.js?v=35"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

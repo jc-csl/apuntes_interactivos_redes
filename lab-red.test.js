@@ -537,4 +537,22 @@ console.log('reto 1: OK');
   assert.ok(!build(L, { ...L.sol, S2: L.sol.S2.replace('vlan 30\n name INVITADOS\n', '') }).ping('PC4', 'PC1').ok, 'sin la VLAN 30 en S2 no pasa');
   assert.ok(build(L, L.sol).ping('PC1', 'PC3').go.path.join(' ') === 'PC1 S2 S3 PC3');
 }
+// multicapa: troncal del 3560 sin encapsulation, gestión de los 2960, DHCP en el MLS, OSPF entre MLS y el reto
+{ const L = LABS.mlsacceso, bad = { ...L.sol, MLS: L.sol.MLS.replace(/ switchport trunk encapsulation dot1q\n/g, '') };
+  assert.ok(!build(L, bad).ping('PC1', 'PC3').ok, 'sin encapsulation dot1q el troncal del MLS no se forma');
+  assert.match(allOk('mlsacceso', bad).join('|'), /MLS: encapsulation dot1q/);
+  assert.ok(build(L, L.sol).pingDev('S1', '192.168.20.12').ok);
+  assert.ok(!build(L, { ...L.sol, S1: L.sol.S1.replace('ip default-gateway 192.168.99.1', '') }).pingDev('S1', '192.168.20.12').ok, 'sin default-gateway S1 no sale de su red');
+  const M = LABS.mlsdhcp, n = build(M, M.sol);
+  assert.deepStrictEqual([n.hosts.PC1.ip, n.hosts.PC1.gw, n.hosts.PC1.dns, n.hosts.PC2.ip], ['192.168.10.21', '192.168.10.1', '192.168.30.10', '192.168.20.21']);
+  assert.ok(!build(M, { ...M.sol, S1: '' }).hosts.PC1.ip, 'sin troncal no llega el DHCP');
+  const O = LABS.mlsospf, o = build(O, O.sol);
+  assert.deepStrictEqual(o.ping('PC1', 'PC4').go.path, ['PC1', 'MLS1', 'MLS2', 'PC4']);
+  assert.deepStrictEqual([o.neighbors('MLS1').length, o.rid('MLS2')], [2, '2.2.2.2']);
+  assert.ok(o.D.MLS1.cfg.ospf.passive.has('Vlan10') && !o.D.MLS1.cfg.ospf.passive.has('Gi0/2'));
+  assert.match(allOk('mlsospf', { ...O.sol, MLS1: O.sol.MLS1.replace(' no passive-interface gi0/2\n', '').replace(/ no passive-interface gi0\/2$/, '') }).join('|'), /MLS1: pasivas/);
+  const R = LABS.mlsreto, f = allOk('mlsreto', R.start).join('|');
+  for (const x of [/MLS: ip routing/, /MLS: SVI interface vlan 20/, /Troncal MLS–S2: MLS Gi0\/2 y S2 Gi0\/1 en modo trunk/, /Troncal MLS–S1: solo VLAN/, /S2: ip default-gateway/]) assert.match(f, x);
+  assert.ok(!build(LABS.mlsbasico, { MLS: LABS.mlsbasico.sol.MLS.replace('ip routing\n', '') }).ping('PC1', 'PC2').ok);
+}
 console.log('vlan: OK');

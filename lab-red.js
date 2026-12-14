@@ -1804,6 +1804,44 @@ const vtpChk = (net, d, mode) => { const v = net.D[d].cfg.vtp, ok = v.mode === m
 const accChk = (net, d, ps) => { const ok = ps.every(([p, v]) => { const i = ifc(net, d, p); return i.mode === 'access' && i.vlan === v; }); return [ok, `${d}: puertos access ${ps.map(([p, v]) => `${p} → VLAN ${v}`).join(', ')}`]; };
 const vlanChk = (net, d, vl) => { const c = net.D[d].cfg, ok = vl.every(([v, n]) => c.vlans.has(v) && c.vlanNames[v] === n); return [ok, `${d}: VLAN ${vl.map(([v, n]) => `${v} (${n})`).join(', ')}`]; };
 const learned = (net, d, vs) => { const c = net.D[d].cfg, ok = vs.every(v => c.vlans.has(v)); return [ok, `${d}: tiene las VLAN ${vs.join(', ')} aprendidas por VTP` + now(ok, 'solo ' + [...c.vlans].sort((x, y) => x - y).join(', '))]; };
+/* ---------- laboratorios multicapa ---------- */
+const V3 = [[10, 'VENTAS'], [20, 'ADMIN'], [30, 'INVITADOS']], VG = [[10, 'VENTAS'], [20, 'ADMIN'], [99, 'GESTION']];
+const sviS = (v, ip) => `interface vlan ${v}\n ip address ${ip || `192.168.${v}.1`} 255.255.255.0\n no shutdown`;
+const sviChk = (net, d, v, ip) => { const i = ifc(net, d, 'Vlan' + v), want = ip || `192.168.${v}.1`, ok = i.ip === want && i.len === 24 && i.shut === false;
+  return [ok, `${d}: SVI interface vlan ${v} · ${want}/24 · no shutdown` + now(ok, i.ip ? i.ip + (i.shut !== false ? ', apagada' : '') : 'sin IP')]; };
+const ipRtChk = (net, d) => [!!net.D[d].cfg.ipRouting, `${d}: ip routing (enrutamiento entre VLAN)`];
+const rtdChk = (net, d, p, ip, to) => { const i = ifc(net, d, p); return [!!i.noSw && i.ip === ip && i.shut !== true, `${d}: ${p} no switchport · ${ip}/30 hacia ${to}`]; };
+const ospfNets = (net, d, n) => { const l3 = net.D[d].l3; return [!!net.D[d].cfg.ospf && l3.length === n && l3.every(x => { const o = net.ospfOn(x); return o && o.area === '0'; }), `${d}: OSPF 1 anuncia sus ${n} redes en el área 0`]; };
+const ridChk = (net, d, id) => [!!net.D[d].cfg.ospf && net.rid(d) === id, `${d}: router-id ${id}`];
+const MLS_OSPF = (id, vs, ip1, ip2) => 'ip routing\n' + vs.map(v => sviS(v)).join('\n') +
+  `\ninterface gi0/1\n no switchport\n ip address ${ip1} 255.255.255.252\n no shutdown\ninterface gi0/2\n no switchport\n ip address ${ip2} 255.255.255.252\n no shutdown\nrouter ospf 1\n router-id ${id}\n` +
+  vs.map(v => ` network 192.168.${v}.0 0.0.0.255 area 0\n`).join('') + ` network ${ip1.replace(/\d+$/, '0')} 0.0.0.3 area 0\n network 10.0.12.0 0.0.0.3 area 0\n passive-interface default\n no passive-interface gi0/1\n no passive-interface gi0/2`;
+// MLS de núcleo con dos 2960 de acceso (laboratorio 3 y su reto)
+const ACC_HOSTS = Object.fromEntries([['PC1', 'S1', 1, 10, 11, 130], ['PC2', 'S1', 2, 20, 11, 370], ['PC3', 'S2', 1, 10, 12, 630], ['PC4', 'S2', 2, 20, 12, 870]]
+  .map(([n, d, p, v, h, x]) => [n, { x, y: 460, ip: `192.168.${v}.${h}`, gw: `192.168.${v}.1`, at: [d, 'Fa0/' + p] }]));
+const ACC_TR = '\n switchport mode trunk\n switchport trunk allowed vlan 10,20,99';
+const ACC_SOL = {
+  MLS: ['gi0/1', 'gi0/2'].map(p => `interface ${p}\n switchport trunk encapsulation dot1q` + ACC_TR).join('\n') + '\nip routing\n' + [10, 20, 99].map(v => sviS(v)).join('\n'),
+  S1: 'interface gi0/1' + ACC_TR + '\n' + sviS(99, '192.168.99.2') + '\nip default-gateway 192.168.99.1',
+  S2: 'interface gi0/1' + ACC_TR + '\n' + sviS(99, '192.168.99.3') + '\nip default-gateway 192.168.99.1'
+};
+const ACC_FULL = { MLS: 'hostname MLS\n' + swBase(VG) + '\n' + ACC_SOL.MLS };
+for (const s of ['S1', 'S2']) ACC_FULL[s] = `hostname ${s}\n` + swBase(VG, [acc('fa0/1', 10), acc('fa0/2', 20)].join('\n')) + '\n' + ACC_SOL[s];
+function accChecks(net) {
+  const out = [], enc = ['Gi0/1', 'Gi0/2'].filter(p => !ifc(net, 'MLS', p).encap);
+  out.push([!enc.length, 'MLS: encapsulation dot1q en Gi0/1 y Gi0/2 (el 3560 la pide antes de switchport mode trunk)' + now(!enc.length, 'falta en ' + enc.join(' y '))]);
+  out.push(...trunkChks(net, ['MLS', 'Gi0/1', 'S1', 'Gi0/1'], { allow: [10, 20, 99] }), ...trunkChks(net, ['MLS', 'Gi0/2', 'S2', 'Gi0/1'], { allow: [10, 20, 99] }));
+  out.push(ipRtChk(net, 'MLS'), ...[10, 20, 99].map(v => sviChk(net, 'MLS', v)));
+  for (const [s, ip] of [['S1', '192.168.99.2'], ['S2', '192.168.99.3']]) {
+    const i = ifc(net, s, 'Vlan99'), gw = net.D[s].cfg.defGw;
+    out.push([i.ip === ip && i.shut === false, `${s}: gestión en interface vlan 99 · ${ip}/24 · no shutdown`]);
+    out.push([gw === '192.168.99.1', `${s}: ip default-gateway 192.168.99.1 (la SVI 99 del MLS)` + now(gw === '192.168.99.1', gw || 'sin gateway')]);
+  }
+  const pd = (s, ip, t) => { const p = net.pingDev(s, ip); return [p.ok, `Ping ${s} → ${ip} (${t})` + (p.ok ? '' : ': ' + p.why)]; };
+  out.push(pingChk(net, 'PC1', 'PC3', 'VLAN 10 de S1 a S2, por el MLS'), pingChk(net, 'PC1', 'PC4', 'entre VLAN, enruta el MLS'), pingChk(net, 'PC2', 'PC3'),
+    pd('S1', '192.168.20.12', 'S1 gestiona por la VLAN 99 y sale por su gateway'), pd('S2', '192.168.10.11', 'S2 hasta PC1'));
+  return out;
+}
 // topología en estrella de los laboratorios con VTP (como el examen): R1 – S1 – S2 / S3
 const STAR = {
   devices: () => ({ R1: { type: 'router', x: 500, y: 60 }, S1: { type: 'switch', x: 500, y: 250 }, S2: { type: 'switch', x: 250, y: 420 }, S3: { type: 'switch', x: 750, y: 420 } }),
@@ -2281,6 +2319,152 @@ const LABS = {
         ...pings.map(([a, b, t]) => { const p = net.ping(a, b); return [p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]; })
       ];
     }
+  },
+  // Multicapa 1: un solo MLS con tres VLAN; ip routing y una SVI por VLAN, sin router
+  mlsbasico: {
+    devices: { MLS: { type: 'mls', x: 500, y: 140, base: 'hostname MLS\n' + swBase(V3, [acc('fa0/1', 10), acc('fa0/2', 20), acc('fa0/3', 30)].join('\n')) } },
+    hosts: Object.fromEntries([1, 2, 3].map(k => ['PC' + k, { x: 200 + (k - 1) * 300, y: 380, ip: `192.168.${k}0.11`, gw: `192.168.${k}0.1`, at: ['MLS', 'Fa0/' + k] }])),
+    links: [],
+    labels: [[500, 50, 'un switch multicapa (3560): enruta entre sus VLAN sin router']],
+    traces: [['PC1', 'PC2'], ['PC1', 'PC3']],
+    sol: { MLS: 'ip routing\n' + [10, 20, 30].map(v => sviS(v)).join('\n') },
+    missions: [
+      { t: 'Capa 2: VLAN y puertos', m: /^MLS: (hostname|VLAN|puertos)/, k: kx('MLS', 'hostname ', 'vlan \\d+', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'hostname MLS, VLAN 10 (VENTAS), 20 (ADMIN) y 30 (INVITADOS), y Fa0/1, Fa0/2 y Fa0/3 en cada una. Igual que en un 2960.' },
+      { t: 'Una SVI por VLAN', m: /^MLS: SVI/, k: kx('MLS', 'interface Vlan\\S+ > (?:ip address|(?:no )?shutdown)'), d: 'interface vlan 10, 20 y 30 con la IP .1 de su red y no shutdown: serán las puertas de enlace de los PC.' },
+      { t: 'Enrutamiento entre VLAN', m: /^MLS: ip routing/, k: kx('MLS', 'ip routing'), d: 'Sin ip routing cada PC llega a su SVI, pero el switch no pasa tráfico de una VLAN a otra. Pruébalo antes con ping.' },
+      M_PING
+    ],
+    verify: [['MLS', 'show ip interface brief', net => [10, 20, 30].every(v => net.D.MLS.l3.some(i => i.name === 'Vlan' + v)), 'Vlan10, Vlan20 y Vlan30 con su IP y up/up'],
+      vLearn('MLS', 'C', ['192.168.10.0', '192.168.20.0', '192.168.30.0'])],
+    checks: net => [...[10, 20, 30].map(v => sviChk(net, 'MLS', v)), ipRtChk(net, 'MLS'),
+      pingChk(net, 'PC1', 'PC2', 'VLAN 10 → VLAN 20'), pingChk(net, 'PC1', 'PC3', 'VLAN 10 → VLAN 30'), pingChk(net, 'PC2', 'PC3', 'VLAN 20 → VLAN 30')]
+  },
+  // Multicapa 3: MLS de núcleo con dos 2960 de acceso por troncal (en el 3560, encapsulation dot1q) y VLAN 99 de gestión para los 2960
+  mlsacceso: {
+    devices: {
+      MLS: { type: 'mls', x: 500, y: 90, base: 'hostname MLS\n' + swBase(VG) },
+      S1: { type: 'switch', x: 250, y: 280, base: 'hostname S1\n' + swBase(VG, [acc('fa0/1', 10), acc('fa0/2', 20)].join('\n')) },
+      S2: { type: 'switch', x: 750, y: 280, base: 'hostname S2\n' + swBase(VG, [acc('fa0/1', 10), acc('fa0/2', 20)].join('\n')) }
+    },
+    hosts: ACC_HOSTS,
+    links: [['MLS', 'Gi0/1', 'S1', 'Gi0/1'], ['MLS', 'Gi0/2', 'S2', 'Gi0/1']],
+    labels: [[240, 160, 'troncal · MLS Gi0/1 ↔ S1 Gi0/1'], [760, 160, 'troncal · MLS Gi0/2 ↔ S2 Gi0/1']],
+    traces: [['PC1', 'PC4'], ['PC1', 'PC3']],
+    sol: ACC_SOL,
+    missions: [
+      { t: 'Capa 2: VLAN y puertos', m: /^(MLS|S\d): (hostname|VLAN|puertos)/, k: kx('MLS|S\\d', 'hostname ', 'vlan \\d+', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'En los tres switches: hostname y las VLAN 10 (VENTAS), 20 (ADMIN) y 99 (GESTION). En S1 y S2, Fa0/1 en la 10 y Fa0/2 en la 20.' },
+      { t: 'Troncales hacia S1 y S2', m: /^(Troncal|MLS: encapsulation)/, k: kx('MLS|S\\d', 'interface GigabitEthernet\\S+ > switchport'), d: 'MLS Gi0/1 y Gi0/2, S1 Gi0/1 y S2 Gi0/1 en modo trunk con solo las VLAN 10, 20 y 99. En el 3560, switchport trunk encapsulation dot1q antes de switchport mode trunk.' },
+      { t: 'El MLS enruta: ip routing y SVI', m: /^MLS: (ip routing|SVI)/, k: kx('MLS', 'ip routing', 'interface Vlan\\S+ > (?:ip address|(?:no )?shutdown)'), d: 'ip routing y una SVI .1 por VLAN (10, 20 y 99): puertas de enlace de los PC y de los switches de acceso.' },
+      { t: 'Gestión de S1 y S2', m: /^S\d: (gestión|ip default-gateway)/, k: kx('S\\d', 'interface Vlan\\S+ > (?:ip address|(?:no )?shutdown)', 'ip default-gateway'), d: 'Un 2960 no enruta, pero se gestiona por IP: interface vlan 99 con 192.168.99.2 (S1) o .3 (S2) y ip default-gateway 192.168.99.1 para llegar a otras redes.' },
+      M_PING
+    ],
+    verify: [['MLS', 'show interfaces trunk', net => trk(net, 'MLS', 'Gi0/1') && trk(net, 'MLS', 'Gi0/2'), 'Gi0/1 y Gi0/2 trunking con 802.1q y las VLAN 10,20,99'],
+      ['S1', 'show interfaces trunk', net => trk(net, 'S1', 'Gi0/1'), 'Gi0/1 trunking'], vLearn('MLS', 'C', ['192.168.10.0', '192.168.20.0', '192.168.99.0'])],
+    checks: net => accChecks(net)
+  },
+  // Multicapa 5: el MLS reparte IP por DHCP a sus VLAN (pool por VLAN y excluded-address) y sale a R1 por un puerto enrutado
+  mlsdhcp: {
+    endCfg: true,
+    devices: {
+      MLS: { type: 'mls', x: 450, y: 110, base: 'hostname MLS\n' + swBase([[10, 'VENTAS'], [20, 'ADMIN'], [30, 'SERVIDORES']], acc('fa0/24', 30)) },
+      S1: { type: 'switch', x: 450, y: 300, base: 'hostname S1\n' + swBase([[10, 'VENTAS'], [20, 'ADMIN']], [acc('fa0/1', 10), acc('fa0/2', 20)].join('\n')) },
+      R1: { type: 'router', x: 850, y: 110, base: rb('R1', [['gi0/0', '10.0.0.2/30'], ['gi0/1', '172.16.0.1/24']]) + '\nip route 192.168.0.0 255.255.0.0 10.0.0.1' }
+    },
+    hosts: {
+      PC1: { kind: 'pc', x: 300, y: 480, at: ['S1', 'Fa0/1'], dhcp: true, range: ['192.168.10.21', '192.168.10.254'], gw: '192.168.10.1', dns: '192.168.30.10' },
+      PC2: { kind: 'pc', x: 600, y: 480, at: ['S1', 'Fa0/2'], dhcp: true, range: ['192.168.20.21', '192.168.20.254'], gw: '192.168.20.1', dns: '192.168.30.10' },
+      SRV: { kind: 'server', x: 150, y: 300, at: ['MLS', 'Fa0/24'] },
+      INET: { kind: 'server', x: 1150, y: 110, at: ['R1', 'Gi0/1'] }
+    },
+    links: [['MLS', 'Gi0/1', 'S1', 'Gi0/1'], ['MLS', 'Gi0/2', 'R1', 'Gi0/0']],
+    labels: [[650, 75, 'Gi0/2 no switchport · 10.0.0.0/30'], [1000, 75, '172.16.0.0/24'], [600, 210, 'troncal · MLS Gi0/1 ↔ S1 Gi0/1'], [110, 245, 'Fa0/24 · VLAN 30']],
+    traces: [['PC1', 'INET'], ['PC2', 'SRV']],
+    sol: {
+      MLS: 'interface gi0/1\n switchport trunk encapsulation dot1q\n switchport mode trunk\nip routing\n' + [10, 20, 30].map(v => sviS(v)).join('\n') +
+        '\ninterface gi0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252\n no shutdown\nip route 0.0.0.0 0.0.0.0 10.0.0.2\n' +
+        [[10, 'VENTAS'], [20, 'ADMIN']].map(([v, n]) => `ip dhcp excluded-address 192.168.${v}.1 192.168.${v}.20\nip dhcp pool ${n}\n network 192.168.${v}.0 255.255.255.0\n default-router 192.168.${v}.1\n dns-server 192.168.30.10`).join('\n'),
+      S1: 'interface gi0/1\n switchport mode trunk',
+      PC1: 'dhcp', PC2: 'dhcp', SRV: pcCfg('192.168.30.10/24', '192.168.30.1'), INET: pcCfg('172.16.0.10/24', '172.16.0.1')
+    },
+    missions: [
+      { t: 'Capa 2: VLAN y puertos', m: /^(MLS|S1): (hostname|VLAN|puertos)/, k: kx('MLS|S1', 'hostname ', 'vlan \\d+', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'MLS: VLAN 10 (VENTAS), 20 (ADMIN) y 30 (SERVIDORES), con Fa0/24 en la 30. S1: VLAN 10 y 20, con Fa0/1 en la 10 y Fa0/2 en la 20.' },
+      { t: 'Troncal MLS – S1', m: /^Troncal/, k: kx('MLS|S1', 'interface GigabitEthernet0/1 > switchport'), d: 'Gi0/1 de los dos en modo trunk (en el MLS, con encapsulation dot1q antes).' },
+      { t: 'R1 y los servidores', m: /^(R1|SRV|INET): /, k: kx('R1', 'hostname ', 'interface \\S+ > (?:ip address|(?:no )?shutdown)', 'ip route'), g: /^(SRV|INET)$/, f: 'ip', d: 'R1: hostname, sus dos IP y una sola ruta de vuelta que cubre todas las VLAN: ip route 192.168.0.0 255.255.0.0 10.0.0.1. SRV (192.168.30.10, gateway .30.1) e INET (172.16.0.10, gateway 172.16.0.1) con IP fija.' },
+      { t: 'El MLS enruta y sale a R1', m: /^MLS: (ip routing|SVI|Gi0\/2|ruta)/, k: kx('MLS', 'ip routing', 'interface Vlan\\S+ > (?:ip address|(?:no )?shutdown)', 'interface GigabitEthernet0/2 > (?:no switchport|ip address|(?:no )?shutdown)', 'ip route'), d: 'ip routing, SVI .1 de las VLAN 10, 20 y 30, Gi0/2 como puerto enrutado (10.0.0.1/30) y ruta por defecto hacia R1.' },
+      { t: 'DHCP en el MLS', m: /^(MLS: (pool|excluded)|PC\d: recibe)/, k: kx('MLS', 'ip dhcp'), g: /^PC\d$/, f: 'ip', d: 'Un pool por VLAN (VENTAS y ADMIN) con su red, default-router (la SVI) y dns-server 192.168.30.10. Excluye de la .1 a la .20 de cada red. En PC1 y PC2, elige DHCP.' },
+      M_PING
+    ],
+    verify: [['MLS', 'show ip dhcp binding', net => (net.leases || []).filter(l => l.server === 'MLS').length >= 2, 'las IP dadas a PC1 (VLAN 10) y PC2 (VLAN 20)'],
+      vRoute('MLS', '0.0.0.0/0', '10.0.0.2'), vRoute('R1', '192.168.0.0/16', '10.0.0.1')],
+    checks: net => [...trunkChks(net, ['MLS', 'Gi0/1', 'S1', 'Gi0/1']), ipRtChk(net, 'MLS'), ...[10, 20, 30].map(v => sviChk(net, 'MLS', v)), rtdChk(net, 'MLS', 'Gi0/2', '10.0.0.1', 'R1'),
+      routeChk(net, 'MLS', '0.0.0.0/0', '10.0.0.2', null, 'hacia R1 (10.0.0.2)'),
+      poolChk(net, 'MLS', '192.168.10.0/24', '192.168.10.1', '192.168.30.10'), exclChk(net, 'MLS', '192.168.10.0/24', '192.168.10.21', '192.168.10.254'),
+      poolChk(net, 'MLS', '192.168.20.0/24', '192.168.20.1', '192.168.30.10'), exclChk(net, 'MLS', '192.168.20.0/24', '192.168.20.21', '192.168.20.254'),
+      pingChk(net, 'PC1', 'PC2', 'entre VLAN'), pingChk(net, 'PC2', 'SRV', 'servidor DNS en la VLAN 30'), pingChk(net, 'PC1', 'INET', 'sale por el puerto enrutado')]
+  },
+  // Multicapa 6: dos MLS de distribución con sus VLAN, unidos entre sí y a R1 por puertos enrutados; OSPF con router-id y passive-interface default
+  mlsospf: {
+    devices: {
+      R1: { type: 'router', x: 500, y: 90, base: rb('R1', [['gi0/0', '10.0.1.2/30'], ['gi0/1', '10.0.2.2/30'], ['gi0/2', '172.16.0.1/24']]) },
+      MLS1: { type: 'mls', x: 250, y: 290, base: 'hostname MLS1\n' + swBase([[10, 'VENTAS'], [20, 'ADMIN']], [acc('fa0/1', 10), acc('fa0/2', 20)].join('\n')) },
+      MLS2: { type: 'mls', x: 750, y: 290, base: 'hostname MLS2\n' + swBase([[30, 'TALLER'], [40, 'ALMACEN']], [acc('fa0/1', 30), acc('fa0/2', 40)].join('\n')) }
+    },
+    hosts: Object.assign(Object.fromEntries([['PC1', 'MLS1', 1, 10, 130], ['PC2', 'MLS1', 2, 20, 370], ['PC3', 'MLS2', 1, 30, 630], ['PC4', 'MLS2', 2, 40, 870]]
+      .map(([n, d, p, v, x]) => [n, { x, y: 470, ip: `192.168.${v}.11`, gw: `192.168.${v}.1`, at: [d, 'Fa0/' + p] }])),
+    { SRV: { x: 900, y: 90, ip: '172.16.0.10', gw: '172.16.0.1', at: ['R1', 'Gi0/2'] } }),
+    links: [['MLS1', 'Gi0/1', 'R1', 'Gi0/0'], ['MLS2', 'Gi0/1', 'R1', 'Gi0/1'], ['MLS1', 'Gi0/2', 'MLS2', 'Gi0/2']],
+    labels: [[260, 170, 'Gi · 10.0.1.0/30'], [740, 170, 'Gi · 10.0.2.0/30'], [500, 330, 'Gi · 10.0.12.0/30'], [720, 60, '172.16.0.0/24']],
+    traces: [['PC1', 'PC4'], ['PC2', 'SRV']],
+    sol: {
+      MLS1: MLS_OSPF('1.1.1.1', [10, 20], '10.0.1.1', '10.0.12.1'),
+      MLS2: MLS_OSPF('2.2.2.2', [30, 40], '10.0.2.1', '10.0.12.2'),
+      R1: 'router ospf 1\n router-id 3.3.3.3\n network 10.0.1.0 0.0.0.3 area 0\n network 10.0.2.0 0.0.0.3 area 0\n network 172.16.0.0 0.0.0.255 area 0\n passive-interface gi0/2'
+    },
+    missions: [
+      { t: 'Capa 2 de los MLS', m: /^MLS\d: (hostname|VLAN|puertos)/, k: kx('MLS\\d', 'hostname ', 'vlan \\d+', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'MLS1: VLAN 10 (VENTAS) y 20 (ADMIN). MLS2: VLAN 30 (TALLER) y 40 (ALMACEN). Fa0/1 y Fa0/2 en cada una.' },
+      { t: 'R1: nombre e IP', m: /^R1: (hostname|IP y no shutdown)/, k: K_IP('R1'), d: 'hostname R1 y la IP de sus tres interfaces con no shutdown.' },
+      { t: 'Los MLS enrutan: SVI y puertos enrutados', m: /^MLS\d: (ip routing|SVI|Gi0\/\d)/, k: kx('MLS\\d', 'ip routing', 'interface (?:Vlan|GigabitEthernet)\\S+ > (?:no switchport|ip address|(?:no )?shutdown)'), d: 'En cada MLS: ip routing, una SVI .1 por VLAN y Gi0/1 y Gi0/2 como puertos enrutados (no switchport) con la IP de cada enlace.' },
+      { t: 'OSPF en los MLS', m: /^MLS\d: (OSPF|router-id|pasivas)/, k: kx('MLS\\d', 'router ospf \\d+ > (?:router-id|network|(?:no )?passive-interface)'), d: 'router ospf 1 con router-id 1.1.1.1 (MLS1) y 2.2.2.2 (MLS2) y un network por red en el área 0. Con passive-interface default todas quedan pasivas: activa solo Gi0/1 y Gi0/2 con no passive-interface.' },
+      { t: 'OSPF en R1', m: /^R1: (OSPF|router-id|interfaz pasiva)/, k: kx('R1', 'router ospf \\d+ > (?:router-id|network|passive-interface)'), d: 'router ospf 1, router-id 3.3.3.3, sus tres redes en el área 0 y Gi0/2 (LAN del servidor) pasiva.' },
+      M_PING
+    ],
+    verify: [vNb('MLS1', 2), vNb('MLS2', 2), vNb('R1', 2), vLearn('MLS1', 'O', ['192.168.30.0', '192.168.40.0', '172.16.0.0']), vLearn('R1', 'O', ['192.168.10.0', '192.168.20.0', '192.168.30.0', '192.168.40.0'])],
+    checks(net) {
+      const out = [], pas = (d, n) => !!net.D[d].cfg.ospf && net.D[d].cfg.ospf.passive.has(n);
+      for (const [d, vs, ip1, ip2, id] of [['MLS1', [10, 20], '10.0.1.1', '10.0.12.1', '1.1.1.1'], ['MLS2', [30, 40], '10.0.2.1', '10.0.12.2', '2.2.2.2']]) {
+        out.push(ipRtChk(net, d), ...vs.map(v => sviChk(net, d, v)), rtdChk(net, d, 'Gi0/1', ip1, 'R1'), rtdChk(net, d, 'Gi0/2', ip2, d === 'MLS1' ? 'MLS2' : 'MLS1'));
+        out.push(ospfNets(net, d, 4), ridChk(net, d, id));
+        out.push([vs.every(v => pas(d, 'Vlan' + v)) && !pas(d, 'Gi0/1') && !pas(d, 'Gi0/2'), `${d}: pasivas las SVI (passive-interface default) y activas Gi0/1 y Gi0/2 (no passive-interface)`]);
+      }
+      out.push(ospfNets(net, 'R1', 3), ridChk(net, 'R1', '3.3.3.3'), [pas('R1', 'Gi0/2') && !pas('R1', 'Gi0/0'), 'R1: interfaz pasiva Gi0/2 (LAN del servidor)']);
+      out.push(pingChk(net, 'PC1', 'PC4', 'de MLS1 a MLS2 por el enlace directo'), pingChk(net, 'PC2', 'SRV', 'servidor detrás de R1'), pingChk(net, 'PC3', 'PC2'));
+      return out;
+    }
+  },
+  // Multicapa 7, reto: la red del laboratorio 3 (MLS + dos 2960) con cinco fallos. Empieza cargada
+  mlsreto: {
+    devices: {
+      MLS: { type: 'mls', x: 500, y: 90 }, S1: { type: 'switch', x: 250, y: 280 }, S2: { type: 'switch', x: 750, y: 280 }
+    },
+    hosts: ACC_HOSTS,
+    links: [['MLS', 'Gi0/1', 'S1', 'Gi0/1'], ['MLS', 'Gi0/2', 'S2', 'Gi0/1']],
+    labels: [[240, 160, 'troncal · MLS Gi0/1 ↔ S1 Gi0/1'], [760, 160, 'troncal · MLS Gi0/2 ↔ S2 Gi0/1']],
+    traces: [['PC1', 'PC4'], ['PC2', 'PC3']],
+    sol: ACC_FULL,
+    start: {
+      MLS: ACC_FULL.MLS.replace('ip routing\n', '').replace('interface gi0/2\n switchport trunk encapsulation dot1q\n switchport mode trunk', 'interface gi0/2\n switchport mode access')
+        .replace('192.168.20.1 255.255.255.0\n no shutdown', '192.168.20.1 255.255.255.0\n shutdown'),
+      S1: ACC_FULL.S1.replace('allowed vlan 10,20,99', 'allowed vlan 10,99'),
+      S2: ACC_FULL.S2.replace('ip default-gateway 192.168.99.1', 'ip default-gateway 192.168.99.254')
+    },
+    missions: [
+      { t: 'Revisa los troncales', m: /^(Troncal|MLS: encapsulation)/, k: kx('MLS|S\\d', 'interface GigabitEthernet\\S+ > switchport'), d: 'Hay dos fallos en los troncales: show interfaces trunk en el MLS, S1 y S2. ¿Están los tres enlaces en trunking? ¿Pasan las VLAN 10, 20 y 99?' },
+      { t: 'Revisa el enrutamiento del MLS', m: /^MLS: /, k: kx('MLS', 'ip routing', 'interface Vlan\\S+ > (?:ip address|(?:no )?shutdown)'), d: 'Hay dos fallos en el MLS: show ip interface brief (¿alguna SVI administratively down?) y show ip route (¿enruta?).' },
+      { t: 'Revisa la gestión de S1 y S2', m: /^S\d: /, k: kx('S\\d', 'interface Vlan\\S+ > (?:ip address|(?:no )?shutdown)', 'ip default-gateway'), d: 'Hay un fallo en un 2960: show running-config | include default-gateway, y ping desde S1 y S2 a un PC de otra VLAN.' },
+      M_PING
+    ],
+    verify: [['MLS', 'show interfaces trunk', net => trk(net, 'MLS', 'Gi0/1') && trk(net, 'MLS', 'Gi0/2'), 'Gi0/1 y Gi0/2 trunking con 802.1q'], ['MLS', 'show ip interface brief', net => [10, 20, 99].every(v => net.D.MLS.l3.some(i => i.name === 'Vlan' + v)), 'Vlan10, Vlan20 y Vlan99 up/up']],
+    checks: net => accChecks(net)
   },
   // VLAN: la red de laboratorio.html, configurada desde cero paso a paso
   vlan: {
@@ -3463,7 +3647,9 @@ function drawTopo(box, lab, q, net) {
   const pos = n => lab.devices[n] || lab.hosts[n];
   const P = Object.values(lab.devices).concat(Object.values(lab.hosts)).map(d => [d.x, d.y]).concat((lab.labels || []).map(([x, y]) => [x, y]));
   const X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X) - 150, y0 = Math.min(...Y) - (q ? (backOwn ? 130 : 100) : 45);
-  const svg = mk('svg', { viewBox: `${x0} ${y0} ${Math.max(...X) + 150 - x0} ${Math.max(...Y) + 80 - y0}`, class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
+  // el recuadro de SVI va abajo a la derecha; si ahí hay un equipo, se aparta a la derecha
+  const crowd = Object.values(lab.sol).some(t => /interface vlan/i.test(t)) && Object.values(lab.devices).concat(Object.values(lab.hosts)).some(d => d.x > Math.max(...X) - 260 && d.y > Math.max(...Y) - 160) ? 250 : 0;
+  const svg = mk('svg', { viewBox: `${x0} ${y0} ${Math.max(...X) + 150 + crowd - x0} ${Math.max(...Y) + 80 - y0}`, class: 'svg', role: 'img', 'aria-label': 'Topología del laboratorio' }, box);
   // el enlace a–b está en el recorrido seq; si hay dos enlaces entre los mismos equipos, vale el que anotó el reenvío
   const twin = (a, b) => lab.links.filter(l => (l[0] === a && l[2] === b) || (l[0] === b && l[2] === a)).length > 1;
   const onSeq = (seq, used, a, pa, b, pb) => !!seq && seq.some((x, k) => (x === a && seq[k + 1] === b) || (x === b && seq[k + 1] === a))
@@ -3578,7 +3764,7 @@ function drawTopo(box, lab, q, net) {
   // SVI de cada switch multicapa (puertas de enlace de las VLAN), en un recuadro abajo a la derecha
   const svis = Object.keys(lab.devices).flatMap(d => Object.values((cfgs[d] || { ifs: {} }).ifs).filter(i => i.name.startsWith('Vlan') && i.ip).map(i => `${d} ${i.name}: ${i.ip}/${i.len}`));
   if (svis.length) {
-    const xr = Math.max(...X) + 140, yb = Math.max(...Y) + 60 - 24 * svis.length, g = grp('svi');
+    const xr = Math.max(...X) + 140 + crowd, yb = Math.max(...Y) + 60 - 24 * svis.length, g = grp('svi');
     mk('text', { x: xr, y: yb - 26, 'text-anchor': 'end', class: 't ep' }, g, 'SVI · gestión y puertas de enlace');
     svis.forEach((t, k) => mk('text', { x: xr, y: yb + 24 * k, 'text-anchor': 'end', class: 'tm ep mono' }, g, t));
   }

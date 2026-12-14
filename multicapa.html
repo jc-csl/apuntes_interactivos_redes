@@ -108,12 +108,43 @@ ip route 192.168.20.0 255.255.255.0 10.0.0.1</pre>
 <section class="slide" id="animacion2" data-tab="Animación 2">
   <div class="kicker">Animación 2</div>
   <h2>Con dos switches: el router entra en uno de ellos</h2>
-  <p class="lead">El mismo cambio con dos switches unidos por troncal: el router se integra en SW1, que pasa a ser MLS1; SW2 sigue en capa 2 y la salida a Internet pasa a un puerto <code>no switchport</code>. Es la red del laboratorio 2.</p>
+  <p class="lead">El mismo cambio con dos switches unidos por troncal: el router se integra en SW1, que pasa a ser MLS1; SW2 sigue en capa 2 y la salida a Internet pasa a un puerto <code>no switchport</code>. Es la red del laboratorio 4.</p>
   <div data-scene="mls2"></div>
 </section>
 
 <section class="slide" id="lab" data-tab="Laboratorio 1">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>Configura el switch multicapa</h2><span class="lr-more">ver enunciado</span></summary>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 1</span><h2>Un switch multicapa enruta entre sus VLAN</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Un solo 3560 con tres VLAN y un PC en cada una. No hay router: el propio switch será la puerta de enlace. Empieza <b>sin configurar</b>.</p>
+  <ol>
+    <li>VLAN 10 (VENTAS), 20 (ADMIN) y 30 (INVITADOS); <code>Fa0/1</code>, <code>Fa0/2</code> y <code>Fa0/3</code> access en cada una.</li>
+    <li>Una SVI por VLAN con la IP <code>.1</code> de su red: <code>192.168.10.1</code>, <code>192.168.20.1</code> y <code>192.168.30.1</code> (/24).</li>
+    <li>Haz ping de PC1 a PC2: falla. Activa <code>ip routing</code> y repite.</li>
+  </ol>
+  </details>
+  <div data-lab="mlsbasico"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre>hostname MLS
+vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+vlan 30
+ name INVITADOS
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+<span class="c">! fa0/2 → VLAN 20 y fa0/3 → VLAN 30, igual</span>
+interface vlan 10                <span class="c">! la SVI: puerta de enlace de la VLAN 10</span>
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+<span class="c">! interface vlan 20 y vlan 30, con .20.1 y .30.1</span>
+ip routing                       <span class="c">! sin esto, cada PC llega a su SVI pero no a otra VLAN</span></pre>
+  <p><code>show ip route</code>: tres redes <code>C</code>, una por SVI. Una SVI solo está <b>up/up</b> si la VLAN existe y tiene algún puerto activo.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Puerto enrutado hacia un router</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Los equipos empiezan <b>sin configurar</b>. Configúralo todo en la terminal (abajo a la derecha): las tareas se marcan solas.</p>
   <ol>
     <li>MLS: VLAN 10 (VENTAS) y 20 (ADMIN), <code>Fa0/1</code> access VLAN 10 y <code>Fa0/2</code> access VLAN 20.</li>
@@ -154,8 +185,45 @@ ip route 0.0.0.0 0.0.0.0 10.0.0.2</pre>
   </details>
 </section>
 
-<section class="slide" id="lab2" data-tab="Laboratorio 2">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Dos switches multicapa unidos por troncal</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab3" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>MLS de núcleo y dos switches de acceso</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">El diseño habitual: los PC cuelgan de dos 2960 de acceso, y un 3560 de núcleo enruta entre VLAN. Los 2960 no enrutan, pero se gestionan por IP en la VLAN 99. Los equipos empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En los tres switches: VLAN 10 (VENTAS), 20 (ADMIN) y 99 (GESTION). En S1 y S2: <code>Fa0/1</code> → VLAN 10 y <code>Fa0/2</code> → VLAN 20.</li>
+    <li>Troncales MLS <code>Gi0/1</code> ↔ S1 <code>Gi0/1</code> y MLS <code>Gi0/2</code> ↔ S2 <code>Gi0/1</code> con solo las VLAN 10, 20 y 99. En el MLS, <code>switchport trunk encapsulation dot1q</code> antes de <code>switchport mode trunk</code>.</li>
+    <li>MLS: <code>ip routing</code> y SVI <code>.1</code> en las VLAN 10, 20 y 99.</li>
+    <li>Gestión: S1 <code>interface vlan 99</code> con <code>192.168.99.2</code> y S2 con <code>192.168.99.3</code>; los dos con <code>ip default-gateway 192.168.99.1</code>.</li>
+    <li>Ping PC1 → PC4 y, desde la terminal de S1, <code>ping 192.168.20.12</code>.</li>
+  </ol>
+  </details>
+  <div data-lab="mlsacceso"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+  <div class="cols">
+<pre><span class="p">MLS</span>
+interface range gi0/1 - 2
+ switchport trunk encapsulation dot1q  <span class="c">! primero</span>
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,99
+ip routing
+interface vlan 10
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+<span class="c">! vlan 20 → .20.1 · vlan 99 → .99.1</span></pre>
+<pre><span class="p">S1</span>  (S2 igual con .99.3)
+interface gi0/1
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,99
+interface vlan 99                <span class="c">! IP de gestión del 2960</span>
+ ip address 192.168.99.2 255.255.255.0
+ no shutdown
+ip default-gateway 192.168.99.1  <span class="c">! para responder a otras redes</span></pre>
+  </div>
+  <p>Sin <code>encapsulation dot1q</code>, el 3560 rechaza <code>switchport mode trunk</code> y el puerto no forma troncal: <code>show interfaces trunk</code> no lo muestra. Un 2960 sin <code>ip default-gateway</code> responde en su VLAN 99, pero no puede contestar a un PC de otra red.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab4" data-tab="Laboratorio 4">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 4</span><h2>Dos switches multicapa unidos por troncal</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead"><b>MLS1</b> hace de núcleo: enruta las VLAN 10, 20 y 99 y sale a Internet por un puerto <code>no switchport</code> hacia R1. <b>MLS2</b> solo conmuta las VLAN 10 y 20 y llega a sus puertas de enlace por el <b>troncal</b>. Los equipos empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>Capa 2: MLS1 con VLAN 10, 20 y 99, <code>Fa0/1</code> → VLAN 10 y <code>Fa0/3</code> → VLAN 99; MLS2 con VLAN 10 y 20, <code>Fa0/1</code> → VLAN 10 y <code>Fa0/2</code> → VLAN 20.</li>
@@ -230,6 +298,89 @@ interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
   </details>
 </section>
 
+<section class="slide" id="lab5" data-tab="Laboratorio 5">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 5</span><h2>El MLS reparte IP por DHCP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">El MLS enruta las VLAN, sale a R1 por un puerto enrutado y, además, es el <b>servidor DHCP</b> de las VLAN 10 y 20. El servidor DNS (<code>192.168.30.10</code>) está en la VLAN 30. Los equipos empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>Capa 2: MLS con VLAN 10, 20 y 30 (SERVIDORES) y <code>Fa0/24</code> en la 30; S1 con VLAN 10 y 20, <code>Fa0/1</code> → 10 y <code>Fa0/2</code> → 20. Troncal <code>Gi0/1</code> entre los dos.</li>
+    <li>R1: <code>Gi0/0</code> <code>10.0.0.2/30</code>, <code>Gi0/1</code> <code>172.16.0.1/24</code> y <b>una sola</b> ruta de vuelta para todas las VLAN: <code>ip route 192.168.0.0 255.255.0.0 10.0.0.1</code>. SRV e INET con IP fija.</li>
+    <li>MLS: <code>ip routing</code>, SVI <code>.1</code> en las tres VLAN, <code>Gi0/2</code> enrutado con <code>10.0.0.1/30</code> y ruta por defecto hacia R1.</li>
+    <li>DHCP en el MLS: pools VENTAS y ADMIN con su red, <code>default-router</code> (la SVI) y <code>dns-server 192.168.30.10</code>. Excluye de la <code>.1</code> a la <code>.20</code> de cada red.</li>
+    <li>PC1 y PC2 en DHCP: <code>ipconfig</code> debe dar la <code>.21</code>.</li>
+  </ol>
+  </details>
+  <div data-lab="mlsdhcp"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">MLS</span>  (además de VLAN, troncal, SVI, Gi0/2 y ruta por defecto)
+ip dhcp excluded-address 192.168.10.1 192.168.10.20
+ip dhcp pool VENTAS
+ network 192.168.10.0 255.255.255.0
+ default-router 192.168.10.1      <span class="c">! la SVI de la VLAN 10</span>
+ dns-server 192.168.30.10
+ip dhcp excluded-address 192.168.20.1 192.168.20.20
+ip dhcp pool ADMIN
+ network 192.168.20.0 255.255.255.0
+ default-router 192.168.20.1
+ dns-server 192.168.30.10</pre>
+  <p>Cuando un PC pide IP, la petición llega a la SVI de su VLAN y el MLS elige el pool cuya <code>network</code> contiene la IP de esa SVI. No hace falta <code>ip helper-address</code>: el servidor DHCP está en el mismo equipo que la puerta de enlace. <code>show ip dhcp binding</code> muestra lo repartido.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab6" data-tab="Laboratorio 6">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 6</span><h2>Dos MLS de distribución con OSPF</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cada MLS enruta sus propias VLAN. Están unidos entre sí y con R1 por <b>puertos enrutados</b>, y todos aprenden las redes por <b>OSPF</b>. R1 tiene detrás un servidor. Los equipos empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>MLS1: VLAN 10 (VENTAS) y 20 (ADMIN). MLS2: VLAN 30 (TALLER) y 40 (ALMACEN). <code>Fa0/1</code> y <code>Fa0/2</code> en cada una.</li>
+    <li>R1: <code>Gi0/0</code> <code>10.0.1.2/30</code>, <code>Gi0/1</code> <code>10.0.2.2/30</code> y <code>Gi0/2</code> <code>172.16.0.1/24</code>.</li>
+    <li>En cada MLS: <code>ip routing</code>, SVI <code>.1</code> de sus VLAN, <code>Gi0/1</code> enrutado hacia R1 (<code>.1</code> del /30) y <code>Gi0/2</code> enrutado entre los MLS (<code>10.0.12.1</code> y <code>.2</code>).</li>
+    <li>OSPF 1 en el área 0 con <code>router-id</code> 1.1.1.1 (MLS1), 2.2.2.2 (MLS2) y 3.3.3.3 (R1). En los MLS, <code>passive-interface default</code> y <code>no passive-interface</code> en <code>Gi0/1</code> y <code>Gi0/2</code>. En R1, <code>Gi0/2</code> pasiva.</li>
+    <li>Ping PC1 → PC4: va por el enlace directo MLS1–MLS2, sin pasar por R1.</li>
+  </ol>
+  </details>
+  <div data-lab="mlsospf"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+  <div class="cols">
+<pre><span class="p">MLS1</span>  (MLS2 igual con sus VLAN, 10.0.2.1 y 10.0.12.2)
+ip routing
+interface vlan 10
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+<span class="c">! vlan 20 igual</span>
+interface gi0/1
+ no switchport
+ ip address 10.0.1.1 255.255.255.252
+interface gi0/2
+ no switchport
+ ip address 10.0.12.1 255.255.255.252
+router ospf 1
+ router-id 1.1.1.1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 10.0.1.0 0.0.0.3 area 0
+ network 10.0.12.0 0.0.0.3 area 0
+ passive-interface default    <span class="c">! todas pasivas…</span>
+ no passive-interface gi0/1   <span class="c">! …menos las que tienen vecino</span>
+ no passive-interface gi0/2</pre>
+<pre><span class="p">R1</span>
+router ospf 1
+ router-id 3.3.3.3
+ network 10.0.1.0 0.0.0.3 area 0
+ network 10.0.2.0 0.0.0.3 area 0
+ network 172.16.0.0 0.0.0.255 area 0
+ passive-interface gi0/2</pre>
+  </div>
+  <p>Con muchas SVI, <code>passive-interface default</code> ahorra líneas: se apagan los hello en todas y se activan solo hacia los vecinos. <code>show ip ospf neighbor</code> en cada equipo: 2 vecinos FULL.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab7" data-tab="Laboratorio 7 · Reto">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 7 · Reto</span><h2>Repara la red multicapa</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">La red del laboratorio 3 (MLS de núcleo, dos 2960 y la VLAN 99 de gestión) estaba bien configurada, pero tiene <b>5 fallos</b>: dos en los troncales, dos en el enrutamiento del MLS y uno en la gestión de un 2960. Empieza ya cargada.</p>
+  <p>Pistas: <code>show interfaces trunk</code> en los tres switches, <code>show ip interface brief</code> y <code>show ip route</code> en el MLS, <code>show running-config</code> en S1 y S2 y <code>ping</code> desde ellos. «↺ Reiniciar» vuelve a la red averiada del principio.</p>
+  </details>
+  <div data-lab="mlsreto"></div>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de switch multicapa</h2>
@@ -248,7 +399,7 @@ interface gi0/1                   <span class="c">! troncal hacia MLS1</span>
 </main>
 <script src="engine.js?v=5"></script>
 <script src="escenas-red.js?v=8"></script>
-<script src="lab-red.js?v=31"></script>
+<script src="lab-red.js?v=32"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

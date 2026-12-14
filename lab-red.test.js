@@ -223,6 +223,41 @@ for (const [id, L] of Object.entries(LABS)) for (const texts of [{}, L.sol]) {
   assert.strictEqual(ms.length, L.missions.length, id + ': misión sin comprobaciones');
   if (texts === L.sol) assert.ok(ms.every(m => m.done), id + ': la solución completa las misiones');
 }
+// misión a misión: «Aplicar esta misión» desde los equipos vacíos completa esa misión (la pista es completa) y ninguna está hecha antes de aplicarla
+{ const { applyOf, hintOf } = require('./lab-red.js');
+  for (const [id, L] of Object.entries(LABS)) {
+    const texts = {};
+    L.missions.forEach((m, i) => {
+      if (m.k || m.g) {
+        assert.ok(!missionsOf(L, L.checks(build(L, texts)))[i].done, `${id}: «${m.t}» ya hecha antes de aplicarla`);
+        assert.ok(hintOf(L, m).trim(), `${id}: «${m.t}» sin pista`);
+      }
+      for (const [d, x] of Object.entries(applyOf(L, m, texts))) texts[d] = x.text !== undefined ? x.text : (texts[d] ? texts[d] + '\n' : '') + x.add + '\nend';
+      const bad = missionsOf(L, L.checks(build(L, texts))).slice(0, i + 1).filter(x => !x.done).map(x => x.t);
+      assert.deepStrictEqual(bad, [], `${id}: tras aplicar «${m.t}» siguen pendientes`);
+    });
+  }
+}
+// la verificación exige lanzar el show (abreviado vale) con la red ya bien
+{ const { showKey, verifyChecks } = require('./lab-red.js'), L = LABS.ospfbasico, n = build(L, L.sol);
+  assert.strictEqual(showKey('sh ip os nei'), 'ip ospf neighbor'); assert.strictEqual(showKey('do sh ip int br'), 'ip interface brief');
+  assert.strictEqual(showKey('sh int s0/0/0'), 'interfaces'); assert.strictEqual(showKey('sh int tr'), 'interfaces trunk'); assert.strictEqual(showKey('sh vl br'), 'vlan'); assert.strictEqual(showKey('conf t'), null);
+  assert.ok(verifyChecks(n, L).every(c => c[0]), 'sin registro de show (tests) se dan por lanzados');
+  n.shown = { R1: ['ip ospf neighbor'] };
+  const v = verifyChecks(n, L);
+  assert.ok(v[0][0] && !v[1][0] && /escríbelo en la terminal de R2/.test(v[1][1]));
+  const e = build(L, {}); e.shown = { R1: ['ip ospf neighbor'] };
+  assert.ok(!verifyChecks(e, L)[0][0] && /aún no se ve/.test(verifyChecks(e, L)[0][1]), 'con la red sin configurar no vale');
+}
+// comprobar: detecta un network con wildcard mala y una passive-interface equivocada (corregidos sin «no») y da los no exactos
+{ const { diagOf } = require('./lab-red.js'), L = LABS.ospfbasico, m = L.missions.find(x => /OSPF en el área 0/.test(x.t));
+  const r1 = L.sol.R1.replace(' network 10.0.12.0 0.0.0.3 area 0', ' network 10.0.12.0 0.0.0.255 area 0\n network 10.0.12.0 0.0.0.3 area 0\n passive-interface gi0/1');
+  const d = diagOf(L, m, { ...L.sol, R1: r1 }).find(x => x.dev === 'R1');
+  assert.ok(!d.ok && d.fix.includes(' no network 10.0.12.0 0.0.0.255 area 0') && d.fix.includes(' no passive-interface GigabitEthernet0/1'), d.fix);
+  assert.ok(diagOf(L, m, L.sol).every(x => x.ok));
+  const pcs = LABS.r1rutas.missions.find(x => x.g), g = diagOf(LABS.r1rutas, pcs, { PC1: 'ip 192.168.10.10 255.255.255.0\ngateway 192.168.10.254' })[0];
+  assert.ok(!g.ok && g.lines.some(l => /Puerta de enlace: 192\.168\.10\.254 → debe ser 192\.168\.10\.1/.test(l)));
+}
 console.log('misiones: OK');
 
 // show running-config sale del estado final (no del texto escrito) y admite | include/section
@@ -412,7 +447,7 @@ console.log('reto 1: OK');
     apply: () => dummy, construct: () => dummy, set: () => true });
   const ctx = vm.createContext({ document: dummy, window: dummy, localStorage: dummy, location: dummy, navigator: dummy, console,
     performance: { now: () => 0 }, requestAnimationFrame: () => 0, setTimeout: () => 0, clearTimeout: () => 0, addEventListener: () => 0, getComputedStyle: () => dummy, matchMedia: () => dummy });
-  vm.runInContext(code + '\n;this.__st = selfTest; this.__init = init; this.__x = { runScript, resetAll, MISSIONS };', ctx);
+  vm.runInContext(code + '\n;this.__st = selfTest; this.__init = init; this.__x = { runScript, resetAll, MISSIONS, solutionScripts };', ctx);
   ctx.__init();
   assert.deepStrictEqual(Array.from(ctx.__st()), [], 'laboratorio VLAN: selfTest');
   // puerto de acceso con un solo comando abreviado (sin switchport mode access): la tarea lo da por buena
@@ -429,4 +464,12 @@ console.log('reto 1: OK');
   const si = X.runScript('R1', ['sh int g0/0.10', 'show interfaces GigabitEthernet0/0.99', 'sh int g0/0.30']).out.map(o => o.t).join('\n');
   assert.ok(si.includes('GigabitEthernet0/0.10 is up, line protocol is up') && si.includes('Internet address is 192.168.10.1/24') && si.includes('Vlan ID  10.'), si);
   assert.ok(si.includes('Vlan ID  99.') && si.includes('GigabitEthernet0/0.30 no existe'), si);
+  // misión «Verifica con show»: la configuración sola no basta; los show abreviados sí; cambiar la configuración obliga a repetirlos
+  X.resetAll(); const sc = X.solutionScripts(5), vi = X.MISSIONS.findIndex(m => m.t === 'Verifica con show'), vok = () => Array.from(X.MISSIONS[vi].chk()).every(c => c[1]);
+  for (const d in sc) X.runScript(d, sc[d]);
+  assert.ok(!vok(), 'sin show no se da por verificado');
+  X.runScript('S1', ['sh vl br', 'sh int tr']); X.runScript('S2', ['sh int tru']); X.runScript('R1', ['sh ip int br']);
+  assert.ok(vok(), 'con los show abreviados queda verificado');
+  X.runScript('S2', ['conf t', 'int gi0/1', 'sw tr nat vl 99', 'end']);
+  assert.ok(!vok(), 'un cambio en S2 obliga a repetir su show');
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratorio VLAN · Simulador interactivo</title>
-<link rel="stylesheet" href="temas.css?v=21">
+<link rel="stylesheet" href="temas.css?v=22">
 <style>
 /* Laboratorio VLAN: piezas propias sobre temas.css (estilo claro). Topología y terminal sobre azul marino, como animaciones y código. */
 .labbar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:4px clamp(14px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface-2)}
@@ -180,7 +180,7 @@ const PTS = {
   'S1:Fa0/1': [170, 260], 'S1:Fa0/2': [290, 260], 'S1:Gi0/1': [230, 200], 'S1:Gi0/2': [330, 230],
   'S2:Fa0/1': [670, 260], 'S2:Fa0/2': [790, 260], 'S2:Gi0/1': [630, 230], 'R1:G0/0': [230, 95]
 };
-let S, PCS, DONE, CHAL;
+let S, PCS, DONE, CHAL, SHOWN = new Set();
 const mkPort = () => ({ mode: 'dynamic auto', access: 1, native: 1, allowed: null, nonego: false, shut: false, desc: '' });
 function mkSwitch(name) {
   const ports = {}; PORT_ORDER.forEach(p => ports[p] = mkPort());
@@ -198,7 +198,7 @@ function freshState() {
     PC3: { ip: '192.168.10.12', mask: '255.255.255.0', gw: '192.168.10.1', port: ['S2', 'Fa0/1'] },
     PC4: { ip: '192.168.20.12', mask: '255.255.255.0', gw: '192.168.20.1', port: ['S2', 'Fa0/2'] }
   };
-  DONE = new Set(); CHAL = false;
+  DONE = new Set(); CHAL = false; SHOWN = new Set();
 }
 
 /* ---- utilidades ---- */
@@ -482,6 +482,8 @@ function exec(name, line, sesIn) {
     P(ses, "% Invalid input detected at '^' marker.", 'err'); return;
   }
   r.d.fn({ ses, name, D, a: r.args, P: (t, c) => P(ses, t, c), mode, line });
+  if (r.d.toks[0] === 'show') SHOWN.add(name + '|' + (r.d.toks.join(' ') === 'show vlan' ? 'show vlan brief' : r.d.toks.join(' '))); // para la misión «Verifica con show»
+  else if (mode.startsWith('cfg') && !/^(exit|end|interface)$/.test(r.d.toks[0])) for (const k of [...SHOWN]) if (k.startsWith(name + '|')) SHOWN.delete(k); // tras cambiar su configuración hay que repetir sus show
 }
 function runScript(name, lines) { const ses = newSes(name); ses.mode = 'priv'; lines.forEach(l => exec(name, l, ses)); return ses; }
 
@@ -1078,7 +1080,9 @@ function solutionScripts(index) {
       lines.push('interface gi0/1', 'switchport mode trunk', 'no shutdown',
         'switchport trunk native vlan 1', 'switchport trunk allowed vlan all');
     }
-    lines.push('end'); sw[name] = lines;
+    lines.push('end');
+    if (index >= 6) lines.push(...(name === 'S1' ? ['show vlan brief', 'show interfaces trunk'] : ['show interfaces trunk']));
+    sw[name] = lines;
   }
   if (index >= 5) {
     const lines = ['configure terminal'];
@@ -1095,6 +1099,7 @@ function solutionScripts(index) {
     lines.push('interface g0/0', 'no shutdown',
       'interface g0/0.10', 'encapsulation dot1Q 10', 'ip address 192.168.10.1 255.255.255.0', 'no shutdown',
       'interface g0/0.20', 'encapsulation dot1Q 20', 'ip address 192.168.20.1 255.255.255.0', 'no shutdown', 'end');
+    if (index >= 6) lines.push('show ip interface brief');
     sw.R1 = lines;
   }
   return sw;
@@ -1144,27 +1149,41 @@ function loadChallenge() {
   $('#solution-status').textContent = '';
   buildPcs(); clearPingResult(); clearPkt(); renderTerm(); changed();
 }
+const now = (ok, txt) => ok ? '' : ` (ahora: ${txt})`; // en las comprobaciones en rojo, el valor que hay ahora
+const SH = (dev, cmd) => SHOWN.has(dev + '|' + cmd);
+const VL = () => ['vlan 10', ' name VENTAS', 'vlan 20', ' name ADMIN', 'vlan 99', ' name NATIVA'].join('\n');
+const ACC = ['interface fa0/1', ' switchport mode access', ' switchport access vlan 10', 'interface fa0/2', ' switchport mode access', ' switchport access vlan 20'].join('\n');
 const MISSIONS = [
-  { t: 'Crea las VLAN 10, 20 y 99 en S1 y S2', d: 'Cada switch tiene su propia base de datos de VLAN. Créalas con nombre descriptivo (no vale el nombre por defecto).', hint: 'En modo configuración: vlan 10 → name VENTAS. Repite en S2.',
-    sol: 'vlan 10\n name VENTAS\nvlan 20\n name ADMIN\nvlan 99\n name NATIVA\n(en S1 y en S2)',
-    chk: () => ['S1', 'S2'].flatMap(sw => [10, 20, 99].map(v => [`${sw}: VLAN ${v} creada con nombre`, vlanOk(sw, v)])) },
-  { t: 'Puertos de acceso', d: 'PC1 y PC3 en la VLAN 10 (azul); PC2 y PC4 en la VLAN 20 (verde). Usa modo access y comprueba los colores en la red.', hint: 'En cada switch: interface fa0/1 → switchport access vlan 10 (basta; mejor añade switchport mode access para fijar el modo). Abreviado: int f0/1 → sw mo acc → sw acc vl 10. Usa fa0/2 y VLAN 20 para los otros PC.',
-    sol: 'S1: interface fa0/1\n switchport mode access\n switchport access vlan 10\n interface fa0/2\n switchport mode access\n switchport access vlan 20\nS2: igual (Fa0/1 → 10, Fa0/2 → 20)',
-    chk: () => [['S1', 'Fa0/1', 10], ['S1', 'Fa0/2', 20], ['S2', 'Fa0/1', 10], ['S2', 'Fa0/2', 20]].map(([sw, pn, v]) => [`${sw} ${pn}: access VLAN ${v}`, eff(sw, pn, true).kind === 'access' && P_(sw, pn).access === v]) },
-  { t: 'Troncal entre S1 y S2', d: 'Que PC1↔PC3 (VLAN 10) y PC2↔PC4 (VLAN 20) se hagan ping a través de un único cable troncal (S1 Gi0/2 ↔ S2 Gi0/1).', hint: 'El enlace está en dynamic auto en los dos lados y no negocian. Pon un extremo en trunk (mejor los dos).',
-    sol: 'S1: interface gi0/2\n switchport mode trunk\nS2: interface gi0/1\n switchport mode trunk',
-    chk: () => [['S1 Gi0/2 funciona como troncal', isTr('S1', 'Gi0/2')], ['S2 Gi0/1 funciona como troncal', isTr('S2', 'Gi0/1')], ['PC1 ↔ PC3 se hacen ping (VLAN 10)', ping2('PC1', 'PC3')], ['PC2 ↔ PC4 se hacen ping (VLAN 20)', ping2('PC2', 'PC4')]] },
-  { t: 'VLAN nativa 99 en ambos extremos', d: 'Cambia la VLAN nativa del troncal a 99 en S1 y en S2. Si lo haces solo en un lado verás el aviso de CDP.', hint: 'switchport trunk native vlan 99 en la interfaz del troncal, en los dos switches.',
-    sol: 'S1: interface gi0/2\n switchport trunk native vlan 99\nS2: interface gi0/1\n switchport trunk native vlan 99',
-    chk: () => [['S1 Gi0/2: nativa 99', P_('S1', 'Gi0/2').native === 99], ['S2 Gi0/1: nativa 99', P_('S2', 'Gi0/1').native === 99], ['El troncal sigue activo', isTr('S1', 'Gi0/2') && isTr('S2', 'Gi0/1')], ['PC1 ↔ PC3 siguen comunicando', ping2('PC1', 'PC3')]] },
-  { t: 'Limita las VLAN permitidas: 10, 20 y 99', d: 'Restringe el troncal S1–S2 para que solo viajen las VLAN necesarias (en los dos extremos).', hint: 'switchport trunk allowed vlan 10,20,99',
-    sol: 'S1: interface gi0/2\n switchport trunk allowed vlan 10,20,99\nS2: interface gi0/1\n switchport trunk allowed vlan 10,20,99',
-    chk: () => [['S1 Gi0/2: allowed 10,20,99', setEq(P_('S1', 'Gi0/2').allowed, [10, 20, 99])], ['S2 Gi0/1: allowed 10,20,99', setEq(P_('S2', 'Gi0/1').allowed, [10, 20, 99])], ['PC1 ↔ PC3 y PC2 ↔ PC4 siguen funcionando', ping2('PC1', 'PC3') && ping2('PC2', 'PC4')]] },
-  { t: 'Router-on-a-stick: comunica las VLAN', d: 'S1 Gi0/1 va al router (G0/0). Haz un troncal hacia R1 y crea las subinterfaces g0/0.10 (192.168.10.1/24) y g0/0.20 (192.168.20.1/24). Después PC1 debe hacer ping a PC4.', hint: 'En R1 la interfaz física solo necesita no shutdown. Cada subinterfaz: encapsulation dot1Q N + ip address. En S1: Gi0/1 en modo trunk.',
-    sol: 'S1: interface gi0/1\n switchport mode trunk\nR1: interface g0/0\n no shutdown\n interface g0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.0\n interface g0/0.20\n encapsulation dot1Q 20\n ip address 192.168.20.1 255.255.255.0',
-    chk: () => { const s = n => S.R1.subs[n]; return [['S1 Gi0/1 es troncal hacia el router', isTr('S1', 'Gi0/1')], ['R1 G0/0 activa (no shutdown)', !S.R1.ifs['G0/0'].shut],
-      ['g0/0.10: dot1Q 10 + 192.168.10.1/24', !!s('G0/0.10') && s('G0/0.10').vid === 10 && s('G0/0.10').ip === '192.168.10.1'], ['g0/0.20: dot1Q 20 + 192.168.20.1/24', !!s('G0/0.20') && s('G0/0.20').vid === 20 && s('G0/0.20').ip === '192.168.20.1'],
+  { t: 'Crea las VLAN 10, 20 y 99 en S1 y S2', d: 'Cada switch tiene su propia base de datos de VLAN. Créalas con nombre descriptivo (no vale el nombre por defecto).', hint: 'Comandos exactos, en modo configuración (configure terminal) de cada switch:',
+    sol: `! S1\n${VL()}\n! S2\n${VL()}`,
+    chk: () => ['S1', 'S2'].flatMap(sw => [10, 20, 99].map(v => [`${sw}: VLAN ${v} creada con nombre` + now(vlanOk(sw, v), S[sw].vlans[v] ? 'nombre por defecto ' + S[sw].vlans[v] : 'no existe'), vlanOk(sw, v)])) },
+  { t: 'Puertos de acceso', d: 'PC1 y PC3 en la VLAN 10 (azul); PC2 y PC4 en la VLAN 20 (verde). Usa modo access y comprueba los colores en la red.', hint: 'Comandos exactos, en modo configuración (abreviado: int f0/1 → sw mo acc → sw acc vl 10):',
+    sol: `! S1\n${ACC}\n! S2\n${ACC}`,
+    chk: () => [['S1', 'Fa0/1', 10], ['S1', 'Fa0/2', 20], ['S2', 'Fa0/1', 10], ['S2', 'Fa0/2', 20]].map(([sw, pn, v]) => { const ok = eff(sw, pn, true).kind === 'access' && P_(sw, pn).access === v;
+      return [`${sw} ${pn}: access VLAN ${v}` + now(ok, `${eff(sw, pn, true).kind}, VLAN ${P_(sw, pn).access}`), ok]; }) },
+  { t: 'Troncal entre S1 y S2', d: 'Que PC1↔PC3 (VLAN 10) y PC2↔PC4 (VLAN 20) se hagan ping a través de un único cable troncal (S1 Gi0/2 ↔ S2 Gi0/1).', hint: 'El enlace está en dynamic auto en los dos lados y no negocian. Comandos exactos:',
+    sol: '! S1\ninterface gi0/2\n switchport mode trunk\n! S2\ninterface gi0/1\n switchport mode trunk',
+    chk: () => [['S1 Gi0/2 funciona como troncal' + now(isTr('S1', 'Gi0/2'), eff('S1', 'Gi0/2').kind), isTr('S1', 'Gi0/2')], ['S2 Gi0/1 funciona como troncal' + now(isTr('S2', 'Gi0/1'), eff('S2', 'Gi0/1').kind), isTr('S2', 'Gi0/1')], ['PC1 ↔ PC3 se hacen ping (VLAN 10)', ping2('PC1', 'PC3')], ['PC2 ↔ PC4 se hacen ping (VLAN 20)', ping2('PC2', 'PC4')]] },
+  { t: 'VLAN nativa 99 en ambos extremos', d: 'Cambia la VLAN nativa del troncal a 99 en S1 y en S2. Si lo haces solo en un lado verás el aviso de CDP.', hint: 'Comandos exactos, en la interfaz del troncal de cada switch:',
+    sol: '! S1\ninterface gi0/2\n switchport trunk native vlan 99\n! S2\ninterface gi0/1\n switchport trunk native vlan 99',
+    chk: () => [['S1 Gi0/2: nativa 99' + now(P_('S1', 'Gi0/2').native === 99, P_('S1', 'Gi0/2').native), P_('S1', 'Gi0/2').native === 99], ['S2 Gi0/1: nativa 99' + now(P_('S2', 'Gi0/1').native === 99, P_('S2', 'Gi0/1').native), P_('S2', 'Gi0/1').native === 99], ['El troncal sigue activo', isTr('S1', 'Gi0/2') && isTr('S2', 'Gi0/1')], ['PC1 ↔ PC3 siguen comunicando', ping2('PC1', 'PC3')]] },
+  { t: 'Limita las VLAN permitidas: 10, 20 y 99', d: 'Restringe el troncal S1–S2 para que solo viajen las VLAN necesarias (en los dos extremos).', hint: 'Comandos exactos, en la interfaz del troncal de cada switch:',
+    sol: '! S1\ninterface gi0/2\n switchport trunk allowed vlan 10,20,99\n! S2\ninterface gi0/1\n switchport trunk allowed vlan 10,20,99',
+    chk: () => [['S1', 'Gi0/2'], ['S2', 'Gi0/1']].map(([sw, pn]) => { const ok = setEq(P_(sw, pn).allowed, [10, 20, 99]); return [`${sw} ${pn}: allowed 10,20,99` + now(ok, allowedTxt(P_(sw, pn).allowed)), ok]; })
+      .concat([['PC1 ↔ PC3 y PC2 ↔ PC4 siguen funcionando', ping2('PC1', 'PC3') && ping2('PC2', 'PC4')]]) },
+  { t: 'Router-on-a-stick: comunica las VLAN', d: 'S1 Gi0/1 va al router (G0/0). Haz un troncal hacia R1 y crea las subinterfaces g0/0.10 (192.168.10.1/24) y g0/0.20 (192.168.20.1/24). Después PC1 debe hacer ping a PC4.', hint: 'En R1 la interfaz física solo necesita no shutdown; cada subinterfaz, encapsulation dot1Q N + ip address. Comandos exactos:',
+    sol: '! S1\ninterface gi0/1\n switchport mode trunk\n! R1\ninterface g0/0\n no shutdown\ninterface g0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.0\ninterface g0/0.20\n encapsulation dot1Q 20\n ip address 192.168.20.1 255.255.255.0',
+    chk: () => { const s = n => S.R1.subs[n], sub = (n, v, ip) => !!s(n) && s(n).vid === v && s(n).ip === ip, st = n => s(n) ? `dot1Q ${s(n).vid || '-'}, IP ${s(n).ip || '-'}` : 'no existe';
+      return [['S1 Gi0/1 es troncal hacia el router' + now(isTr('S1', 'Gi0/1'), eff('S1', 'Gi0/1').kind), isTr('S1', 'Gi0/1')], ['R1 G0/0 activa (no shutdown)' + now(!S.R1.ifs['G0/0'].shut, 'shutdown'), !S.R1.ifs['G0/0'].shut],
+      ['g0/0.10: dot1Q 10 + 192.168.10.1/24' + now(sub('G0/0.10', 10, '192.168.10.1'), st('G0/0.10')), sub('G0/0.10', 10, '192.168.10.1')], ['g0/0.20: dot1Q 20 + 192.168.20.1/24' + now(sub('G0/0.20', 20, '192.168.20.1'), st('G0/0.20')), sub('G0/0.20', 20, '192.168.20.1')],
       ['PC1 alcanza su gateway 192.168.10.1', sim('PC1', '192.168.10.1').ok], ['PC1 ↔ PC4 (entre VLAN, pasando por R1)', ping2('PC1', 'PC4')], ['Tracert PC1 → PC4: primer salto R1 (192.168.10.1) y después PC4', (r => r.ok && r.ttl === 127)(sim('PC1', PCS.PC4.ip))]]; } },
+  { t: 'Verifica con show', d: 'Con todo configurado, escribe estos show en la terminal de cada equipo (modo privilegiado; en configuración, do show …) y lee la salida: la tarea se marca cuando lo lanzas y muestra lo esperado.', hint: 'Comandos exactos, en modo privilegiado:',
+    sol: '! S1\nshow vlan brief\nshow interfaces trunk\n! S2\nshow interfaces trunk\n! R1\nshow ip interface brief',
+    chk: () => { const v = (dev, cmd, ok, txt) => [`${dev}: ${cmd} → ${txt}` + (!ok ? ' (aún no se ve: revisa las misiones anteriores)' : !SH(dev, cmd) ? ` (escríbelo en la terminal de ${dev})` : ''), ok && SH(dev, cmd)], s = n => S.R1.subs[n];
+      return [v('S1', 'show vlan brief', P_('S1', 'Fa0/1').access === 10 && P_('S1', 'Fa0/2').access === 20 && vlanOk('S1', 99), 'Fa0/1 en VENTAS (10), Fa0/2 en ADMIN (20) y la VLAN 99 NATIVA'),
+        v('S1', 'show interfaces trunk', isTr('S1', 'Gi0/1') && isTr('S1', 'Gi0/2') && P_('S1', 'Gi0/2').native === 99, 'Gi0/1 y Gi0/2 en trunking; Gi0/2 con nativa 99 y VLAN 10,20,99'),
+        v('S2', 'show interfaces trunk', isTr('S2', 'Gi0/1') && P_('S2', 'Gi0/1').native === 99, 'Gi0/1 en trunking con nativa 99'),
+        v('R1', 'show ip interface brief', !S.R1.ifs['G0/0'].shut && !!s('G0/0.10') && !!s('G0/0.20') && s('G0/0.10').ip === '192.168.10.1' && s('G0/0.20').ip === '192.168.20.1', 'G0/0.10 (192.168.10.1) y G0/0.20 (192.168.20.1) up')]; } },
   { t: 'Reto final: repara la red averiada', d: 'Carga el escenario averiado: la red estaba bien configurada pero alguien ha tocado 5 cosas. Usa los show de la terminal y el ping para encontrarlas y arreglarlas.', chal: true, hint: 'show vlan brief (S2), show interfaces trunk (S1 y S2), show ip interface brief y show running-config (R1), y las IP de los PCs.',
     sol: 'S2 Fa0/1 → switchport access vlan 10\nS2 Gi0/1 → switchport trunk allowed vlan add 20\nS2 Gi0/1 → switchport trunk native vlan 99\nR1 g0/0.20 → encapsulation dot1Q 20\nPC4 → gateway 192.168.20.1',
     chk: () => CHAL ? [['PC3 (S2 Fa0/1) está en la VLAN 10', P_('S2', 'Fa0/1').access === 10], ['S2 Gi0/1 permite la VLAN 20', aHas(P_('S2', 'Gi0/1').allowed, 20)], ['La VLAN nativa coincide en ambos extremos', P_('S1', 'Gi0/2').native === P_('S2', 'Gi0/1').native],

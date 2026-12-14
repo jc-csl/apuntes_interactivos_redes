@@ -65,8 +65,55 @@ no router rip                   <span class="c">! (global) desactiva y borra RIP
   <div data-scene="rip-vd"></div>
 </section>
 
-<section class="slide" id="lab" data-tab="Laboratorio">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>Configura RIPv2 en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab" data-tab="Laboratorio 1">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 1</span><h2>RIP entre dos routers</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Dos routers unidos por un enlace Gi, con un PC en cada LAN. Sin enrutamiento, cada router solo conoce sus redes conectadas. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>R1 y R2: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (están en la topología).</li>
+    <li>Haz ping de PC1 a PC2: falla. <code>show ip route</code> en R1: no conoce <code>192.168.2.0</code>.</li>
+    <li>RIP versión 2 sin resumen automático en los dos.</li>
+    <li>Cada router anuncia <code>10.0.0.0</code> y su LAN; <code>Gi0/2</code> pasiva.</li>
+  </ol>
+  </details>
+  <div data-lab="ripbasico"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+router rip
+ version 2                 <span class="c">! envía la máscara de cada red</span>
+ no auto-summary           <span class="c">! no resume a la red con clase</span>
+ network 10.0.0.0          <span class="c">! red con clase del enlace (10.0.12.0/30)</span>
+ network 192.168.1.0       <span class="c">! LAN de R1</span>
+ passive-interface gi0/2   <span class="c">! detrás solo hay un PC</span>
+<span class="p">R2</span>  igual con network 192.168.2.0</pre>
+  <p><code>show ip route rip</code> en R1: <code>R 192.168.2.0/24 [120/1] via 10.0.12.2</code>. 120 es la distancia administrativa de RIP y 1, los saltos.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Cadena de cuatro routers: la métrica son saltos</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cuatro routers en fila, cada uno con su LAN. RIP cuenta los routers que hay que atravesar: de R1 a la LAN de R4 hay 3 saltos. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>Los cuatro routers: <code>hostname</code> e IP de cada interfaz.</li>
+    <li>RIP versión 2 sin resumen automático, <code>network 10.0.0.0</code> y la LAN de cada uno; <code>Gi0/2</code> pasiva.</li>
+    <li><code>show ip route rip</code> en R1: anota la métrica de cada LAN.</li>
+    <li>Ping PC1 → PC4 y tracert para ver los routers del camino.</li>
+  </ol>
+  </details>
+  <div data-lab="ripcadena"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R2</span>  (R1, R3 y R4 igual con su LAN)
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0          <span class="c">! cubre 10.0.12.0/30 y 10.0.23.0/30</span>
+ network 192.168.2.0
+ passive-interface gi0/2</pre>
+  <p>En R1: <code>[120/1]</code> hacia 192.168.2.0, <code>[120/2]</code> hacia 192.168.3.0 y <code>[120/3]</code> hacia 192.168.4.0. Con 16 saltos la red sería inalcanzable: RIP no sirve para redes grandes.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab3" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>Configura RIPv2 en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Los routers empiezan <b>sin configurar</b>: tú pones también las IP. El enlace R1–R3 es <b>Fa</b> (100 Mb/s) y los demás <b>Gi</b>. En Packet Tracer se puede simular con <code>bandwidth 100000</code> en una interfaz Gi.</p>
   <ol>
     <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología).</li>
@@ -91,6 +138,63 @@ router rip
   </details>
 </section>
 
+<section class="slide" id="lab4" data-tab="Laboratorio 4">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 4</span><h2>Anillo con un enlace serie: RIP no mira la velocidad</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cuatro routers en anillo: tres lados Gi y uno <b>serie</b> (R1–R4), mucho más lento. Para RIP, el serie es solo 1 salto. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>Los cuatro routers: <code>hostname</code> e IP de cada interfaz. R1 es el DCE del serie: <code>clock rate 64000</code>.</li>
+    <li>RIP versión 2 sin resumen, <code>network 10.0.0.0</code> (incluye el serie) y la LAN de cada uno, pasiva.</li>
+    <li>Recorrido PC1 → PC4: ¿va por el serie o por los tres enlaces Gi?</li>
+    <li><code>show ip route rip</code> en R1: ¿cuántas rutas hay hacia <code>192.168.3.0</code>?</li>
+  </ol>
+  </details>
+  <div data-lab="ripserie"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+interface s0/0/0
+ ip address 10.0.14.1 255.255.255.252
+ clock rate 64000          <span class="c">! R1 es el DCE</span>
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0
+ network 192.168.1.0
+ passive-interface gi0/2</pre>
+  <p>PC1 → PC4 va por el <b>serie</b>: 1 salto frente a 3. RIP no conoce el ancho de banda; OSPF sí (compáralo con el <a href="ospf.html#lab2">laboratorio 2 de OSPF</a>). Hacia 192.168.3.0 hay dos caminos de 2 saltos, por R2 y por R4: R1 instala <b>las dos rutas</b> y reparte el tráfico entre ellas.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab5" data-tab="Laboratorio 5">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 5</span><h2>Router de borde: la ruta por defecto por RIP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R1, R2 y R3 usan RIP. R3 sale a Internet por un serie hacia el ISP, que no usa RIP. En vez de poner una ruta por defecto en cada router, R3 la reparte por RIP. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>Los cuatro routers: <code>hostname</code> e IP. En el serie, el DCE es el ISP (<code>clock rate 64000</code>). El ISP lleva una ruta de vuelta: <code>ip route 192.168.0.0 255.255.0.0 203.0.113.2</code>.</li>
+    <li>RIP versión 2 sin resumen. R1 y R2: <code>10.0.0.0</code> y su LAN (pasiva). R3: solo <code>10.0.0.0</code>; la red pública no entra en RIP.</li>
+    <li>R3: <code>ip route 0.0.0.0 0.0.0.0 203.0.113.1</code> y <code>default-information originate</code> dentro de <code>router rip</code>.</li>
+    <li><code>show ip route</code> en R1: <code>R* 0.0.0.0/0</code>. Ping PC1 → SRV.</li>
+  </ol>
+  </details>
+  <div data-lab="ripborde"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R3</span>
+ip route 0.0.0.0 0.0.0.0 203.0.113.1   <span class="c">! salida a Internet</span>
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0                       <span class="c">! 203.0.113.0 no: el ISP no habla RIP</span>
+ default-information originate          <span class="c">! reparte la ruta por defecto</span></pre>
+  <p>R2 recibe <code>R* 0.0.0.0/0 [120/1]</code> y R1 <code>[120/2]</code>. <code>default-information originate</code> solo anuncia la ruta si R3 tiene una ruta por defecto que funcione: con el serie caído, desaparece de R1 y R2.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab6" data-tab="Laboratorio 6 · Reto">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 6 · Reto</span><h2>Repara la red RIP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">La red del laboratorio 5 estaba bien configurada, pero tiene <b>5 fallos</b>: tres entre R1 y R2 y dos en la salida a Internet. Empieza ya cargada.</p>
+  <p>Pistas: <code>show ip protocols</code> (redes anunciadas e interfaces pasivas), <code>show ip interface brief</code> y <code>show ip route</code> en cada router. «↺ Reiniciar» vuelve a la red averiada del principio.</p>
+  </details>
+  <div data-lab="ripreto"></div>
+</section>
+
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de RIP</h2>
@@ -109,7 +213,7 @@ router rip
 </main>
 <script src="engine.js?v=5"></script>
 <script src="escenas-red.js?v=8"></script>
-<script src="lab-red.js?v=32"></script>
+<script src="lab-red.js?v=33"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

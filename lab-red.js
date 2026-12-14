@@ -220,7 +220,7 @@ function parse(text) {
       ctx = 'vlan'; return true;
     }
     if (t[0] === 'no' && is(t[1], 'vlan', 2) && +t[2]) { cfg.vlans.delete(+t[2]); ctx = 'g'; return true; }
-    if (is(t[0], 'router', 3) && is(t[1], 'rip', 2)) { cfg.rip = cfg.rip || { version: 1, nets: [], auto: true, passive: passiveSet() }; ctx = 'rip'; return true; }
+    if (is(t[0], 'router', 3) && is(t[1], 'rip', 2)) { cfg.rip = cfg.rip || { version: 1, nets: [], auto: true, passive: passiveSet(), defOrig: false }; ctx = 'rip'; return true; }
     if (is(t[0], 'router', 3) && is(t[1], 'ospf', 2) && +t[2]) { cfg.ospf = cfg.ospf || { pid: +t[2], rid: null, ref: 100, nets: [], passive: passiveSet() }; ctx = 'ospf'; return true; }
     if (t[0] === 'no' && is(t[1], 'router', 3) && is(t[2], 'rip', 2)) { cfg.rip = null; ctx = 'g'; return true; }
     if (t[0] === 'no' && is(t[1], 'router', 3) && is(t[2], 'ospf', 2)) { cfg.ospf = null; ctx = 'g'; return true; }
@@ -525,7 +525,8 @@ function parse(text) {
     if (t[0] === 'no' && is(t[1], 'auto-summary', 2)) { r.auto = false; return true; }
     if (is(t[0], 'auto-summary', 2)) { r.auto = true; return true; }
     const w = t[0] === 'no' ? t.slice(1) : t;
-    if (is(w[0], 'default-information', 3) || is(w[0], 'redistribute', 3)) return true; // shortcut: se aceptan pero el simulador no reparte estáticas
+    if (is(w[0], 'default-information', 3) && is(w[1], 'originate', 2)) { r.defOrig = t[0] !== 'no'; return true; }
+    if (is(w[0], 'redistribute', 3)) return true; // shortcut: se acepta pero el simulador no redistribuye
     return false;
   }
   function ospfCmd(t) {
@@ -825,12 +826,15 @@ function build(lab, texts) {
   const add = (dev, r) => routes[dev].push(r);
   for (const d of Object.values(D)) for (const i of d.l3) add(d.name, { t: 'C', net: i.net, len: i.len, out: i.name, metric: 0 });
 
+  // ruta por defecto estática que funciona (su salida está activa): la que reparte default-information originate en RIP y OSPF
+  const hasDef = d => d.cfg.statics.some(s => s.len === 0 && (s.out ? d.l3.some(x => x.name === s.out) : d.l3.some(x => inNet(s.nh, x.net, x.len))));
   // RIP: vector distancia, métrica = saltos
   const ripOn = (d, i) => d.cfg.rip && d.cfg.rip.nets.includes(classful(i.ip));
   const ripM = {};
   for (const d of Object.values(D)) {
     ripM[d.name] = {};
     if (d.cfg.rip) for (const i of d.l3) if (ripOn(d, i)) ripM[d.name][i.net + '/' + i.len] = { m: 0, via: [] };
+    if (d.cfg.rip && d.cfg.rip.defOrig && hasDef(d)) ripM[d.name]['0/0'] = { m: 0, via: [] };
   }
   for (let round = 0; round < 16; round++) {
     let changed = false;
@@ -855,8 +859,7 @@ function build(lab, texts) {
   });
   const ospfRoutes = {};
   // router de borde: default-information originate y una ruta por defecto que funcione (o always)
-  const defOrigOn = d => !!(d.cfg.ospf && d.cfg.ospf.defOrig) && (d.cfg.ospf.defOrig.always || d.cfg.statics.some(s => s.len === 0
-    && (s.out ? d.l3.some(x => x.name === s.out) : d.l3.some(x => inNet(s.nh, x.net, x.len)))));
+  const defOrigOn = d => !!(d.cfg.ospf && d.cfg.ospf.defOrig) && (d.cfg.ospf.defOrig.always || hasDef(d));
   for (const src of Object.values(D)) {
     ospfRoutes[src.name] = [];
     if (!src.cfg.ospf) continue;
@@ -1133,7 +1136,7 @@ function showRoute(net, dev, only) {
       L.push(`C       ${pfx} is directly connected, ${ifLong(r.out)}`);
       L.push(`L       ${i.ip}/32 is directly connected, ${ifLong(r.out)}`);
     } else if (r.t === 'S') L.push(`S${r.len === 0 ? '*' : ' '}      ${pfx} [${adOf(r)}/0] via ${r.nh || ifLong(r.out)}`);
-    else L.push(`${(r.e2 ? 'O*E2' : r.t).padEnd(8)}${pfx} [${AD[r.t]}/${r.metric}] via ${r.nh}, ${ifLong(r.out)}`);
+    else L.push(`${(r.e2 ? 'O*E2' : r.t + (r.len === 0 ? '*' : '')).padEnd(8)}${pfx} [${AD[r.t]}/${r.metric}] via ${r.nh}, ${ifLong(r.out)}`);
   }
   return L.join('\n');
 }
@@ -1311,7 +1314,7 @@ function runningConfig(lab, dev, text, plain) {
     else if (i.shut === true || (i.shut !== false && (!sw || svi) && !sub)) add(' shutdown');
   }
   const pas = p => p.def ? [' passive-interface default', ...[...p.no].map(n => ' no passive-interface ' + ifLong(n))] : [...p.yes].map(n => ' passive-interface ' + ifLong(n));
-  if (c.rip) { const r = c.rip; sep(); add('router rip'); if (r.version === 2) add(' version 2'); add(...pas(r.passive)); r.nets.forEach(n => add(' network ' + n)); if (!r.auto) add(' no auto-summary'); (r.extra || []).forEach(l => add(' ' + l)); }
+  if (c.rip) { const r = c.rip; sep(); add('router rip'); if (r.version === 2) add(' version 2'); add(...pas(r.passive)); r.nets.forEach(n => add(' network ' + n)); if (!r.auto) add(' no auto-summary'); if (r.defOrig) add(' default-information originate'); (r.extra || []).forEach(l => add(' ' + l)); }
   if (c.ospf) { const o = c.ospf; sep(); add('router ospf ' + o.pid); if (o.rid) add(' router-id ' + o.rid); if (o.ref !== 100) add(' auto-cost reference-bandwidth ' + o.ref);
     add(...pas(o.passive)); o.nets.forEach(n => add(` network ${n2ip(n.ip)} ${n2ip(n.wild)} area ${n.area.length > 4 ? n2ip(+n.area) : n.area}`)); if (o.defOrig) add(' default-information originate' + (o.defOrig.always ? ' always' : '')); (o.extra || []).forEach(l => add(' ' + l)); }
   sep();
@@ -1804,6 +1807,40 @@ const vtpChk = (net, d, mode) => { const v = net.D[d].cfg.vtp, ok = v.mode === m
 const accChk = (net, d, ps) => { const ok = ps.every(([p, v]) => { const i = ifc(net, d, p); return i.mode === 'access' && i.vlan === v; }); return [ok, `${d}: puertos access ${ps.map(([p, v]) => `${p} → VLAN ${v}`).join(', ')}`]; };
 const vlanChk = (net, d, vl) => { const c = net.D[d].cfg, ok = vl.every(([v, n]) => c.vlans.has(v) && c.vlanNames[v] === n); return [ok, `${d}: VLAN ${vl.map(([v, n]) => `${v} (${n})`).join(', ')}`]; };
 const learned = (net, d, vs) => { const c = net.D[d].cfg, ok = vs.every(v => c.vlans.has(v)); return [ok, `${d}: tiene las VLAN ${vs.join(', ')} aprendidas por VTP` + now(ok, 'solo ' + [...c.vlans].sort((x, y) => x - y).join(', '))]; };
+/* ---------- laboratorios RIP ---------- */
+const RIP_V2 = (nets, lan = true) => 'router rip\n version 2\n no auto-summary\n' + nets.map(n => ` network ${n}`).join('\n') + (lan ? '\n passive-interface gi0/2' : '');
+const ripProto = (net, r) => { const x = net.D[r].cfg.rip; return !!x && x.version === 2 && !x.auto && x.passive.has('Gi0/2'); };
+function ripChks(net, r, nets, lan = true) {
+  const x = net.D[r].cfg.rip, out = [[!!x && x.version === 2 && !x.auto, `${r}: RIP versión 2 sin resumen automático (version 2 · no auto-summary)`],
+    [!!x && nets.every(n => x.nets.includes(n)), `${r}: anuncia ${nets.join(' y ')}` + now(!!x && nets.every(n => x.nets.includes(n)), x ? x.nets.join(', ') || 'ninguna red' : 'sin router rip')]];
+  if (lan) out.push([!!x && x.passive.has('Gi0/2') && !x.passive.has('Gi0/0') && !x.passive.has('Gi0/1'), `${r}: Gi0/2 (LAN) como passive-interface, y solo ella`]);
+  return out;
+}
+const M_RIPIP = (devs, more) => ({ t: 'Nombre e IP de los routers', m: /^(R\d|ISP): (hostname|IP y no shutdown|clock rate|rutas)/, k: kx('R\\d|ISP', 'hostname ', 'interface \\S+ > (?:ip address|(?:no )?shutdown|clock rate)', ...(/ISP/.test(more || '') ? ['ip route 192'] : [])), d: `Los routers empiezan vacíos. En ${devs}: hostname y la IP de cada interfaz con no shutdown.${more || ''}` });
+const M_RIPV2 = { t: 'RIP versión 2 sin resumen automático', m: /^R\d: RIP versión 2/, k: kx('R\\d', 'router rip > (?:version|no auto-summary)'), d: 'router rip, version 2 (envía la máscara de cada red) y no auto-summary (no resume a la red con clase).' };
+const M_RIPNET = d => ({ t: 'Redes anunciadas y LAN pasiva', m: /^R\d: (anuncia|Gi0\/2)/, k: kx('R\\d', 'router rip > (?:network|passive-interface)'), d: d + ' En RIP, network lleva la red con clase, sin máscara.' });
+// cadena R1–R2–R3 con salida a un ISP por serie (laboratorio 5 y su reto)
+const RIPB = {
+  R1: { type: 'router', x: 120, y: 250, base: rb('R1', [['gi0/0', '10.0.12.1/30'], ['gi0/2', '192.168.1.1/24']]) },
+  R2: { type: 'router', x: 420, y: 250, base: rb('R2', [['gi0/0', '10.0.12.2/30'], ['gi0/1', '10.0.23.1/30'], ['gi0/2', '192.168.2.1/24']]) },
+  R3: { type: 'router', x: 720, y: 250, base: rb('R3', [['gi0/1', '10.0.23.2/30'], ['s0/0/0', '203.0.113.2/30']]) },
+  ISP: { type: 'router', x: 1100, y: 250, base: rb('ISP', [['s0/0/0', '203.0.113.1/30'], ['gi0/1', '198.51.100.1/24']]).replace('203.0.113.1 255.255.255.252', '203.0.113.1 255.255.255.252\n clock rate 64000') + '\nip route 192.168.0.0 255.255.0.0 203.0.113.2' }
+};
+const RIPB_HOSTS = { PC1: { x: 120, y: 450, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] }, PC2: { x: 420, y: 450, ip: '192.168.2.10', gw: '192.168.2.1', at: ['R2', 'Gi0/2'] },
+  SRV: { x: 1100, y: 450, ip: '198.51.100.10', gw: '198.51.100.1', at: ['ISP', 'Gi0/1'] } };
+const RIPB_LINKS = [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/1'], ['R3', 'Se0/0/0', 'ISP', 'Se0/0/0']];
+const RIPB_LABELS = [[270, 226, 'Gi · 10.0.12.0/30'], [570, 226, 'Gi · 10.0.23.0/30'], [910, 226, 'Serie · 203.0.113.0/30'], [420, 120, 'RIP v2: R1, R2 y R3 · el ISP no usa RIP']];
+const RIPB_SOL = { R1: RIP_V2(['10.0.0.0', '192.168.1.0']), R2: RIP_V2(['10.0.0.0', '192.168.2.0']), R3: 'ip route 0.0.0.0 0.0.0.0 203.0.113.1\n' + RIP_V2(['10.0.0.0'], false) + '\n default-information originate' };
+const RIPB_FULL = Object.fromEntries(Object.entries(RIPB).map(([n, d]) => [n, d.base + (RIPB_SOL[n] ? '\n' + RIPB_SOL[n] : '')]));
+function ripbChecks(net) {
+  const r3 = net.D.R3.cfg.rip, out = [clockChk(net, 'ISP', ['Se0/0/0']), ...ripChks(net, 'R1', ['10.0.0.0', '192.168.1.0']), ...ripChks(net, 'R2', ['10.0.0.0', '192.168.2.0']), ...ripChks(net, 'R3', ['10.0.0.0'], false)];
+  out.push([!!r3 && !r3.nets.includes('203.0.113.0'), 'R3: el serie con el ISP (203.0.113.0) fuera de RIP']);
+  out.push(routeChk(net, 'R3', '0.0.0.0/0', '203.0.113.1', null, 'hacia el ISP (ip route 0.0.0.0 0.0.0.0 203.0.113.1)'));
+  out.push([!!r3 && r3.defOrig, 'R3: default-information originate en router rip']);
+  for (const r of ['R2', 'R1']) out.push([has(net, r, 'R', '0.0.0.0'), `${r}: recibe por RIP la ruta por defecto (R* 0.0.0.0/0)`]);
+  out.push(pingChk(net, 'PC1', 'SRV', 'servidor exterior, por la ruta por defecto'), pingChk(net, 'PC2', 'SRV'), pingChk(net, 'PC1', 'PC2', 'dentro de RIP'));
+  return out;
+}
 /* ---------- laboratorios multicapa ---------- */
 const V3 = [[10, 'VENTAS'], [20, 'ADMIN'], [30, 'INVITADOS']], VG = [[10, 'VENTAS'], [20, 'ADMIN'], [99, 'GESTION']];
 const sviS = (v, ip) => `interface vlan ${v}\n ip address ${ip || `192.168.${v}.1`} 255.255.255.0\n no shutdown`;
@@ -2319,6 +2356,106 @@ const LABS = {
         ...pings.map(([a, b, t]) => { const p = net.ping(a, b); return [p.ok, `Ping ${a} → ${b} (${t})` + (p.ok ? '' : ': ' + p.why)]; })
       ];
     }
+  },
+  // RIP 1: dos routers y un PC en cada LAN; RIP versión 2 con sus dos redes
+  ripbasico: {
+    devices: {
+      R1: { type: 'router', x: 250, y: 200, base: rb('R1', [['gi0/0', '10.0.12.1/30'], ['gi0/2', '192.168.1.1/24']]) },
+      R2: { type: 'router', x: 750, y: 200, base: rb('R2', [['gi0/0', '10.0.12.2/30'], ['gi0/2', '192.168.2.1/24']]) }
+    },
+    hosts: { PC1: { x: 250, y: 400, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] }, PC2: { x: 750, y: 400, ip: '192.168.2.10', gw: '192.168.2.1', at: ['R2', 'Gi0/2'] } },
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0']],
+    labels: [[500, 176, 'Gi · 10.0.12.0/30']],
+    traces: [['PC1', 'PC2']],
+    sol: { R1: RIP_V2(['10.0.0.0', '192.168.1.0']), R2: RIP_V2(['10.0.0.0', '192.168.2.0']) },
+    missions: [M_RIPIP('R1 y R2'), M_RIPV2, M_RIPNET('Cada router anuncia la red del enlace (10.0.0.0) y la de su LAN. Detrás de Gi0/2 solo hay un PC: hazla pasiva.'), M_PING],
+    verify: [vLearn('R1', 'R', ['192.168.2.0'], 'show ip route rip'), vLearn('R2', 'R', ['192.168.1.0'], 'show ip route rip'), ['R1', 'show ip protocols', net => ripProto(net, 'R1'), 'RIP versión 2, sin resumen y Gi0/2 pasiva']],
+    checks: net => [...ripChks(net, 'R1', ['10.0.0.0', '192.168.1.0']), ...ripChks(net, 'R2', ['10.0.0.0', '192.168.2.0']), pingChk(net, 'PC1', 'PC2', 'cada LAN aprendida por RIP')]
+  },
+  // RIP 2: cadena de cuatro routers; la métrica es el número de saltos (R1 ve la LAN de R4 a 3 saltos)
+  ripcadena: {
+    devices: Object.fromEntries([1, 2, 3, 4].map(k => ['R' + k, { type: 'router', x: 120 + (k - 1) * 300, y: 200, base: rb('R' + k, [
+      k > 1 && [k === 4 ? 'gi0/0' : 'gi0/0', `10.0.${k - 1}${k}.2/30`], k < 4 && [k === 1 ? 'gi0/0' : 'gi0/1', `10.0.${k}${k + 1}.1/30`], ['gi0/2', `192.168.${k}.1/24`]].filter(Boolean)) }])),
+    hosts: Object.fromEntries([1, 2, 3, 4].map(k => ['PC' + k, { x: 120 + (k - 1) * 300, y: 400, ip: `192.168.${k}.10`, gw: `192.168.${k}.1`, at: ['R' + k, 'Gi0/2'] }])),
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/0'], ['R3', 'Gi0/1', 'R4', 'Gi0/0']],
+    labels: [[270, 176, 'Gi · 10.0.12.0/30'], [570, 176, 'Gi · 10.0.23.0/30'], [870, 176, 'Gi · 10.0.34.0/30']],
+    traces: [['PC1', 'PC4'], ['PC4', 'PC2']],
+    sol: Object.fromEntries([1, 2, 3, 4].map(k => ['R' + k, RIP_V2(['10.0.0.0', `192.168.${k}.0`])])),
+    missions: [M_RIPIP('los cuatro routers'), M_RIPV2, M_RIPNET('Cada router anuncia 10.0.0.0 (todos los enlaces son de esa red con clase) y su LAN, que va pasiva.'),
+      { t: 'Métrica: saltos', m: /^R1: (llega|métrica)/, d: 'show ip route rip en R1: el número tras la barra de [120/N] son los saltos hasta cada red.', hint: '! R1: show ip route rip\n!   R 192.168.2.0/24 [120/1] · 192.168.3.0/24 [120/2] · 192.168.4.0/24 [120/3]' }, M_PING],
+    verify: [vLearn('R1', 'R', ['192.168.2.0', '192.168.3.0', '192.168.4.0'], 'show ip route rip'), vLearn('R4', 'R', ['192.168.1.0', '192.168.2.0', '192.168.3.0'], 'show ip route rip')],
+    checks(net) {
+      const out = [1, 2, 3, 4].flatMap(k => ripChks(net, 'R' + k, ['10.0.0.0', `192.168.${k}.0`]));
+      const m = n => (net.routes.R1.find(r => r.t === 'R' && n2ip(r.net) === `192.168.${n}.0`) || {}).metric;
+      out.push([m(2) === 1 && m(3) === 2 && m(4) === 3, `R1: llega a las LAN de R2, R3 y R4 con métrica 1, 2 y 3 saltos` + now(m(4) === 3, `${m(2) || '-'}, ${m(3) || '-'}, ${m(4) || '-'}`)]);
+      out.push(pingChk(net, 'PC1', 'PC4', '3 routers de distancia'), pingChk(net, 'PC4', 'PC2'));
+      return out;
+    }
+  },
+  // RIP 4: anillo de cuatro routers con un serie R1–R4: RIP elige el serie (1 salto) aunque sea lento, y reparte la carga entre dos caminos de 2 saltos
+  ripserie: {
+    devices: {
+      R1: { type: 'router', x: 220, y: 130, base: rb('R1', [['gi0/0', '10.0.12.1/30'], ['s0/0/0', '10.0.14.1/30'], ['gi0/2', '192.168.1.1/24']]).replace('10.0.14.1 255.255.255.252', '10.0.14.1 255.255.255.252\n clock rate 64000') },
+      R2: { type: 'router', x: 780, y: 130, base: rb('R2', [['gi0/0', '10.0.12.2/30'], ['gi0/1', '10.0.23.1/30'], ['gi0/2', '192.168.2.1/24']]) },
+      R3: { type: 'router', x: 780, y: 470, base: rb('R3', [['gi0/0', '10.0.34.1/30'], ['gi0/1', '10.0.23.2/30'], ['gi0/2', '192.168.3.1/24']]) },
+      R4: { type: 'router', x: 220, y: 470, base: rb('R4', [['gi0/0', '10.0.34.2/30'], ['s0/0/0', '10.0.14.2/30'], ['gi0/2', '192.168.4.1/24']]) }
+    },
+    hosts: Object.fromEntries([[1, 60, 20], [2, 940, 20], [3, 940, 580], [4, 60, 580]].map(([k, x, y]) => ['PC' + k, { x, y, ip: `192.168.${k}.10`, gw: `192.168.${k}.1`, at: ['R' + k, 'Gi0/2'] }])),
+    links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/1'], ['R3', 'Gi0/0', 'R4', 'Gi0/0'], ['R1', 'Se0/0/0', 'R4', 'Se0/0/0']],
+    dce: ['R1|Se0/0/0'],
+    labels: [[500, 112, 'Gi · 10.0.12.0/30'], [890, 300, 'Gi · 10.0.23.0/30'], [500, 506, 'Gi · 10.0.34.0/30'], [100, 300, 'Serie · 10.0.14.0/30']],
+    traces: [['PC1', 'PC4'], ['PC2', 'PC4']],
+    sol: Object.fromEntries([1, 2, 3, 4].map(k => ['R' + k, RIP_V2(['10.0.0.0', `192.168.${k}.0`])])),
+    missions: [M_RIPIP('los cuatro routers', ' R1 es el DCE del serie: clock rate 64000.'), M_RIPV2, M_RIPNET('Cada router anuncia 10.0.0.0 y su LAN (pasiva). Una sola línea network 10.0.0.0 cubre los enlaces Gi y el serie.'),
+      { t: 'Qué camino elige RIP', m: /^(RIP elige|R1: dos rutas)/, d: 'RIP solo cuenta saltos: no sabe que el serie es lento. Mira el recorrido de PC1 → PC4 y show ip route rip en R1.', hint: '! R1: show ip route rip\n! 192.168.3.0/24 aparece dos veces [120/2]: por R2 y por R4' }, M_PING],
+    verify: [vLearn('R1', 'R', ['192.168.2.0', '192.168.3.0', '192.168.4.0'], 'show ip route rip'), ['R1', 'show ip interface brief', net => net.serial['R1|Se0/0/0'] === 'up', 'Serial0/0/0 up/up']],
+    checks(net) {
+      const out = [clockChk(net, 'R1', ['Se0/0/0']), ...[1, 2, 3, 4].flatMap(k => ripChks(net, 'R' + k, ['10.0.0.0', `192.168.${k}.0`]))];
+      const p = net.ping('PC1', 'PC4'), two = net.routes.R1.filter(r => r.t === 'R' && n2ip(r.net) === '192.168.3.0').map(r => r.nh).sort();
+      out.push([p.ok && pathTxt(p.go.path) === 'PC1 → R1 → R4 → PC4', 'RIP elige R1 → R4 por el serie (1 salto) y no la vuelta por R2 y R3 (3 saltos Gi)']);
+      out.push([two.join() === '10.0.12.2,10.0.14.2', 'R1: dos rutas R a 192.168.3.0/24 (por R2 y por R4): los dos caminos tienen 2 saltos y reparte la carga' + now(two.length === 2, two.join(', ') || 'ninguna')]);
+      out.push(pingChk(net, 'PC1', 'PC3'), pingChk(net, 'PC2', 'PC4'));
+      return out;
+    }
+  },
+  // RIP 5: router de borde: R3 sale al ISP con una ruta por defecto y la reparte por RIP con default-information originate
+  ripborde: {
+    devices: RIPB,
+    hosts: RIPB_HOSTS,
+    links: RIPB_LINKS,
+    dce: ['ISP|Se0/0/0'],
+    labels: RIPB_LABELS,
+    traces: [['PC1', 'SRV'], ['PC2', 'SRV']],
+    sol: RIPB_SOL,
+    missions: [M_RIPIP('los cuatro routers', ' En el serie R3–ISP el DCE es el ISP: clock rate 64000. El ISP necesita una ruta estática a la empresa (192.168.0.0/16 por R3).'), M_RIPV2,
+      M_RIPNET('R1 y R2 anuncian 10.0.0.0 y su LAN (pasiva). R3 solo anuncia 10.0.0.0: la red pública del serie no entra en RIP.'),
+      { t: 'Router de borde: salida por defecto', m: /^(R3: (ruta por defecto|default-information|el serie)|R[12]: recibe)/, k: kx('R3', 'ip route 0\\.0\\.0\\.0 ', 'router rip > default-information'), d: 'R3: ruta por defecto hacia el ISP (203.0.113.1) y default-information originate en router rip. R2 y R1 la reciben como R* 0.0.0.0/0.' },
+      M_PING],
+    verify: [vLearn('R1', 'R', ['0.0.0.0', '192.168.2.0'], 'show ip route rip'), vLearn('R2', 'R', ['0.0.0.0', '192.168.1.0'], 'show ip route rip'), vRoute('R3', '0.0.0.0/0', '203.0.113.1')],
+    checks: net => ripbChecks(net)
+  },
+  // RIP 6, reto: la red del laboratorio 5 con cinco fallos (passive-interface, network, IP, clock rate y default-information). Empieza cargada
+  ripreto: {
+    devices: Object.fromEntries(Object.entries(RIPB).map(([n, { base, ...d }]) => [n, d])),
+    hosts: RIPB_HOSTS,
+    links: RIPB_LINKS,
+    dce: ['ISP|Se0/0/0'],
+    labels: RIPB_LABELS,
+    traces: [['PC1', 'SRV'], ['PC1', 'PC2']],
+    sol: RIPB_FULL,
+    start: {
+      R1: RIPB_FULL.R1.replace('passive-interface gi0/2', 'passive-interface gi0/0'),
+      R2: RIPB_FULL.R2.replace(' network 192.168.2.0\n', '').replace('10.0.23.1 255.255.255.252', '10.0.23.5 255.255.255.252'),
+      R3: RIPB_FULL.R3.replace('\n default-information originate', ''),
+      ISP: RIPB_FULL.ISP.replace('\n clock rate 64000', '')
+    },
+    missions: [
+      { t: 'Revisa R1 y R2', m: /^R[12]: (?!recibe)/, k: kx('R[12]', 'router rip > (?:network|passive-interface)', 'interface \\S+ > (?:ip address|(?:no )?shutdown)'), d: 'Hay tres fallos entre R1 y R2: show ip protocols (redes y pasivas), show ip interface brief y show ip route en cada uno. ¿Quién no recibe a quién?' },
+      { t: 'Revisa la salida a Internet', m: /^((R3|ISP): |R[12]: recibe)/, k: kx('R3|ISP', 'router rip > default-information', 'interface \\S+ > clock rate', 'ip route'), d: 'Hay dos fallos entre R3 y el ISP: show ip interface brief (¿serie up/up?) y show ip route en R2 (¿hay R* 0.0.0.0/0?).' },
+      M_PING
+    ],
+    verify: [vLearn('R1', 'R', ['0.0.0.0', '192.168.2.0'], 'show ip route rip')],
+    checks: net => [...Object.entries(RIPB).flatMap(([n, d]) => baseChecks(net, n, d.base)), ...ripbChecks(net)]
   },
   // Multicapa 1: un solo MLS con tres VLAN; ip routing y una SVI por VLAN, sin router
   mlsbasico: {

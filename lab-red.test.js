@@ -555,4 +555,24 @@ console.log('reto 1: OK');
   for (const x of [/MLS: ip routing/, /MLS: SVI interface vlan 20/, /Troncal MLS–S2: MLS Gi0\/2 y S2 Gi0\/1 en modo trunk/, /Troncal MLS–S1: solo VLAN/, /S2: ip default-gateway/]) assert.match(f, x);
   assert.ok(!build(LABS.mlsbasico, { MLS: LABS.mlsbasico.sol.MLS.replace('ip routing\n', '') }).ping('PC1', 'PC2').ok);
 }
+const h0 = (net, r) => net.routes[r].some(x => x.t === 'R' && x.len === 0);
+// RIP: default-information originate, métrica en saltos, serie de 1 salto frente a 3 Gi, dos caminos iguales y el reto
+{ const B = LABS.ripborde, n = build(B, B.sol);
+  assert.match(showRoute(n, 'R1'), /R\*      0\.0\.0\.0\/0 \[120\/2\] via 10\.0\.12\.2/);
+  assert.match(showRoute(n, 'R1'), /Gateway of last resort is 10\.0\.12\.2/);
+  assert.ok(!h0(build(B, { ...B.sol, R3: B.sol.R3.replace('\n default-information originate', '') }), 'R1'), 'sin default-information originate no hay R*');
+  assert.ok(!h0(build(B, { ...B.sol, R3: B.sol.R3.replace('ip route 0.0.0.0 0.0.0.0 203.0.113.1\n', '') }), 'R1'), 'sin ruta por defecto en R3 no se reparte');
+  assert.deepStrictEqual([parse('router rip\n default-info orig').rip.defOrig, parse('router rip\n default-information originate\n no default-information originate').rip.defOrig], [true, false]);
+  { const st = { text: '', mode: 'priv' }, run = l => cliLine(B, 'R3', st, l, () => build(B, { ...B.sol, R3: st.text })).map(x => x[0]).join('\n');
+    ['conf t', 'router rip', 'ver 2', 'no auto', 'net 10.0.0.0', 'default-information orig', 'end'].forEach(run);
+    assert.strictEqual(run('sh run | sec router'), 'router rip\n version 2\n network 10.0.0.0\n no auto-summary\n default-information originate'); }
+  const C = build(LABS.ripcadena, LABS.ripcadena.sol);
+  assert.match(showRoute(C, 'R1'), /R       192\.168\.4\.0\/24 \[120\/3\] via 10\.0\.12\.2/);
+  const S = build(LABS.ripserie, LABS.ripserie.sol);
+  assert.deepStrictEqual(S.ping('PC1', 'PC4').go.path, ['PC1', 'R1', 'R4', 'PC4']);
+  assert.strictEqual(S.routes.R1.filter(r => r.t === 'R' && r.len === 24 && r.net === 0xc0a80300).length, 2);
+  assert.ok(!build(LABS.ripserie, { ...LABS.ripserie.sol, R1: LABS.ripserie.sol.R1.replace('\n clock rate 64000', '') }).ping('PC1', 'PC4').go.path.includes('Se0/0/0'));
+  const f = allOk('ripreto', LABS.ripreto.start).join('|');
+  for (const x of [/R1: Gi0\/2 \(LAN\) como passive-interface/, /R2: anuncia 10\.0\.0\.0 y 192\.168\.2\.0/, /R2: IP y no shutdown/, /ISP: clock rate/, /R3: default-information originate/]) assert.match(f, x);
+}
 console.log('vlan: OK');

@@ -9,7 +9,8 @@ const CAPAS = [
   ['1 · Física', 'Bits', 'cable de cobre, fibra, radio: señales 0/1', R1C.fis]
 ];
 // cabeceras que se van añadiendo de arriba abajo: [texto, color, ancho]
-const CAB = [[null], ['TCP · 49152 → 80', R1C.tra, 140], ['IP · .1.10 → .2.10', R1C.red, 150], ['Eth · MAC', R1C.enl, 110]];
+const CAB = [[null], ['TCP · 49152 → 80', R1C.tra, 150], ['IP · .1.10 → .2.10', R1C.red, 165], ['Eth · MAC', R1C.enl, 100]];
+const fs = (el, px) => { el.style.fontSize = px + 'px'; return el; }; // tamaño de letra en unidades del dibujo (1000 de ancho)
 
 SCENES['tcpip-enc'] = {
   steps: [
@@ -30,17 +31,17 @@ SCENES['tcpip-enc'] = {
   ],
   build(stage) {
     const svg = svgStage(stage, 1000, 560), g = S('g', {}, svg), gP = S('g', {}, svg);
-    const Y = i => 70 + i * 82, LX = 10, RX = 840, W = 150;
-    txt(svg, LX + W / 2, 36, 'PC1 (emisor)', 't'); txt(svg, RX + W / 2, 36, 'Servidor (receptor)', 't');
+    const Y = i => 78 + i * 92, LX = 8, RX = 812, W = 180;
+    fs(txt(svg, LX + W / 2, 42, 'PC1 (emisor)', 't'), 21); fs(txt(svg, RX + W / 2, 42, 'Servidor (receptor)', 't'), 21);
     const rows = [];
     CAPAS.forEach(([n, pdu, prot, col], i) => {
       for (const x of [LX, RX]) {
-        const r = S('rect', { x, y: Y(i), width: W, height: 62, rx: 8, fill: '#10324f', stroke: col, 'stroke-width': 3 }, g);
-        txt(g, x + W / 2, Y(i) + 26, n, 't sm').style.fill = col;
-        txt(g, x + W / 2, Y(i) + 48, 'PDU: ' + pdu, 't xs tm');
+        const r = S('rect', { x, y: Y(i), width: W, height: 72, rx: 8, fill: '#10324f', stroke: col, 'stroke-width': 3 }, g);
+        fs(txt(g, x + W / 2, Y(i) + 31, n, 't'), 20).style.fill = col;
+        fs(txt(g, x + W / 2, Y(i) + 58, 'PDU: ' + pdu, 't tm'), 17);
         rows.push(r);
       }
-      txt(g, 500, Y(i) + 72, prot, 'xs tm');
+      fs(txt(g, 500, Y(i) + 87, prot, 'tm'), 16);
     });
     const st = { n: 0, row: 0, x: 500 };
     // el mensaje: cabeceras (de fuera a dentro) + datos + FCS; se dibuja centrado en la fila de su capa
@@ -48,12 +49,12 @@ SCENES['tcpip-enc'] = {
       empty(gP);
       const parts = [];
       for (let k = Math.min(n, 3); k >= 1; k--) parts.push([CAB[k][0], CAB[k][1], CAB[k][2] * (k === n ? grow : 1)]);
-      parts.push(['GET /index.html', R1C.app, 150]);
-      if (n >= 3) parts.push(['FCS', R1C.enl, 46 * (n === 3 ? grow : 1)]);
+      parts.push(['GET /index.html', R1C.app, 140]);
+      if (n >= 3) parts.push(['FCS', R1C.enl, 50 * (n === 3 ? grow : 1)]);
       const tot = parts.reduce((s, p) => s + p[2], 0), y = Y(row) + 10;
       let x = 500 - tot / 2;
       for (const [t, col, w] of parts) {
-        if (w > 2) { S('rect', { x, y, width: w, height: 42, rx: 5, fill: col, stroke: '#0b1220', 'stroke-width': 2 }, gP); if (w > 36) txt(gP, x + w / 2, y + 26, t, 'xs').style.fill = '#0b1220'; }
+        if (w > 2) { S('rect', { x, y, width: w, height: 52, rx: 5, fill: col, stroke: '#0b1220', 'stroke-width': 2 }, gP); if (w > 40) fs(txt(gP, x + w / 2, y + 32, t, 't'), 15).style.fill = '#0b1220'; }
         x += w;
       }
     }
@@ -66,9 +67,9 @@ SCENES['tcpip-enc'] = {
       },
       async bits(A) {
         empty(gP);
-        const b = txt(gP, 0, 0, '0110100101101110 …', 't mono');
+        const b = fs(txt(gP, 0, 0, '0110100101101110 …', 't mono'), 22);
         b.style.fill = R1C.hi;
-        await A.tween(LX + W, RX, 1800, x => b.setAttribute('transform', `translate(${x},${Y(4) + 36})`), true);
+        await A.tween(LX + W + 135, RX - 135, 1800, x => b.setAttribute('transform', `translate(${x},${Y(4) + 44})`), true);
       },
       async up(A) {
         for (let row = 4, n = 3; row >= 0; row--) {
@@ -112,27 +113,27 @@ SCENES['tcpip-viaje'] = {
     nets.forEach(([a, b, i]) => {
       const x1 = VP[a][0], x2 = VP[b][0];
       S('rect', { x: x1 - 40, y: 120, width: x2 - x1 + 80, height: 170, rx: 14, fill: 'none', stroke: col[i], 'stroke-width': 2, 'stroke-dasharray': '6 6' }, gL);
-      txt(gL, (x1 + x2) / 2, 112, TRAMOS[i].red, 'xs').style.fill = col[i];
+      fs(txt(gL, (x1 + x2) / 2, 110, TRAMOS[i].red, 't'), 16).style.fill = col[i];
     });
     [['PC1', 'SW1'], ['SW1', 'R1'], ['R1', 'R2'], ['R2', 'SW2'], ['SW2', 'SRV']].forEach(([a, b]) => line(gL, VP[a], VP[b], C2.gi, 4));
     pc(gL, ...VP.PC1, 'PC1', '192.168.1.10');
     pc(gL, ...VP.SRV, 'Servidor', '192.168.2.10');
     const rt = { R1: router(gL, ...VP.R1, 'R1'), R2: router(gL, ...VP.R2, 'R2') };
-    for (const s of ['SW1', 'SW2']) { S('rect', { x: VP[s][0] - 34, y: VP[s][1] - 18, width: 68, height: 36, rx: 6, class: 'dev' }, gL); txt(gL, VP[s][0], VP[s][1] + 5, s, 't xs'); }
-    txt(gL, VP.R1[0], 300, 'MAC .1A01 | .1A02', 'xs tm mono'); txt(gL, VP.R2[0], 300, 'MAC .2B01 | .2B02', 'xs tm mono');
-    txt(gL, VP.PC1[0], 300, 'MAC .0001', 'xs tm mono'); txt(gL, VP.SRV[0], 300, 'MAC .0003', 'xs tm mono');
+    for (const s of ['SW1', 'SW2']) { S('rect', { x: VP[s][0] - 34, y: VP[s][1] - 18, width: 68, height: 36, rx: 6, class: 'dev' }, gL); fs(txt(gL, VP[s][0], VP[s][1] + 6, s, 't'), 16); }
+    fs(txt(gL, VP.R1[0], 312, 'MAC .1A01 | .1A02', 'tm mono'), 14); fs(txt(gL, VP.R2[0], 312, 'MAC .2B01 | .2B02', 'tm mono'), 14);
+    fs(txt(gL, VP.PC1[0], 312, 'MAC .0001', 'tm mono'), 14); fs(txt(gL, VP.SRV[0], 312, 'MAC .0003', 'tm mono'), 14);
     // trama abajo: MAC destino | MAC origen | IP origen | IP destino | TTL | datos | FCS
     const F = [['MAC destino', 150], ['MAC origen', 150], ['IP origen', 140], ['IP destino', 140], ['TTL', 60], ['Datos', 110], ['FCS', 70]];
     const fx = [], tot = F.reduce((s, f) => s + f[1], 0); let x = 500 - tot / 2;
-    const gF = S('g', {}, svg), cap = txt(gF, 500, 382, '', 't sm');
+    const gF = S('g', {}, svg), cap = fs(txt(gF, 500, 380, '', 't'), 19);
     const cells = F.map(([n, w], i) => {
       const fill = i < 2 || i === 6 ? '#1d4a3a' : i < 5 ? '#123d5a' : '#3a2a52';
       const r = S('rect', { x, y: 400, width: w, height: 70, rx: 4, fill, stroke: '#7a9bb8' }, gF);
-      txt(gF, x + w / 2, 422, n, 'xs tm'); const v = txt(gF, x + w / 2, 452, '', 'xs mono');
+      fs(txt(gF, x + w / 2, 424, n, 'tm'), 15); const v = fs(txt(gF, x + w / 2, 455, '', 't mono'), 14);
       fx.push(x); x += w; return { r, v };
     });
-    txt(gF, 500 - tot / 2 + 150, 494, '← trama (capa 2): cambia en cada red →', 'xs').style.fill = R1C.enl;
-    txt(gF, 500 - tot / 2 + 300 + 170, 494, 'paquete IP (capa 3): no cambia', 'xs').style.fill = R1C.red;
+    fs(txt(gF, 500 - tot / 2 + 150, 500, '← trama (capa 2): cambia en cada red →', 't'), 15).style.fill = R1C.enl;
+    fs(txt(gF, 500 - tot / 2 + 300 + 170, 500, 'paquete IP (capa 3): no cambia', 't'), 15).style.fill = R1C.red;
     const pk = packet(gB, R1C.enl);
     const set = (t, hi) => {
       const vals = [t.dst, t.src, '192.168.1.10', '192.168.2.10', t.ttl, 'GET /', '✓'];
@@ -140,7 +141,7 @@ SCENES['tcpip-viaje'] = {
       cap.textContent = `Trama en ${t.red}`;
     };
     const showLayer = (dev, s) => { empty(gB); gB.appendChild(pk.g); if (!dev) return; const b = S('g', { transform: `translate(${VP[dev][0]},${VP[dev][1] - 82})` }, gB);
-      S('rect', { x: -120, y: -22, width: 240, height: 36, rx: 8, fill: '#0b2742', stroke: R1C.hi, 'stroke-width': 2 }, b); txt(b, 0, 2, s, 't xs').style.fill = R1C.hi; };
+      S('rect', { x: -170, y: -26, width: 340, height: 42, rx: 8, fill: '#0b2742', stroke: R1C.hi, 'stroke-width': 2 }, b); fs(txt(b, 0, 2, s, 't'), 15).style.fill = R1C.hi; };
     return {
       reset() { showLayer(null); pk.pos(...VP.PC1); pk.color(col[0]); set(TRAMOS[0]); Object.values(rt).forEach(r => r.hl(false)); },
       async tramo(A, i) {

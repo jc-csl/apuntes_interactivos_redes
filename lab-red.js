@@ -1807,6 +1807,9 @@ const vtpChk = (net, d, mode) => { const v = net.D[d].cfg.vtp, ok = v.mode === m
 const accChk = (net, d, ps) => { const ok = ps.every(([p, v]) => { const i = ifc(net, d, p); return i.mode === 'access' && i.vlan === v; }); return [ok, `${d}: puertos access ${ps.map(([p, v]) => `${p} → VLAN ${v}`).join(', ')}`]; };
 const vlanChk = (net, d, vl) => { const c = net.D[d].cfg, ok = vl.every(([v, n]) => c.vlans.has(v) && c.vlanNames[v] === n); return [ok, `${d}: VLAN ${vl.map(([v, n]) => `${v} (${n})`).join(', ')}`]; };
 const learned = (net, d, vs) => { const c = net.D[d].cfg, ok = vs.every(v => c.vlans.has(v)); return [ok, `${d}: tiene las VLAN ${vs.join(', ')} aprendidas por VTP` + now(ok, 'solo ' + [...c.vlans].sort((x, y) => x - y).join(', '))]; };
+// Reto 2, simulacro del examen
+const R2X_V = [[10, 'ADMIN'], [20, 'BULEGOA'], [99, 'NATIVA']];
+const R2X_DNS = [['server0.nombre-alumno.com', '192.168.10.34'], ['server1.nombre-alumno.com', '192.168.10.35'], ['http.nombre-alumno.com', '192.168.10.43'], ['dns.nombre-alumno.com', '192.168.10.44'], ['www.nombre-alumno.com', '192.168.10.43']];
 /* ---------- laboratorios RIP ---------- */
 const RIP_V2 = (nets, lan = true) => 'router rip\n version 2\n no auto-summary\n' + nets.map(n => ` network ${n}`).join('\n') + (lan ? '\n passive-interface gi0/2' : '');
 const ripProto = (net, r) => { const x = net.D[r].cfg.rip; return !!x && x.version === 2 && !x.auto && x.passive.has('Gi0/2'); };
@@ -2788,6 +2791,92 @@ const LABS = {
       ...[10, 20, 30].map(v => [subOk(net, v), `R1: Gi0/0.${v} con encapsulation dot1Q ${v} e IP 192.168.${v}.1/24` + now(subOk(net, v), (ifc(net, 'R1', 'Gi0/0.' + v).ip || 'sin IP'))]), ...starPings(net)]
   },
   /* ===================== RETO 1 (Packet Tracer): de más fácil a más difícil ===================== */
+  // Reto 2, simulacro del examen 2025-2026: VLAN con VTP y router-on-a-stick en R1, LAN ROUTERS (S5) con OSPF área 0 entre R1, R2 y R3,
+  // red pública serie R3–R4 con rutas por defecto y default-information originate, LAN SERVIDORES con web y DNS. Todo /29 de 192.168.10.X
+  r2examen: {
+    endCfg: true,
+    dce: ['R3|Se0/0/0'],
+    devices: {
+      S4: { type: 'switch', x: 250, y: 110, base: 'hostname S4' },
+      R2: { type: 'router', x: 560, y: 110, base: rb('R2', [['gi0/0', '192.168.10.26/29'], ['gi0/1', '192.168.10.33/29']]) },
+      S5: { type: 'switch', x: 560, y: 290, base: 'hostname S5' },
+      R3: { type: 'router', x: 860, y: 290, base: rb('R3', [['gi0/0', '192.168.10.27/29'], ['s0/0/0', '52.52.52.1/30']]).replace('52.52.52.1 255.255.255.252', '52.52.52.1 255.255.255.252\n clock rate 64000') },
+      R4: { type: 'router', x: 1240, y: 290, base: rb('R4', [['s0/0/0', '52.52.52.2/30'], ['gi0/0', '192.168.10.41/29']]) },
+      S6: { type: 'switch', x: 1500, y: 290, base: 'hostname S6' },
+      R1: { type: 'router', x: 400, y: 460, base: rb('R1', [['gi0/1', '192.168.10.25/29']]) },
+      S1: { type: 'switch', x: 400, y: 640, base: 'hostname S1' },
+      S2: { type: 'switch', x: 160, y: 640, base: 'hostname S2' },
+      S3: { type: 'switch', x: 640, y: 640, base: 'hostname S3' }
+    },
+    hosts: {
+      Server1: { kind: 'server', x: 60, y: 40, at: ['S4', 'Fa0/2'] }, Server0: { kind: 'server', x: 60, y: 210, at: ['S4', 'Fa0/1'] },
+      PC0: { kind: 'pc', x: 1500, y: 100, at: ['S6', 'Fa0/1'] }, HTTP: { kind: 'server', x: 1740, y: 290, at: ['S6', 'Fa0/2'] }, DNS: { kind: 'server', x: 1500, y: 480, at: ['S6', 'Fa0/3'] },
+      PC1: { kind: 'pc', x: 70, y: 820, at: ['S2', 'Fa0/1'] }, PC2: { kind: 'pc', x: 250, y: 820, at: ['S2', 'Fa0/2'] },
+      PC3: { kind: 'pc', x: 550, y: 820, at: ['S3', 'Fa0/1'] }, PC4: { kind: 'pc', x: 730, y: 820, at: ['S3', 'Fa0/2'] }
+    },
+    links: [['S4', 'Gi0/1', 'R2', 'Gi0/1'], ['R2', 'Gi0/0', 'S5', 'Fa0/2'], ['R1', 'Gi0/1', 'S5', 'Fa0/1'], ['R3', 'Gi0/0', 'S5', 'Fa0/3'],
+      ['R3', 'Se0/0/0', 'R4', 'Se0/0/0'], ['R4', 'Gi0/0', 'S6', 'Gi0/1'], ['R1', 'Gi0/0', 'S1', 'Gi0/1'], ['S1', 'Gi0/2', 'S2', 'Gi0/1'], ['S1', 'Fa0/24', 'S3', 'Gi0/1']],
+    labels: [[250, 20, 'LAN BACKUP · 192.168.10.32/29'], [760, 380, 'LAN ROUTERS · 192.168.10.24/29 · OSPF área 0'], [1050, 250, 'Red pública · 52.52.52.0/30'],
+      [1300, 470, 'LAN SERVIDORES · 192.168.10.40/29'], [160, 940, 'VLAN 10 ADMIN · 192.168.10.0/29'], [640, 940, 'VLAN 20 BULEGOA · 192.168.10.8/29'], [880, 640, 'VTP: S1 server · S2 y S3 client']],
+    traces: [['PC1', 'HTTP'], ['PC3', 'Server0'], ['PC2', 'PC4']],
+    sol: (() => {
+      const h = (ip, gw, more) => pcCfg(ip + '/29', gw, '192.168.10.44', more);
+      return {
+        S1: VTP_CFG('server') + '\n' + swBase(R2X_V) + '\n' + trunkS('gi0/2', 99, '10,20,99', true) + '\n' + trunkS('fa0/24', 99, '10,20,99', true) + '\n' + trunkS('gi0/1', null, '10,20,99'),
+        S2: VTP_CFG('client') + '\n' + acc('range fa0/1 - 2', 10) + '\n' + trunkS('gi0/1', 99, '10,20,99', true),
+        S3: VTP_CFG('client') + '\n' + acc('range fa0/1 - 2', 20) + '\n' + trunkS('gi0/1', 99, '10,20,99', true),
+        R1: 'interface gi0/0\n no shutdown\ninterface gi0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.248\ninterface gi0/0.20\n encapsulation dot1Q 20\n ip address 192.168.10.9 255.255.255.248\n' +
+          'router ospf 1\n network 192.168.10.0 0.0.0.7 area 0\n network 192.168.10.8 0.0.0.7 area 0\n network 192.168.10.24 0.0.0.7 area 0\n passive-interface gi0/0.10\n passive-interface gi0/0.20',
+        R2: 'router ospf 1\n network 192.168.10.24 0.0.0.7 area 0\n network 192.168.10.32 0.0.0.7 area 0\n passive-interface gi0/1',
+        R3: 'ip route 0.0.0.0 0.0.0.0 52.52.52.2\nrouter ospf 1\n network 192.168.10.24 0.0.0.7 area 0\n default-information originate',
+        R4: 'ip route 0.0.0.0 0.0.0.0 52.52.52.1',
+        Server0: h('192.168.10.34', '192.168.10.33'), Server1: h('192.168.10.35', '192.168.10.33'),
+        PC0: h('192.168.10.42', '192.168.10.41'), HTTP: h('192.168.10.43', '192.168.10.41', 'index Web de nombre-alumno'),
+        DNS: h('192.168.10.44', '192.168.10.41', 'dns-service on\n' + R2X_DNS.map(([n, ip]) => `record ${n} ${ip}`).join('\n')),
+        PC1: h('192.168.10.2', '192.168.10.1'), PC2: h('192.168.10.3', '192.168.10.1'), PC3: h('192.168.10.10', '192.168.10.9'), PC4: h('192.168.10.11', '192.168.10.9')
+      };
+    })(),
+    missions: [
+      { t: '1a · Nombre e IP de routers y switches', m: /^(R\d|S\d): (hostname|IP y no shutdown|clock rate)/, k: kx('R\\d|S\\d', 'hostname ', 'interface (?:GigabitEthernet\\d/\\d|Serial\\S+) > (?:ip address|(?:no )?shutdown|clock rate)'), d: 'Hostname de todos (en el examen, RouterX-nombre) y la IP /29 de cada interfaz con no shutdown. La red pública es 52.52.52.0/30; R3 es el DCE del serie: clock rate 64000.' },
+      { t: '1b · IP de PC y servidores', m: /^(PC\d|Server\d|HTTP|DNS): IP/, g: /^(PC\d|Server\d|HTTP|DNS)$/, f: 'ip', d: 'IP /29 (255.255.255.248), gateway (la IP del router en su red) y DNS 192.168.10.44 en todos los equipos finales.' },
+      { t: '1c · Servidor web y registros DNS', m: /^(HTTP: index|DNS: servicio)/, g: /^(HTTP|DNS)$/, f: 'srv', d: 'HTTP: index.html con «Web de nombre-alumno». DNS: servicio activo y un registro A para cada servidor (server0, server1, http y dns de nombre-alumno.com) y para www.nombre-alumno.com → 192.168.10.43.' },
+      { t: '2a · S1: VTP server y las VLAN', m: /^S1: (VTP|VLAN)/, k: kx('S1', 'vtp ', 'vlan \\d+'), d: 'S1: vtp mode server, dominio ASIR y contraseña cisco. Crea aquí las tres VLAN: 10 ADMIN, 20 BULEGOA y 99 NATIVA.' },
+      { t: '2b · S2 y S3: VTP client', m: /^S[23]: VTP/, k: kx('S2|S3', 'vtp '), d: 'vtp mode client con el mismo dominio y contraseña.' },
+      { t: '2c · Troncales manuales con las VLAN existentes', m: /^Troncal S\d–S\d/, k: /^(?:S1: interface (?:GigabitEthernet0\/2|FastEthernet0\/24)|S[23]: interface GigabitEthernet0\/1) > switchport (?:mode|trunk|nonegotiate)/, d: 'switchport mode trunk y switchport nonegotiate (manual, sin DTP), nativa 99 y switchport trunk allowed vlan 10,20,99 en los dos extremos.' },
+      { t: '2d · Comprueba que S2 y S3 tienen las VLAN', m: /^S[23]: tiene las VLAN/, d: 'show vlan brief en S2 (es una captura del examen) y show vtp status.', hint: 'S2# show vlan brief\nS2# show vtp status' },
+      { t: '2e · Puertos de acceso', m: /^S\d: puertos access/, k: kx('S2|S3', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'S2: Fa0/1 y Fa0/2 en la VLAN 10 (ADMIN). S3: Fa0/1 y Fa0/2 en la VLAN 20 (BULEGOA).' },
+      { t: '2f · Troncal hacia R1 y subinterfaces', m: /^(Troncal S1–R1|R1: (Gi0\/0|subinterfaz))/, k: /^(?:S1: interface GigabitEthernet0\/1 > switchport|R1: interface GigabitEthernet0\/0(?:\.\d+)? >)/, d: 'S1 Gi0/1 en trunk con las VLAN 10, 20 y 99. R1: Gi0/0 con no shutdown y subinterfaces .10 (192.168.10.1/29) y .20 (192.168.10.9/29).' },
+      { t: '3a · OSPF área 0 y pasivas', m: /^R\d: (OSPF|pasivas)/, k: kx('R[123]', 'router ospf \\d+ > (?:network|passive-interface)'), d: 'R1, R2 y R3: router ospf 1 con sus redes privadas /29 (wildcard 0.0.0.7) en el área 0. R3 no anuncia la red pública. Pasivas las interfaces sin routers detrás: así solo hay mensajes OSPF en la LAN ROUTERS.' },
+      { t: '3b · Rutas por defecto y default-information originate', m: /^(R[34]: ruta por defecto|R3: default-information|R[12]: recibe)/, k: kx('R[34]', 'ip route 0\\.0\\.0\\.0 ', 'router ospf \\d+ > default-information'), d: 'R3 y R4: ruta por defecto hacia el otro extremo de la red pública. R3 la comparte en el área 0 con default-information originate: R1 y R2 la reciben como O*E2.' },
+      { t: '4 · Navegador web por nombre', m: /^PC1: (nslookup|navegador)/, d: 'Desde PC1: nslookup www.nombre-alumno.com y, en el navegador, http://www.nombre-alumno.com. Es una captura del examen.', hint: 'PC1> nslookup www.nombre-alumno.com\n! Si no responde: ping 192.168.10.44 y revisa las rutas por defecto' },
+      { t: 'Conectividad total', m: /^(Ping|Conectividad)/, d: 'Para aprobar, toda la topología tiene que tener conectividad: todos los equipos se hacen ping entre sí.', hint: '! Si un ping falla, el motivo dice en qué router se pierde: show ip route en ese router' }
+    ],
+    verify: [['S2', 'show vlan brief', net => [10, 20, 99].every(v => net.D.S2.cfg.vlans.has(v)) && ifc(net, 'S2', 'Fa0/1').vlan === 10, 'VLAN 10 ADMIN con Fa0/1 y Fa0/2, 20 BULEGOA y 99 NATIVA'],
+      vNb('R1', 2), vNb('R3', 2), ['R3', 'show ip route', net => has(net, 'R3', 'O', '192.168.10.0') && has(net, 'R3', 'O', '192.168.10.32') && net.routes.R3.some(r => r.t === 'S' && r.len === 0), 'O hacia ADMIN, BULEGOA y BACKUP y S* 0.0.0.0/0 via 52.52.52.2'],
+      vRoute('R1', '0.0.0.0/0', '192.168.10.27')],
+    checks: net => {
+      const hs = Object.keys(net.hosts), bad = [];
+      for (const a of hs) for (const b of hs) if (a !== b && !net.ping(a, b).ok) bad.push(a + ' → ' + b);
+      const sub = (v, ip) => { const i = ifc(net, 'R1', 'Gi0/0.' + v), ok = i.dot1q === v && i.ip === ip && i.len === 29; return [ok, `R1: subinterfaz Gi0/0.${v} con encapsulation dot1Q ${v} e IP ${ip}/29`]; };
+      const on = d => net.D[d].l3.filter(x => net.ospfOn(x)), area0 = d => !!net.D[d].cfg.ospf && on(d).every(x => net.ospfOn(x).area === '0');
+      const ospf = (d, names, txt) => { const ok = area0(d) && on(d).map(x => x.name).sort().join() === names.slice().sort().join(); return [ok, `${d}: OSPF área 0 ${txt}` + now(ok, on(d).map(x => x.name).join(', ') || 'ninguna')]; };
+      const pas = (d, yes, no) => { const p = net.D[d].cfg.ospf && net.D[d].cfg.ospf.passive, ok = !!p && yes.every(n => p.has(n)) && !p.has(no); return [ok, `${d}: pasivas ${yes.join(' y ')}; ${no} (LAN ROUTERS) envía hellos`]; };
+      const R = R2X_V.map(v => v[0]);
+      return [webChk(net, 'HTTP', 'Web de nombre-alumno'), dnsChk(net, 'DNS', R2X_DNS),
+        vtpChk(net, 'S1', 'server'), vlanChk(net, 'S1', R2X_V), vtpChk(net, 'S2', 'client'), vtpChk(net, 'S3', 'client'),
+        ...trunkChks(net, ['S1', 'Gi0/2', 'S2', 'Gi0/1'], { nat: 99, allow: R, noneg: true }), ...trunkChks(net, ['S1', 'Fa0/24', 'S3', 'Gi0/1'], { nat: 99, allow: R, noneg: true }),
+        learned(net, 'S2', R), learned(net, 'S3', R), accChk(net, 'S2', [['Fa0/1', 10], ['Fa0/2', 10]]), accChk(net, 'S3', [['Fa0/1', 20], ['Fa0/2', 20]]),
+        ...trunkChks(net, ['S1', 'Gi0/1', 'R1', 'Gi0/0'], { allow: R }), [ifc(net, 'R1', 'Gi0/0').shut === false, 'R1: Gi0/0 con no shutdown'], sub(10, '192.168.10.1'), sub(20, '192.168.10.9'),
+        ospf('R1', ['Gi0/0.10', 'Gi0/0.20', 'Gi0/1'], 'con ADMIN, BULEGOA y LAN ROUTERS'), ospf('R2', ['Gi0/0', 'Gi0/1'], 'con LAN ROUTERS y BACKUP'), ospf('R3', ['Gi0/0'], 'solo con LAN ROUTERS: la red pública no se anuncia'),
+        pas('R1', ['Gi0/0.10', 'Gi0/0.20'], 'Gi0/1'), pas('R2', ['Gi0/1'], 'Gi0/0'),
+        routeChk(net, 'R3', '0.0.0.0/0', '52.52.52.2', null, 'hacia la red pública (52.52.52.2)'), routeChk(net, 'R4', '0.0.0.0/0', '52.52.52.1', null, 'hacia la red pública (52.52.52.1)'),
+        [!!(net.D.R3.cfg.ospf && net.D.R3.cfg.ospf.defOrig), 'R3: default-information originate en router ospf 1'],
+        ...['R1', 'R2'].map(r => [has(net, r, 'O', '0.0.0.0'), `${r}: recibe de R3 la ruta por defecto (O*E2 0.0.0.0/0)`]),
+        nsChk(net, 'PC1', 'www.nombre-alumno.com', '192.168.10.43'), webGetChk(net, 'PC1', 'www.nombre-alumno.com', 'Web de nombre-alumno'),
+        pingChk(net, 'PC1', 'HTTP', 'ADMIN → LAN SERVIDORES, por la red pública'), pingChk(net, 'PC3', 'Server0', 'BULEGOA → LAN BACKUP'),
+        [!bad.length, 'Conectividad total: todos los equipos se hacen ping entre sí' + (bad.length ? ` (fallan ${bad.length}, p. ej. ${bad[0]})` : '')]];
+    }
+  },
   // R1-1: dos routers, IP de PC y rutas estáticas
   r1rutas: {
     endCfg: true,

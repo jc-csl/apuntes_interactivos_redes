@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulacro del examen del reto 2 · Redes · Apuntes interactivos</title>
+<link rel="stylesheet" href="temas.css?v=23">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">Redes · Apuntes interactivos</a>
+  <nav aria-label="Retos"><a class="btn" href="index.html">⌂ Inicio</a><a class="btn" href="reto1.html">RETO 1</a><a class="btn" href="reto2.html" aria-current="true">RETO 2</a><a class="btn" href="reto3.html">RETO 3</a></nav>
+</header>
+<main class="wrap">
+
+<section class="slide" id="concepto" data-tab="El examen">
+  <div class="kicker">Reto 2 · Simulacro</div>
+  <h1>Examen del reto 2 (curso 2025-2026)</h1>
+  <p class="lead">La topología y los requisitos del examen práctico: VLAN ADMIN y BULEGOA con VTP y router-on-a-stick en R1, la LAN ROUTERS (S5) con OSPF en el área 0 entre R1, R2 y R3, la red pública serie R3–R4 y la LAN SERVIDORES con web y DNS. Todas las LAN y VLAN privadas son <b>/29 de 192.168.10.X</b> (máscara 255.255.255.248).</p>
+  <div class="tw"><table>
+    <tr><th>Red</th><th>Dirección</th><th>Puerta de enlace</th><th>Equipos</th></tr>
+    <tr><td>VLAN 10 ADMIN</td><td>192.168.10.0/29</td><td>R1 Gi0/0.10 · .1</td><td>PC1 .2 · PC2 .3</td></tr>
+    <tr><td>VLAN 20 BULEGOA</td><td>192.168.10.8/29</td><td>R1 Gi0/0.20 · .9</td><td>PC3 .10 · PC4 .11</td></tr>
+    <tr><td>VLAN 99 NATIVA</td><td>192.168.10.16/29</td><td>—</td><td>nativa de los troncales</td></tr>
+    <tr><td>LAN ROUTERS (S5)</td><td>192.168.10.24/29</td><td>—</td><td>R1 .25 · R2 .26 · R3 .27</td></tr>
+    <tr><td>LAN BACKUP (S4)</td><td>192.168.10.32/29</td><td>R2 Gi0/1 · .33</td><td>Server0 .34 · Server1 .35</td></tr>
+    <tr><td>LAN SERVIDORES (S6)</td><td>192.168.10.40/29</td><td>R4 Gi0/0 · .41</td><td>PC0 .42 · HTTP .43 · DNS .44</td></tr>
+    <tr><td>Red pública (serie)</td><td>52.52.52.0/30</td><td>—</td><td>R3 .1 (DCE) · R4 .2</td></tr>
+  </table></div>
+  <div class="tw"><table>
+    <tr><th>Apartado del examen</th><th>Qué se pide</th><th>Cómo se comprueba</th><th>Tema</th></tr>
+    <tr><td>1 · Configuración de red (1 p.)</td><td>IP /29 de todo, hostname RouterX-nombre, etiquetas; web y registros DNS de los 4 servidores y de www.nombre-alumno.com</td><td>Etiquetas en el pkt, <code>nslookup</code></td><td><a href="estaticas.html">R1·2</a></td></tr>
+    <tr><td>2 · VLAN (2 p.)</td><td>3 VLAN, subinterfaces de R1, VTP con S1 server, troncales manuales con solo las VLAN existentes</td><td><code>show vlan brief</code> en S2</td><td><a href="laboratorio.html#lab5">VLAN 5</a></td></tr>
+    <tr><td>3 · OSPF (3 p.)</td><td>R1, R2 y R3 con las redes privadas en el área 0; R3 no anuncia la pública; R3 y R4 con ruta por defecto; interfaces pasivas; R3 reparte la ruta por defecto</td><td><code>show ip route</code> en R3</td><td><a href="ospf.html#lab6">OSPF 6</a></td></tr>
+    <tr><td>4 · Evidencias y teoría (4 p.)</td><td>Navegador por nombre, VLAN en S2, rutas de R3 y subnetting</td><td>Capturas y justificación</td><td></td></tr>
+  </table></div>
+  <div class="callout warn"><p><b>Para aprobar, todo tiene que funcionar.</b> Un apartado solo puntúa si está bien al 100 %, y OSPF solo se evalúa si las VLAN funcionan. Comprueba la conectividad total antes de hacer las capturas.</p></div>
+  <h2>Orden recomendado</h2>
+  <ol>
+    <li>Direcciones de routers y equipos finales (con DNS 192.168.10.44). Reloj en R3.</li>
+    <li>VTP y VLAN en S1, VTP client en S2 y S3, troncales manuales y puertos de acceso.</li>
+    <li>Subinterfaces de R1. Ping entre PC1 y PC3.</li>
+    <li>OSPF en R1, R2 y R3 con las pasivas. <code>show ip ospf neighbor</code>: 2 vecinos en cada uno.</li>
+    <li>Rutas por defecto en R3 y R4 y <code>default-information originate</code> en R3.</li>
+    <li>Web y DNS; prueba desde un PC con el navegador.</li>
+  </ol>
+</section>
+
+<section class="slide" id="lab" data-tab="Laboratorio">
+  <details class="lab-intro"><summary><span class="kicker">Reto 2 · Simulacro</span><h2>La red del examen completa</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Todos los equipos empiezan <b>sin configurar</b>. Las misiones siguen los apartados del examen. Tómalo como un examen: no mires la solución hasta terminar.</p>
+  <ol>
+    <li>Nombre e IP de todos los equipos según la tabla; DNS 192.168.10.44 en los equipos finales.</li>
+    <li>HTTP con index «Web de nombre-alumno»; DNS con server0, server1, http, dns y www de <code>nombre-alumno.com</code>.</li>
+    <li>S1 VTP server (dominio ASIR, contraseña cisco) con las VLAN 10 ADMIN, 20 BULEGOA y 99 NATIVA; S2 y S3 VTP client.</li>
+    <li>Troncales manuales (<code>nonegotiate</code>), nativa 99 y solo las VLAN 10, 20 y 99. S2: puertos en ADMIN; S3: en BULEGOA.</li>
+    <li>R1: subinterfaces .10 y .20.</li>
+    <li>OSPF área 0 en R1, R2 y R3 con las redes privadas; pasivas las interfaces sin routers detrás; R3 sin la red pública.</li>
+    <li>Ruta por defecto en R3 y R4 y <code>default-information originate</code> en R3.</li>
+  </ol>
+  <p>Los routers y switches se configuran en la terminal; los PC y servidores, en su pestaña <b>▣</b> con la ventana gráfica. Cada equipo final tiene un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code> y <code>nslookup</code>, y un navegador.</p>
+  </details>
+  <div data-lab="r2examen"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+  <div class="cols">
+<pre><span class="p">S1</span>
+vtp mode server
+vtp domain ASIR
+vtp password cisco
+vlan 10
+ name ADMIN
+vlan 20
+ name BULEGOA
+vlan 99
+ name NATIVA
+interface gi0/2              <span class="c">! hacia S2 (fa0/24 hacia S3, igual)</span>
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,99
+ switchport nonegotiate      <span class="c">! troncal manual, sin DTP</span>
+interface gi0/1              <span class="c">! hacia R1</span>
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,99
+<span class="p">S2</span>  (S3 igual con la VLAN 20)
+vtp mode client
+vtp domain ASIR
+vtp password cisco
+interface range fa0/1 - 2
+ switchport mode access
+ switchport access vlan 10
+interface gi0/1
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,99
+ switchport nonegotiate</pre>
+<pre><span class="p">R1</span>
+interface gi0/0
+ no shutdown
+interface gi0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.248
+interface gi0/0.20
+ encapsulation dot1Q 20
+ ip address 192.168.10.9 255.255.255.248
+router ospf 1
+ network 192.168.10.0 0.0.0.7 area 0
+ network 192.168.10.8 0.0.0.7 area 0
+ network 192.168.10.24 0.0.0.7 area 0
+ passive-interface gi0/0.10
+ passive-interface gi0/0.20
+<span class="p">R2</span>
+router ospf 1
+ network 192.168.10.24 0.0.0.7 area 0
+ network 192.168.10.32 0.0.0.7 area 0
+ passive-interface gi0/1     <span class="c">! LAN BACKUP: sin routers</span>
+<span class="p">R3</span>
+interface s0/0/0
+ clock rate 64000
+ip route 0.0.0.0 0.0.0.0 52.52.52.2
+router ospf 1
+ network 192.168.10.24 0.0.0.7 area 0   <span class="c">! 52.52.52.0 no</span>
+ default-information originate
+<span class="p">R4</span>
+ip route 0.0.0.0 0.0.0.0 52.52.52.1</pre>
+  </div>
+  <p>R3 no necesita pasivas: su única red en OSPF es la LAN ROUTERS, donde están sus vecinos. R4 no usa OSPF: su ruta por defecto hacia R3 le sirve para volver a todas las redes privadas. R1 y R2 llegan a la LAN SERVIDORES por la <code>O*E2 0.0.0.0/0</code> que reparte R3.</p>
+  </details>
+</section>
+
+<section class="slide" id="capturas" data-tab="Capturas y teoría">
+  <div class="kicker">Apartado 4</div>
+  <h2>Evidencias y justificación teórica</h2>
+  <ul>
+    <li><b>4.1 Navegador por nombre</b>: PC1 con <code>http://www.nombre-alumno.com</code>. Justifica el flujo: consulta DNS al 192.168.10.44 (puerto 53), respuesta con 192.168.10.43, conexión TCP al puerto 80 (o 443), petición HTTP GET y respuesta con la página.</li>
+    <li><b>4.2 Estado de las VLAN</b>: <code>show vlan brief</code> en S2. Como VLAN, ADMIN y BULEGOA comparten switches y cables, pero son dominios de broadcast separados; la contra es que necesitan un router (o multicapa) para hablar entre ellas y una configuración más delicada.</li>
+    <li><b>4.3 Rutas OSPF</b>: <code>show ip route</code> en R3. Para cada paquete, el router busca la ruta más específica que contiene la <b>IP de destino</b>; la IP de origen no interviene. Si origen y destino están en la misma red, el paquete no llega al router: va directo por el switch.</li>
+    <li><b>4.4 Subnetting</b>: 10.10.10.31/28 es la <b>dirección de broadcast</b> de 10.10.10.16/28 (rango .17 – .30), así que no se puede asignar a un PC; 10.10.10.25/28 sí es válida.</li>
+  </ul>
+  <p>En el laboratorio tienes todas esas salidas: <code>show</code> en la terminal de cada router o switch y el símbolo del sistema y el navegador en cada PC.</p>
+</section>
+
+<footer><a href="rip-vs-ospf.html">← RIP vs OSPF</a><a href="reto2.html">Volver al Reto 2 →</a></footer>
+</main>
+<script src="lab-red.js?v=34"></script>
+<script src="zoom.js?v=4"></script>
+<script src="tabs.js?v=4"></script>
+</body>
+</html>

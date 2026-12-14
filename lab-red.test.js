@@ -575,4 +575,14 @@ const h0 = (net, r) => net.routes[r].some(x => x.t === 'R' && x.len === 0);
   const f = allOk('ripreto', LABS.ripreto.start).join('|');
   for (const x of [/R1: Gi0\/2 \(LAN\) como passive-interface/, /R2: anuncia 10\.0\.0\.0 y 192\.168\.2\.0/, /R2: IP y no shutdown/, /ISP: clock rate/, /R3: default-information originate/]) assert.match(f, x);
 }
+// simulacro del examen del reto 2: OSPF en el segmento S5 (3 routers), ruta por defecto por la red pública y web por nombre
+{ const L = LABS.r2examen, n = build(L, L.sol);
+  assert.deepStrictEqual([n.neighbors('R1').length, n.neighbors('R2').length, n.neighbors('R3').length], [2, 2, 2]);
+  assert.deepStrictEqual(n.ping('PC1', 'HTTP').go.path, ['PC1', 'S2', 'S1', 'R1', 'S5', 'R3', 'R4', 'S6', 'HTTP']);
+  assert.match(showRoute(n, 'R1'), /O\*E2    0\.0\.0\.0\/0 \[110\/1\] via 192\.168\.10\.27/);
+  assert.ok(!build(L, { ...L.sol, R3: L.sol.R3.replace('\n default-information originate', '') }).ping('PC1', 'HTTP').ok, 'sin default-information originate R1 no sale');
+  assert.match(allOk('r2examen', { ...L.sol, R3: L.sol.R3 + '\n network 52.52.52.0 0.0.0.3 area 0' }).join('|'), /R3: OSPF área 0 solo con LAN ROUTERS/);
+  assert.deepStrictEqual(build(L, { ...L.sol, R1: L.sol.R1.replace('passive-interface gi0/0.20', 'passive-interface gi0/1') }).neighbors('R1').length, 0, 'R1 pasiva hacia S5 no tiene vecinos');
+  assert.ok(!build(L, { ...L.sol, S3: L.sol.S3.replace('vtp domain ASIR', 'vtp domain asir') }).ping('PC3', 'PC1').ok, 'S3 en otro dominio VTP no tiene las VLAN: PC3 aislado');
+}
 console.log('vlan: OK');

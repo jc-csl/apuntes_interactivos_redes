@@ -53,12 +53,13 @@ const sinCoste = Object.fromEntries(Object.entries(LABS.ospf.sol).map(([k, v]) =
 assert.match(showOspfIf(build(LABS.ospf, sinCoste), 'R1'), /Se0\/0\/0 .* 647 /);
 // con dos enlaces entre R1 y R3, el ping anota por cuál sale (la topología resalta ese y no el otro)
 assert.deepStrictEqual(build(LABS.ospf, noRef).ping('PCA', 'PCC').go.used, ['R1|Fa0/1']);
-// OSPF 2 (cuadrado, diagonales serie): el coste manual del serie decide si el tráfico va por la diagonal
+// OSPF 2 (cuadrado con una diagonal serie R1–R3): el coste manual del serie decide si el tráfico va por la diagonal
 { const L = LABS.ospf2, conCoste = c => Object.fromEntries(Object.entries(L.sol).map(([k, v]) => [k, v.replace(' ip ospf cost 15', c ? ' ip ospf cost ' + c : '')]));
   const camino = c => build(L, conCoste(c)).ping('PC1', 'PC3').go.path.join(' ');
   assert.strictEqual(camino(15), 'PC1 R1 R3 PC3');
   assert.strictEqual(camino(10), 'PC1 R1 R3 PC3');
   assert.strictEqual(camino(25), 'PC1 R1 R2 R3 PC3');
+  assert.ok(!L.links.some(l => l[0] === 'R2' && l[2] === 'R4'), 'sin la diagonal serie R2–R4');
   const def = build(L, conCoste(null));
   assert.strictEqual(def.ping('PC1', 'PC3').go.path.join(' '), 'PC1 R1 R2 R3 PC3');
   assert.match(showOspfIf(def, 'R1'), /Se0\/0\/0 .* 6476 /);

@@ -236,12 +236,12 @@ router ospf 1
 
 <section class="slide" id="lab3" data-tab="Laboratorio 3">
   <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>Cuatro routers en el área 0: ¿Gi o diagonal serie?</h2><span class="lr-more">ver enunciado</span></summary>
-  <p class="lead">Cuatro routers en cuadrado: los <b>lados</b> son enlaces <b>Gi</b> y las <b>diagonales</b>, en cruz, enlaces <b>serie</b> (R1–R3 y R2–R4). PC1 y PC3 están en esquinas opuestas. Los routers empiezan <b>sin configurar</b>.</p>
+  <p class="lead">Cuatro routers en cuadrado: los <b>lados</b> son enlaces <b>Gi</b> y una <b>diagonal</b> es un enlace <b>serie</b> (R1–R3). PC1 y PC3 están en esquinas opuestas. Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
-    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología). En R1 y R2 el serie es el DCE: <code>clock rate 64000</code>.</li>
+    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología). En R1 el serie es el DCE: <code>clock rate 64000</code>.</li>
     <li>OSPF 1 con router-id <code>1.1.1.1</code> … <code>4.4.4.4</code>, <code>auto-cost reference-bandwidth 10000</code> y todas las redes en el <b>área 0</b>; la LAN (<code>Gi0/2</code>) pasiva.</li>
     <li>Haz ping de PC1 a PC3 y mira el recorrido animado. Con la referencia 10000, Gi cuesta 10 y el serie 6476, así que el tráfico va por los lados Gi. Hay dos caminos de igual coste (por R2 o por R4), y <code>show ip route ospf</code> muestra los dos.</li>
-    <li>Pon <code>ip ospf cost 15</code> en los cuatro serie (igual o más que un Gi, pero menos que dos Gi) y repite el ping: ahora va <b>por la diagonal</b>.</li>
+    <li>Pon <code>ip ospf cost 15</code> en los dos extremos del serie, <code>s0/0/0</code> de R1 y de R3 (igual o más que un Gi, pero menos que dos Gi) y repite el ping: ahora va <b>por la diagonal</b>.</li>
     <li>Prueba otros costes y mira cómo cambia el recorrido, que se recalcula solo: 10 (diagonal), 20 (empate de tres caminos) y 25 (vuelve a los Gi).</li>
   </ol>
   </details>
@@ -260,9 +260,9 @@ router ospf 1
  network 10.0.13.0 0.0.0.3 area 0      <span class="c">! serie con R3</span>
  network 192.168.1.0 0.0.0.255 area 0  <span class="c">! LAN</span>
  passive-interface gi0/2
-<span class="p">R2</span>  redes 10.0.12.0, 10.0.23.0 y 10.0.24.0 (serie con R4, DCE) · ip ospf cost 15 en s0/0/0
+<span class="p">R2</span>  redes 10.0.12.0 y 10.0.23.0 (solo Gi, sin serie)
 <span class="p">R3</span>  redes 10.0.23.0, 10.0.34.0, 10.0.13.0 y la LAN 192.168.3.0 (pasiva) · ip ospf cost 15
-<span class="p">R4</span>  redes 10.0.34.0, 10.0.14.0 y 10.0.24.0 · ip ospf cost 15</pre>
+<span class="p">R4</span>  redes 10.0.34.0 y 10.0.14.0 (solo Gi, sin serie)</pre>
   <p>Resultado en R1: <code>O 192.168.3.0/24 [110/25] via 10.0.13.2, Serial0/0/0</code>, porque 15 + 10 = 25 es menos que 10 + 10 + 10 = 30 por los lados Gi. Sin el coste manual son dos rutas <code>[110/30]</code>, por R2 y por R4. Con 20 hay empate de tres caminos y con 25 el serie vuelve a quedar sin usar.</p>
   </details>
 </section>
@@ -351,7 +351,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=5"></script>
 <script src="escenas-red.js?v=8"></script>
-<script src="lab-red.js?v=28"></script>
+<script src="lab-red.js?v=29"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

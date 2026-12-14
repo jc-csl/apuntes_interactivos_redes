@@ -1815,36 +1815,37 @@ const LABS = {
       return out;
     }
   }),
-  // OSPF 2: cuadrado de 4 routers en el área 0; lados Gi (coste 10 con referencia 10000) y diagonales serie en cruz (6476 por defecto)
+  // OSPF 2: cuadrado de 4 routers en el área 0; lados Gi (coste 10 con referencia 10000) y una diagonal serie R1–R3 (6476 por defecto)
   ospf2: {
     devices: {
       R1: { type: 'router', x: 200, y: 130, base: `hostname R1\ninterface gi0/0\n ip address 10.0.12.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.14.1 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.13.1 255.255.255.252\n clock rate 64000\n no shutdown\ninterface gi0/2\n ip address 192.168.1.1 255.255.255.0\n no shutdown` },
-      R2: { type: 'router', x: 820, y: 130, base: `hostname R2\ninterface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.24.1 255.255.255.252\n clock rate 64000\n no shutdown` },
+      R2: { type: 'router', x: 820, y: 130, base: `hostname R2\ninterface gi0/0\n ip address 10.0.12.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.1 255.255.255.252\n no shutdown` },
       R3: { type: 'router', x: 820, y: 520, base: `hostname R3\ninterface gi0/0\n ip address 10.0.34.1 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.23.2 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.13.2 255.255.255.252\n no shutdown\ninterface gi0/2\n ip address 192.168.3.1 255.255.255.0\n no shutdown` },
-      R4: { type: 'router', x: 200, y: 520, base: `hostname R4\ninterface gi0/0\n ip address 10.0.34.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.14.2 255.255.255.252\n no shutdown\ninterface s0/0/0\n ip address 10.0.24.2 255.255.255.252\n no shutdown` }
+      R4: { type: 'router', x: 200, y: 520, base: `hostname R4\ninterface gi0/0\n ip address 10.0.34.2 255.255.255.252\n no shutdown\ninterface gi0/1\n ip address 10.0.14.2 255.255.255.252\n no shutdown` }
     },
     hosts: {
       PC1: { x: 40, y: 10, ip: '192.168.1.10', gw: '192.168.1.1', at: ['R1', 'Gi0/2'] },
       PC3: { x: 980, y: 640, ip: '192.168.3.10', gw: '192.168.3.1', at: ['R3', 'Gi0/2'] }
     },
     links: [['R1', 'Gi0/0', 'R2', 'Gi0/0'], ['R2', 'Gi0/1', 'R3', 'Gi0/1'], ['R3', 'Gi0/0', 'R4', 'Gi0/0'], ['R4', 'Gi0/1', 'R1', 'Gi0/1'],
-      ['R1', 'Se0/0/0', 'R3', 'Se0/0/0'], ['R2', 'Se0/0/0', 'R4', 'Se0/0/0']],
+      ['R1', 'Se0/0/0', 'R3', 'Se0/0/0']],
     labels: [[510, 112, 'Gi · 10.0.12.0/30'], [930, 330, 'Gi · 10.0.23.0/30'], [510, 556, 'Gi · 10.0.34.0/30'], [90, 330, 'Gi · 10.0.14.0/30'],
-      [510, 220, 'Serie R1–R3 · 10.0.13.0/30'], [510, 445, 'Serie R2–R4 · 10.0.24.0/30']],
+      [650, 300, 'Serie · 10.0.13.0/30']],
     traces: [['PC1', 'PC3'], ['PC3', 'PC1']],
-    sol: Object.fromEntries([['R1', ['12', '14', '13'], 1], ['R2', ['12', '23', '24']], ['R3', ['23', '34', '13'], 3], ['R4', ['34', '14', '24']]].map(([r, nets, lan]) => {
+    // el serie (diagonal R1–R3) solo está en R1 y R3, los routers con LAN
+    sol: Object.fromEntries([['R1', ['12', '14', '13'], 1], ['R2', ['12', '23']], ['R3', ['23', '34', '13'], 3], ['R4', ['34', '14']]].map(([r, nets, lan]) => {
       const n = r.slice(1);
-      return [r, `interface s0/0/0\n ip ospf cost 15\nrouter ospf 1\n router-id ${n}.${n}.${n}.${n}\n auto-cost reference-bandwidth 10000\n`
+      return [r, (lan ? `interface s0/0/0\n ip ospf cost 15\n` : '') + `router ospf 1\n router-id ${n}.${n}.${n}.${n}\n auto-cost reference-bandwidth 10000\n`
         + nets.map(x => ` network 10.0.${x}.0 0.0.0.3 area 0\n`).join('') + (lan ? ` network 192.168.${lan}.0 0.0.0.255 area 0\n passive-interface gi0/2` : '').trimEnd()];
     })),
     missions: [
-      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, k: kx('R\\d', 'hostname ', 'interface \\S+ > (?:ip address|(?:no )?shutdown|clock rate)'), d: 'Los cuatro routers empiezan vacíos: hostname y, en cada interfaz (también el serie), la IP de la topología y no shutdown. En R1 y R2 el serie es el DCE: clock rate 64000.' },
+      { t: 'Nombre e IP de los routers', m: /^R\d: (hostname|IP y no shutdown)/, k: kx('R\\d', 'hostname ', 'interface \\S+ > (?:ip address|(?:no )?shutdown|clock rate)'), d: 'Los cuatro routers empiezan vacíos: hostname y, en cada interfaz (también el serie), la IP de la topología y no shutdown. En R1 el serie es el DCE: clock rate 64000.' },
       { t: 'Proceso OSPF, router-id y referencia 10000', m: /^(R\d: (proceso|router-id|auto-cost)|Los router-id)/, k: kx('R\\d', 'router ospf \\d+ > (?:router-id|auto-cost)'), d: 'Proceso OSPF 1, router-id distinto y auto-cost reference-bandwidth 10000 (Gi = 10, serie = 6476) en los cuatro routers.' },
       { t: 'Redes en el área 0 y LAN pasiva', m: /^R\d: (anuncia|Gi0\/2)/, k: kx('R\\d', 'router ospf \\d+ > (?:network|passive-interface)'), d: 'Todas las redes de cada router en el área 0 y la LAN (Gi0/2 de R1 y R3) pasiva. Con el serie a 6476, PC1 → PC3 va por los lados Gi (dos caminos de igual coste, por R2 o por R4): pruébalo con ping antes de seguir.' },
-      { t: 'Coste manual del serie', m: /^R\d: Se0\/0\/0/, k: kx('R\\d', 'interface Serial\\S+ > ip ospf cost'), d: 'Baja el coste de los cuatro serie con ip ospf cost. Propuesta: 15 (más que un Gi, menos que dos), y el tráfico pasa por la diagonal. Prueba también 20 (empate con los Gi) y 25 (vuelve a los lados Gi) y mira el recorrido del ping.' },
+      { t: 'Coste manual del serie', m: /^R\d: Se0\/0\/0/, k: kx('R\\d', 'interface Serial\\S+ > ip ospf cost'), d: 'Baja el coste del serie con ip ospf cost en sus dos extremos (Se0/0/0 de R1 y de R3). Propuesta: 15 (más que un Gi, menos que dos), y el tráfico pasa por la diagonal. Prueba también 20 (empate con los Gi) y 25 (vuelve a los lados Gi) y mira el recorrido del ping.' },
       { t: 'Recorrido del ping por la diagonal', m: /^(Ping|OSPF)/, d: 'Lanza el ping PC1 → PC3 desde el panel de arriba: la animación muestra la ida y la vuelta.', hint: '! O 192.168.3.0/24 [110/25] via 10.0.13.2, Serial0/0/0' }
     ],
-    verify: [vNb('R1', 3), vNb('R2', 3), vNb('R3', 3), vNb('R4', 3),
+    verify: [vNb('R1', 3), vNb('R2', 2), vNb('R3', 3), vNb('R4', 2),
       ['R1', 'show ip route ospf', net => net.routes.R1.some(r => r.t === 'O' && n2ip(r.net) === '192.168.3.0' && r.out === 'Se0/0/0'), '192.168.3.0/24 por la diagonal (Serial0/0/0)'],
       vLearn('R2', 'O', ['192.168.1.0', '192.168.3.0'], 'show ip route ospf'), vLearn('R4', 'O', ['192.168.1.0', '192.168.3.0'], 'show ip route ospf'),
       ['R3', 'show ip route ospf', net => net.routes.R3.some(r => r.t === 'O' && n2ip(r.net) === '192.168.1.0' && r.out === 'Se0/0/0'), '192.168.1.0/24 por la diagonal (Serial0/0/0)'],
@@ -1857,8 +1858,9 @@ const LABS = {
         out.push([!!o && !!o.rid, `${r}: router-id fijado (p. ej. ${n}.${n}.${n}.${n})`]);
         if (o && o.rid) rids.push(o.rid);
         out.push([!!o && o.ref === 10000, `${r}: auto-cost reference-bandwidth 10000 (Gi = 10, serie = 6476)`]);
-        out.push([l3.length === (lan ? 4 : 3) && l3.every(i => { const x = net.ospfOn(i); return x && x.area === '0'; }), `${r}: anuncia sus ${lan ? 4 : 3} redes en el área 0`]);
-        if (lan) out.push([!!o && o.passive.has('Gi0/2'), `${r}: Gi0/2 (LAN) como passive-interface`]);
+        out.push([l3.length === (lan ? 4 : 2) && l3.every(i => { const x = net.ospfOn(i); return x && x.area === '0'; }), `${r}: anuncia sus ${lan ? 4 : 2} redes en el área 0`]);
+        if (!lan) continue; // R2 y R4: solo los dos lados Gi
+        out.push([!!o && o.passive.has('Gi0/2'), `${r}: Gi0/2 (LAN) como passive-interface`]);
         const c = (net.D[r].cfg.ifs['Se0/0/0'] || {}).cost;
         out.push([c >= 10 && c < 20, `${r}: Se0/0/0 con ip ospf cost entre 10 y 19 (propuesto 15; por defecto 6476)`]);
       }

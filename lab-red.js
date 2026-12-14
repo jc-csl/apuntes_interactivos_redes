@@ -3958,6 +3958,7 @@ function mount(el, id) {
   // título dentro del laboratorio (también con la terminal ampliada): tema de la página y laboratorio del enunciado
   const sec = el.closest('section'), kick = sec && sec.querySelector('.lab-intro .kicker'), h2 = sec && sec.querySelector('.lab-intro h2');
   const tema = document.title.split(' · ')[0].replace(/^Laboratorios /, ''), labN = kick ? kick.textContent.replace(/^Reto \d+ · /, '') : '';
+  if (kick && !kick.textContent.includes(tema)) kick.textContent = tema + ' · ' + kick.textContent; // también en la cabecera del enunciado, lo primero que se ve
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
       <section class="lr-card lr-net"><h3>${esc(tema)}${labN ? ' · ' + esc(labN) : ''}${h2 ? `<small>${esc(h2.textContent)}</small>` : ''}</h3><div class="lab-topo"></div>

@@ -506,4 +506,35 @@ console.log('reto 1: OK');
     assert.ok(bad.includes(t), t + '\n' + bad.join('\n'));
   assert.ok(bad.some(t => /^PC4: IP estática/.test(t)));
 }
+// VTP: los client del mismo dominio y contraseña aprenden las VLAN del server por los troncales; en client no se crean VLAN
+{ const L = LABS.vlanvtp, S = L.sol, has = (n, d, v) => n.D[d].cfg.vlans.has(v);
+  const ok = build(L, S);
+  assert.ok([10, 20, 30, 99].every(v => has(ok, 'S2', v) && has(ok, 'S3', v)) && ok.D.S3.cfg.vlanNames[30] === 'INVITADOS');
+  assert.strictEqual(ok.D.S2.vtpRev, ok.D.S1.vtpRev);
+  const sh = (n, d, c) => runShow(n, L, d, c, S[d]);
+  assert.match(sh(ok, 'S2', 'sh vtp st'), /VTP Operating Mode +: Client[\s\S]*Configuration Revision +: 8/);
+  assert.match(sh(ok, 'S1', 'show vtp status'), /VTP Domain Name +: ASIR/);
+  assert.match(sh(ok, 'S2', 'show running-config'), /vtp domain ASIR\nvtp mode client\nvtp password cisco/);
+  const otro = build(L, { ...S, S3: S.S3.replace('vtp domain ASIR', 'vtp domain asir') });
+  assert.ok(!has(otro, 'S3', 30) && !otro.ping('PC3', 'PC1').ok, 'dominio distinto (mayúsculas): no aprende las VLAN');
+  assert.ok(!has(build(L, { ...S, S2: S.S2.replace('vtp password cisco', 'vtp password otra') }), 'S2', 10), 'contraseña distinta: no aprende');
+  assert.ok(!has(build(L, { ...S, S3: S.S3.replace('vtp mode client', 'vtp mode transparent') }), 'S3', 30), 'transparent no aprende');
+  assert.ok(!has(build(L, { ...S, S2: S.S2.replace(' switchport mode trunk', ' switchport mode access').replace(/\n switchport nonegotiate/g, '') }), 'S2', 10), 'sin troncal no llega VTP');
+  // terminal: abreviaturas de vtp y vlan rechazada en modo client
+  const st = { text: '', mode: 'priv' }, run = l => cliLine(L, 'S2', st, l, () => build(L, {}));
+  for (const l of ['conf t', 'vtp mo cl', 'vtp dom ASIR', 'vtp pass cisco']) assert.ok(!run(l).some(x => x[1] === 'err'), l);
+  assert.ok(run('vlan 50').some(x => x[1] === 'err'), 'vlan en modo client: rechazado');
+  assert.deepStrictEqual(parse('vtp mode client\nvtp domain ASIR').vtp, { mode: 'client', domain: 'ASIR', password: '', version: 1 });
+  // reto con VTP: empieza con sus fallos y la solución lo arregla
+  const R = LABS.vlanreto2, bad = R.checks(build(R, R.start)).filter(c => !c[0]).map(c => c[1]);
+  for (const re of [/^S3: VTP client del dominio ASIR.*dominio «asir»/, /^Troncal S1–S2: S1 Gi0\/2 y S2 Gi0\/1 en modo trunk/, /^Troncal S1–S3: solo VLAN 10,20,30,99/, /^R1: Gi0\/0\.20 .*192\.168\.21\.1/])
+    assert.ok(bad.some(t => re.test(t)), re + '\n' + bad.join('\n'));
+}
+// VLAN 1: sin VLAN todos están en la VLAN 1 y PC1 llega a PC3; VLAN 4: sin la VLAN 30 en S2 (de paso) no hay ping desde PC4
+{ assert.ok(build(LABS.vlan1sw, {}).ping('PC1', 'PC3').ok && !build(LABS.vlan1sw, LABS.vlan1sw.sol).ping('PC1', 'PC3').ok);
+  const L = LABS.vlan3sw;
+  assert.ok(build(L, L.sol).ping('PC4', 'PC1').ok);
+  assert.ok(!build(L, { ...L.sol, S2: L.sol.S2.replace('vlan 30\n name INVITADOS\n', '') }).ping('PC4', 'PC1').ok, 'sin la VLAN 30 en S2 no pasa');
+  assert.ok(build(L, L.sol).ping('PC1', 'PC3').go.path.join(' ') === 'PC1 S2 S3 PC3');
+}
 console.log('vlan: OK');

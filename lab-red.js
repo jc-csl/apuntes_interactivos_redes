@@ -48,7 +48,8 @@ const passOk = (o, p) => !!o && (o.pass === p || (!!o.hash && hash5(p) === o.has
 function newCfg() {
   return { ipRouting: false, vlans: new Set([1]), vlanNames: {}, ifs: {}, rip: null, ospf: null, statics: [], shows: [], warn: [],
     hostname: null, domain: null, rsa: 0, sshVer: null, users: {}, enable: null, encrypt: false, banner: null, lines: {},
-    acls: {}, nat: { rules: [], pools: {} }, dhcp: { excl: [], pools: {} }, stp: { mode: 'pvst', prio: {} } };
+    acls: {}, nat: { rules: [], pools: {} }, dhcp: { excl: [], pools: {} }, stp: { mode: 'pvst', prio: {} },
+    vtp: { mode: 'server', domain: '', password: '', version: 1 } };
 }
 function iface(cfg, name) {
   return cfg.ifs[name] || (cfg.ifs[name] = { name, ip: null, len: null, shut: null, noSw: false, mode: null, vlan: 1, cost: null, bw: null, encap: false, allowed: null,
@@ -198,7 +199,19 @@ function parse(text) {
       const net = netOf(t[3], len);
       cfg.statics = cfg.statics.filter(r => !(r.net === net && r.len === len)); ctx = 'g'; return true;
     }
+    // VTP: modo, dominio, contraseña y versión (en client no se pueden crear VLAN: las recibe del server)
+    if (is(t[0], 'vtp', 3) || (t[0] === 'no' && is(t[1], 'vtp', 3))) {
+      const no = t[0] === 'no', w = no ? t.slice(1) : t, W = no ? T.slice(1) : T;
+      const mode = is(w[1], 'mode', 2) && (no ? 'server' : ['server', 'client', 'transparent'].find(x => is(w[2], x, 2)));
+      if (mode) cfg.vtp.mode = mode;
+      else if (is(w[1], 'domain', 2) && W[2] && !no) cfg.vtp.domain = W[2];
+      else if (is(w[1], 'password', 2) && (no || W[2])) cfg.vtp.password = no ? '' : W[2];
+      else if (is(w[1], 'version', 2) && (no || /^[12]$/.test(w[2]))) cfg.vtp.version = no ? 1 : +w[2];
+      else return false;
+      ctx = 'g'; return true;
+    }
     if (is(t[0], 'vlan', 2) && t[1] && /^[\d,\s-]+$/.test(t.slice(1).join(''))) {
+      if (cfg.vtp.mode === 'client') { cfg.warn.push('VTP VLAN configuration not allowed when device is in CLIENT mode. (antes: vtp mode server o transparent)'); ctx = 'g'; return true; }
       curV = [];
       for (const part of t.slice(1).join('').split(',')) {
         const [a, b] = part.split('-').map(Number);
@@ -633,6 +646,23 @@ function build(lab, texts) {
   const dtpEnd = (dev, port) => autoTrunk(dev, port) || desir(dev, port);
   const trunks = lab.links.filter(([a, pa, b, pb]) => swKind(a) && swKind(b)
     && ((wantsTrunk(a, pa) && wantsTrunk(b, pb)) || (asks(a, pa) && (wantsTrunk(b, pb) || dtpEnd(b, pb))) || (asks(b, pb) && (wantsTrunk(a, pa) || dtpEnd(a, pa)))));
+  // VTP: por los troncales, los switches server y client del mismo dominio y contraseña comparten las VLAN de los server
+  // (un transparent no las toma, pero las deja pasar). shortcut: sin número de revisión real; con varios server se unen sus VLAN
+  const vtpOf = n => D[n].cfg.vtp, seen = new Set();
+  for (const s0 of Object.keys(D).filter(swKind)) {
+    if (seen.has(s0)) continue;
+    const comp = [s0]; seen.add(s0);
+    for (let k = 0; k < comp.length; k++) for (const [a, , b] of trunks) { const y = a === comp[k] ? b : b === comp[k] ? a : null; if (y && !seen.has(y)) { seen.add(y); comp.push(y); } }
+    const groups = {};
+    for (const n of comp) { const v = vtpOf(n); if (v.mode !== 'transparent' && v.domain) (groups[v.domain + '|' + v.password] = groups[v.domain + '|' + v.password] || []).push(n); }
+    for (const g of Object.values(groups)) {
+      const srv = g.filter(n => vtpOf(n).mode === 'server');
+      if (!srv.length) continue;
+      const vl = new Set(srv.flatMap(n => [...D[n].cfg.vlans])), names = Object.assign({}, ...srv.map(n => D[n].cfg.vlanNames));
+      const rev = Math.max(...srv.map(n => D[n].cfg.vlans.size - 1 + Object.keys(D[n].cfg.vlanNames).length));
+      for (const n of g) { D[n].cfg.vlans = new Set(vl); D[n].cfg.vlanNames = Object.assign({}, names); D[n].vtpRev = rev; }
+    }
+  }
   const isTrunk = (dev, port) => wantsTrunk(dev, port) || trunks.some(([a, pa, b, pb]) => (a === dev && pa === port) || (b === dev && pb === port));
   const nativeOf = (dev, port) => portIf(dev, port).native || 1;
   const carries = (dev, port, v) => { const i = portIf(dev, port); return D[dev].cfg.vlans.has(v) && (!i.allowed || i.allowed.has(v)); };
@@ -1129,7 +1159,7 @@ function showOspfNb(net, dev) {
 }
 
 /* ---------- comandos show que escribe el alumno ---------- */
-const SHOWS = 'show ip route [rip|ospf|static|connected] · show ip interface brief · show interfaces [X] · show controllers serial X · show ip protocols · show ip ospf [neighbor | interface brief] · show ip rip database · show access-lists · show ip nat translations | statistics · show ip dhcp pool | binding · show ip ssh · show crypto key mypubkey rsa · show vlan brief · show interfaces trunk · show interfaces X switchport · show spanning-tree [vlan N] · show etherchannel summary · show port-security · show standby brief · show cdp neighbors · show users · show version · show clock · show running-config';
+const SHOWS = 'show ip route [rip|ospf|static|connected] · show ip interface brief · show interfaces [X] · show controllers serial X · show ip protocols · show ip ospf [neighbor | interface brief] · show ip rip database · show access-lists · show ip nat translations | statistics · show ip dhcp pool | binding · show ip ssh · show crypto key mypubkey rsa · show vlan brief · show vtp status · show interfaces trunk · show interfaces X switchport · show spanning-tree [vlan N] · show etherchannel summary · show port-security · show standby brief · show cdp neighbors · show users · show version · show clock · show running-config';
 const byIf = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 function portsOf(lab, dev) {
   const ps = new Set();
@@ -1236,6 +1266,10 @@ function runningConfig(lab, dev, text, plain) {
   if (sw && c.ipRouting) add('ip routing');
   if (c.sshVer) add('ip ssh version ' + c.sshVer);
   (c.extra || []).forEach(l => add(l));
+  // VTP: IOS lo guarda en vlan.dat; aquí se muestra para poder revisarlo (y la pista lo usa)
+  if (sw && c.vtp.domain) add('vtp domain ' + c.vtp.domain);
+  if (sw && (c.vtp.mode !== 'server' || (plain && c.vtp.domain))) add('vtp mode ' + c.vtp.mode);
+  if (sw && c.vtp.password) add('vtp password ' + c.vtp.password);
   if (sw) { add('spanning-tree mode ' + c.stp.mode); Object.entries(c.stp.prio).forEach(([v, p]) => add(`spanning-tree vlan ${v} ${plain && c.stp.how ? c.stp.how[v] : 'priority ' + p}`)); }
   if (sw) [...c.vlans].filter(v => v !== 1).sort((a, b) => a - b).forEach(v => { sep(); add('vlan ' + v); if (c.vlanNames[v]) add(' name ' + c.vlanNames[v]); }); // como el laboratorio VLAN (VTP transparente)
   const order = n => n.replace(/\d+/g, d => d.padStart(4, '0'));
@@ -1410,6 +1444,7 @@ function runShow1(net, lab, dev, line, text) {
   const w = line.trim().toLowerCase().split(/\s+/).slice(1), k = (i, word, min) => is(w[i], word, min);
   if (k(0, 'running-config', 3) || k(0, 'startup-config', 3)) return runningConfig(lab, dev, text);
   if (k(0, 'vlan', 2)) return showVlan(net, lab, dev);
+  if (k(0, 'vtp', 3)) return k(1, 'status', 2) ? showVtp(net, dev) : k(1, 'password', 2) ? (net.D[dev].cfg.vtp.password ? 'VTP Password: ' + net.D[dev].cfg.vtp.password : 'The VTP password is not configured.') : '% Incomplete command.';
   if (k(0, 'interfaces', 2) && k(1, 'trunk', 2)) return showTrunk(net, dev);
   if (k(0, 'interfaces', 2) && w.length > 2 && k(w.length - 1, 'switchport', 2)) { const n = normIf(w.slice(1, -1).join('')); return n ? showSwitchport(net, dev, n) : '% Interfaz no válida'; }
   if (k(0, 'interfaces', 2)) { const n = w[1] && (normIf(w.slice(1).join('')) || null); if (w[1] && !n) return '% Interfaz no válida'; return showIf(net, lab, dev, n); }
@@ -1433,6 +1468,18 @@ function runShow1(net, lab, dev, line, text) {
     if (!w[2]) return showOspf(net, dev);
   }
   return `% El simulador no muestra «show ${w.join(' ')}».\n  Disponibles: ${SHOWS}`;
+}
+
+/* show vtp status: dominio, modo, VLAN existentes (con las 1002-1005) y revisión */
+function showVtp(net, dev) {
+  const d = net.D[dev];
+  if (d.type !== 'switch' && d.type !== 'mls') return '% Invalid input detected: show vtp es un comando de switch';
+  const v = d.cfg.vtp, rev = v.mode === 'transparent' ? 0 : d.vtpRev !== undefined ? d.vtpRev : d.cfg.vlans.size - 1 + Object.keys(d.cfg.vlanNames).length;
+  return ['VTP Version capable             : 1 to 2', `VTP version running             : ${v.version}`, `VTP Domain Name                 : ${v.domain}`,
+    'VTP Pruning Mode                : Disabled', 'VTP Traps Generation            : Disabled', `Device ID                       : ${d.mac}`,
+    'Configuration last modified by 0.0.0.0 at 3-1-93 00:00:00', '', 'Feature VLAN :', '--------------',
+    `VTP Operating Mode                : ${v.mode[0].toUpperCase() + v.mode.slice(1)}`, 'Maximum VLANs supported locally   : 255',
+    `Number of existing VLANs          : ${d.cfg.vlans.size + 4}`, `Configuration Revision            : ${rev}`].join('\n');
 }
 
 /* show spanning-tree [vlan N]: raíz, coste, puerto raíz y papel de cada puerto conectado (Root, Desg, Altn = bloqueado) */
@@ -1733,6 +1780,48 @@ const VLAN_VERIFY = [
 const VLAN_PING = { t: 'Comprueba con ping', m: /^Ping/, d: 'Desde el panel de arriba (o con ping en el router): la misma VLAN cruza el troncal y entre VLAN el paquete sube a R1 y vuelve a bajar por el mismo cable. Si falla, el motivo dice dónde se pierde.', hint: '! En R1 (modo privilegiado):\nping 192.168.10.12\nping 192.168.20.12\n! Si falla: show interfaces trunk en S1 y S2, show vlan brief y show ip interface brief en R1' };
 const vlanPings = net => [pingChk(net, 'PC1', 'PC3', 'VLAN 10 a través del troncal'), pingChk(net, 'PC2', 'PC4', 'VLAN 20 a través del troncal'), pingChk(net, 'PC1', 'PC4', 'entre VLAN, pasando por R1'), pingChk(net, 'PC3', 'PC2', 'entre VLAN, pasando por R1')];
 const TRK = cmd => new RegExp(`^(?:S1: interface GigabitEthernet0/2|S2: interface GigabitEthernet0/1) > ${cmd}`);
+/* ---- más laboratorios de VLAN: VLAN con nombre, puertos access, troncales y router-on-a-stick ---- */
+const swBase = (vl, ports) => vl.map(([v, n]) => `vlan ${v}\n name ${n}`).join('\n') + (ports ? (vl.length ? '\n' : '') + ports : '');
+const acc = (ifs, v) => `interface ${ifs}\n switchport mode access\n switchport access vlan ${v}`;
+const V4 = [[10, 'VENTAS'], [20, 'ADMIN'], [30, 'INVITADOS'], [99, 'NATIVA']];
+const trunkS = (p, nat, allow, noneg) => `interface ${p}\n switchport mode trunk` + (nat ? '\n switchport trunk native vlan ' + nat : '') + (allow ? '\n switchport trunk allowed vlan ' + allow : '') + (noneg ? '\n switchport nonegotiate' : '');
+const roas = vs => 'interface gi0/0\n no shutdown' + vs.map(v => `\ninterface gi0/0.${v}\n encapsulation dot1Q ${v}\n ip address 192.168.${v}.1 255.255.255.0`).join('');
+// comprobaciones de un troncal (los extremos que son switch): modo trunk, trunking, nativa, VLAN permitidas y nonegotiate
+function trunkChks(net, [a, pa, b, pb], o = {}) {
+  const T = `Troncal ${a}–${b}: `, E = [[a, pa], [b, pb]].filter(([d]) => net.D[d].type !== 'router'), I = (d, n) => ifc(net, d, n);
+  const bad = f => E.find(([d, n]) => !f(I(d, n))), both = E.map(([d, n]) => `${d} ${n}`).join(' y '), out = [];
+  const m = bad(i => i.mode === 'trunk');
+  out.push([!m, T + both + ' en modo trunk' + now(!m, m && `${m[0]} ${m[1]} en ${modeTxt(I(...m))}`)]);
+  if (E.length === 2) out.push([trk(net, a, pa), T + 'el enlace funciona como troncal (trunking)']);
+  if (o.nat) { const x = bad(i => (i.native || 1) === o.nat); out.push([!x, T + `nativa ${o.nat} en ` + both + now(!x, x && `${x[0]} ${x[1]} con nativa ${I(...x).native || 1}`)]); }
+  if (o.allow) { const x = bad(i => !!i.allowed && i.allowed.size === o.allow.length && o.allow.every(v => i.allowed.has(v))); out.push([!x, T + `solo VLAN ${o.allow.join(',')} en ` + both + now(!x, x && `${x[0]} ${x[1]}: ${vlist(I(...x).allowed)}`)]); }
+  if (o.noneg) { const x = bad(i => !!i.noneg); out.push([!x, T + 'switchport nonegotiate en ' + both + ' (sin DTP)']); }
+  return out;
+}
+const VTP_CFG = mode => `vtp mode ${mode}\nvtp domain ASIR\nvtp password cisco`;
+const vtpChk = (net, d, mode) => { const v = net.D[d].cfg.vtp, ok = v.mode === mode && v.domain === 'ASIR' && v.password === 'cisco';
+  return [ok, `${d}: VTP ${mode} del dominio ASIR con contraseña cisco` + now(ok, `${v.mode}, dominio «${v.domain}»${v.password ? '' : ', sin contraseña'}`)]; };
+const accChk = (net, d, ps) => { const ok = ps.every(([p, v]) => { const i = ifc(net, d, p); return i.mode === 'access' && i.vlan === v; }); return [ok, `${d}: puertos access ${ps.map(([p, v]) => `${p} → VLAN ${v}`).join(', ')}`]; };
+const vlanChk = (net, d, vl) => { const c = net.D[d].cfg, ok = vl.every(([v, n]) => c.vlans.has(v) && c.vlanNames[v] === n); return [ok, `${d}: VLAN ${vl.map(([v, n]) => `${v} (${n})`).join(', ')}`]; };
+const learned = (net, d, vs) => { const c = net.D[d].cfg, ok = vs.every(v => c.vlans.has(v)); return [ok, `${d}: tiene las VLAN ${vs.join(', ')} aprendidas por VTP` + now(ok, 'solo ' + [...c.vlans].sort((x, y) => x - y).join(', '))]; };
+// topología en estrella de los laboratorios con VTP (como el examen): R1 – S1 – S2 / S3
+const STAR = {
+  devices: () => ({ R1: { type: 'router', x: 500, y: 60 }, S1: { type: 'switch', x: 500, y: 250 }, S2: { type: 'switch', x: 250, y: 420 }, S3: { type: 'switch', x: 750, y: 420 } }),
+  links: [['S1', 'Gi0/1', 'R1', 'Gi0/0'], ['S1', 'Gi0/2', 'S2', 'Gi0/1'], ['S1', 'Fa0/24', 'S3', 'Gi0/1']],
+  pcs: { PC1: ['S2', 'Fa0/1', '192.168.10.11', 120], PC2: ['S2', 'Fa0/2', '192.168.20.11', 380], PC3: ['S3', 'Fa0/1', '192.168.10.12', 620], PC4: ['S3', 'Fa0/2', '192.168.30.11', 880] },
+  labels: [[700, 150, 'troncal · S1 Gi0/1 ↔ R1 Gi0/0 (.10 .20 .30)'], [220, 340, 'troncal · S1 Gi0/2 ↔ S2 Gi0/1'], [780, 340, 'troncal · S1 Fa0/24 ↔ S3 Gi0/1'],
+    [120, 545, 'Fa0/1 · VLAN 10'], [380, 545, 'Fa0/2 · VLAN 20'], [620, 545, 'Fa0/1 · VLAN 10'], [880, 545, 'Fa0/2 · VLAN 30']]
+};
+const starHosts = withIp => Object.fromEntries(Object.entries(STAR.pcs).map(([n, [s, p, ip, x]]) => [n, Object.assign({ kind: 'pc', x, y: 600, at: [s, p] }, withIp ? { ip, gw: ip.replace(/\d+$/, '1') } : {})]));
+const STAR_PCTXT = Object.fromEntries(Object.entries(STAR.pcs).map(([n, [, , ip]]) => [n, `ip ${ip} 255.255.255.0\ngateway ${ip.replace(/\d+$/, '1')}`]));
+const STAR_TR = '10,20,30,99', STAR_A = [10, 20, 30, 99];
+const STAR_SOL = {
+  S1: VTP_CFG('server') + '\n' + swBase(V4) + '\n' + trunkS('gi0/2', 99, STAR_TR, true) + '\n' + trunkS('fa0/24', 99, STAR_TR, true) + '\n' + trunkS('gi0/1', null, '10,20,30'),
+  S2: VTP_CFG('client') + '\n' + acc('fa0/1', 10) + '\n' + acc('fa0/2', 20) + '\n' + trunkS('gi0/1', 99, STAR_TR, true),
+  S3: VTP_CFG('client') + '\n' + acc('fa0/1', 10) + '\n' + acc('fa0/2', 30) + '\n' + trunkS('gi0/1', 99, STAR_TR, true),
+  R1: roas([10, 20, 30])
+};
+const starPings = net => [pingChk(net, 'PC1', 'PC3', 'VLAN 10 de S2 a S3, pasando por S1'), pingChk(net, 'PC1', 'PC2', 'entre VLAN, por R1'), pingChk(net, 'PC4', 'PC1', 'VLAN 30 → VLAN 10'), pingChk(net, 'PC2', 'PC4', 'VLAN 20 → VLAN 30')];
 
 const LABS = {
   rip: Object.assign({}, TRI, {
@@ -2255,6 +2344,127 @@ const LABS = {
         ...vlanPings(net)
       ];
     }
+  },
+  // VLAN 1: un switch y dos VLAN; los cuatro PC en la misma red IP, pero VENTAS y ADMIN quedan aisladas
+  vlan1sw: {
+    devices: { S1: { type: 'switch', x: 500, y: 200, base: swBase([[10, 'VENTAS'], [20, 'ADMIN']], acc('range fa0/1 - 2', 10) + '\n' + acc('range fa0/3 - 4', 20)) } },
+    hosts: Object.fromEntries([1, 2, 3, 4].map(k => ['PC' + k, { kind: 'pc', x: 140 + (k - 1) * 240, y: 420, ip: '192.168.1.1' + k, gw: '192.168.1.1', at: ['S1', 'Fa0/' + k] }])),
+    links: [],
+    labels: [[230, 195, 'Fa0/1–2 · VLAN 10 VENTAS'], [790, 195, 'Fa0/3–4 · VLAN 20 ADMIN'], [500, 80, 'los cuatro PC en la misma red: 192.168.1.0/24']],
+    traces: [['PC1', 'PC2'], ['PC3', 'PC4']],
+    sol: {},
+    missions: [
+      { t: 'Crea las VLAN 10 y 20', m: /^S1: VLAN/, k: kx('S1', 'vlan \\d+'), d: 'vlan 10 con el nombre VENTAS y vlan 20 con el nombre ADMIN. Comprueba con show vlan brief: aún no tienen puertos.' },
+      { t: 'Asigna los puertos a su VLAN', m: /^S1: puertos access/, k: kx('S1', 'interface .* > switchport (?:mode|access)'), d: 'Fa0/1 y Fa0/2 a la VLAN 10; Fa0/3 y Fa0/4 a la VLAN 20: switchport mode access y switchport access vlan N. Con interface range fa0/1 - 2 configuras los dos de una vez.' },
+      { t: 'Comprueba el aislamiento', m: /^Ping/, d: 'Ping de PC1 a PC2 (misma VLAN) y de PC1 a PC3. Antes de crear las VLAN, PC1 llega a PC3; ahora no: están en la misma red IP, pero en otro dominio de broadcast.', hint: '! Sin VLAN todo está en la VLAN 1 y PC1 llega a PC3\n! Con VLAN, el switch no pasa tramas de la 10 a la 20' }
+    ],
+    verify: [['S1', 'show vlan brief', net => ifc(net, 'S1', 'Fa0/2').vlan === 10 && ifc(net, 'S1', 'Fa0/4').vlan === 20, 'Fa0/1 y Fa0/2 en VENTAS (10); Fa0/3 y Fa0/4 en ADMIN (20)']],
+    checks: net => [pingChk(net, 'PC1', 'PC2', 'VLAN 10'), pingChk(net, 'PC3', 'PC4', 'VLAN 20'),
+      [!net.ping('PC1', 'PC3').ok && !net.ping('PC2', 'PC4').ok, 'Ping PC1 → PC3 y PC2 → PC4 fallan: misma red IP, pero VLAN distintas']]
+  },
+  // VLAN 2: dos switches con un troncal y sin router; la misma VLAN cruza el troncal, entre VLAN no hay comunicación
+  vlan2sw: {
+    devices: { S1: { type: 'switch', x: 320, y: 280, base: swBase([[10, 'VENTAS'], [20, 'ADMIN']], acc('fa0/1', 10) + '\n' + acc('fa0/2', 20)) },
+      S2: { type: 'switch', x: 740, y: 280, base: swBase([[10, 'VENTAS'], [20, 'ADMIN']], acc('fa0/1', 10) + '\n' + acc('fa0/2', 20)) } },
+    hosts: vlanHosts(true),
+    links: [['S1', 'Gi0/1', 'S2', 'Gi0/1']],
+    labels: [[530, 245, 'troncal 802.1Q · S1 Gi0/1 ↔ S2 Gi0/1']].concat(VLAN_LABELS.slice(2)),
+    traces: [['PC1', 'PC3']],
+    sol: { S1: trunkS('gi0/1', null, '10,20'), S2: trunkS('gi0/1', null, '10,20') },
+    missions: [
+      { t: 'Crea las VLAN 10 y 20 en S1 y S2', m: /^S\d: VLAN/, k: kx('S1|S2', 'vlan \\d+'), d: 'Cada switch tiene su propia lista de VLAN: créalas en los dos, con su nombre (10 VENTAS, 20 ADMIN).' },
+      { t: 'Puertos de acceso', m: /^S\d: puertos access/, k: kx('S1|S2', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'Fa0/1 (PC1 y PC3) en la VLAN 10 y Fa0/2 (PC2 y PC4) en la VLAN 20.' },
+      { t: 'Troncal entre S1 y S2', m: /^Troncal S1–S2: (S1|el enlace)/, k: kx('S1|S2', 'interface GigabitEthernet0/1 > switchport mode'), d: 'Gi0/1 de los dos switches en modo trunk: por un solo cable viajan las dos VLAN, cada trama con su etiqueta 802.1Q.' },
+      { t: 'Solo las VLAN 10 y 20 por el troncal', m: /^Troncal S1–S2: solo/, k: kx('S1|S2', 'interface GigabitEthernet0/1 > switchport trunk allowed'), d: 'switchport trunk allowed vlan 10,20 en los dos extremos.' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'PC1 → PC3 y PC2 → PC4 cruzan el troncal. PC1 → PC4 falla: sin router no hay comunicación entre VLAN (lo arreglarás en el laboratorio 3).', hint: '! show interfaces trunk en S1: Gi0/1 trunking, VLAN 10,20' }
+    ],
+    verify: [['S1', 'show interfaces trunk', net => trk(net, 'S1', 'Gi0/1') && vlist(ifc(net, 'S1', 'Gi0/1').allowed) === '10,20', 'Gi0/1 en trunking con las VLAN 10,20'], ['S2', 'show vlan brief', net => ifc(net, 'S2', 'Fa0/1').vlan === 10 && ifc(net, 'S2', 'Fa0/2').vlan === 20, 'Fa0/1 en VENTAS y Fa0/2 en ADMIN']],
+    checks: net => [...trunkChks(net, ['S1', 'Gi0/1', 'S2', 'Gi0/1'], { allow: [10, 20] }), pingChk(net, 'PC1', 'PC3', 'VLAN 10 por el troncal'), pingChk(net, 'PC2', 'PC4', 'VLAN 20 por el troncal')]
+  },
+  // VLAN 4: tres switches en cadena y router-on-a-stick; S1 y S2 llevan VLAN de paso sin puertos en ellas
+  vlan3sw: {
+    devices: { R1: { type: 'router', x: 220, y: 70 }, S1: { type: 'switch', x: 220, y: 280, base: swBase(V4) },
+      S2: { type: 'switch', x: 560, y: 280, base: swBase(V4, acc('fa0/1', 10) + '\n' + acc('fa0/2', 20)) },
+      S3: { type: 'switch', x: 900, y: 280, base: swBase(V4, acc('fa0/1', 10) + '\n' + acc('fa0/2', 30)) } },
+    hosts: Object.fromEntries([['PC1', 'S2', 'Fa0/1', '192.168.10.11', 470], ['PC2', 'S2', 'Fa0/2', '192.168.20.11', 650], ['PC3', 'S3', 'Fa0/1', '192.168.10.12', 810], ['PC4', 'S3', 'Fa0/2', '192.168.30.11', 990]]
+      .map(([n, sw, p, ip, x]) => [n, { kind: 'pc', x, y: 470, ip, gw: ip.replace(/\d+$/, '1'), at: [sw, p] }])),
+    links: [['S1', 'Gi0/1', 'R1', 'Gi0/0'], ['S1', 'Gi0/2', 'S2', 'Gi0/1'], ['S2', 'Gi0/2', 'S3', 'Gi0/1']],
+    labels: [[360, 175, 'troncal · S1 Gi0/1 ↔ R1 Gi0/0'], [390, 245, 'troncal · S1 Gi0/2 ↔ S2 Gi0/1'], [730, 245, 'troncal · S2 Gi0/2 ↔ S3 Gi0/1'],
+      [470, 430, 'Fa0/1 · VLAN 10'], [650, 430, 'Fa0/2 · VLAN 20'], [810, 430, 'Fa0/1 · VLAN 10'], [990, 430, 'Fa0/2 · VLAN 30']],
+    traces: [['PC4', 'PC1'], ['PC1', 'PC3']],
+    sol: { S1: trunkS('gi0/2', 99, STAR_TR, true) + '\n' + trunkS('gi0/1', null, '10,20,30'), S2: trunkS('gi0/1', 99, STAR_TR, true) + '\n' + trunkS('gi0/2', 99, STAR_TR, true),
+      S3: trunkS('gi0/1', 99, STAR_TR, true), R1: roas([10, 20, 30]) },
+    missions: [
+      { t: 'Crea las VLAN en los tres switches', m: /^S\d: VLAN/, k: kx('S\\d', 'vlan \\d+'), d: '10 VENTAS, 20 ADMIN, 30 INVITADOS y 99 NATIVA en S1, S2 y S3. También en S1, que no tiene PC, y la 30 en S2, que no tiene puertos en ella: un switch solo pasa por sus troncales las VLAN que tiene creadas.' },
+      { t: 'Puertos de acceso', m: /^S\d: puertos access/, k: kx('S\\d', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'S2: Fa0/1 en la 10 y Fa0/2 en la 20. S3: Fa0/1 en la 10 y Fa0/2 en la 30.' },
+      { t: 'Troncales S1–S2 y S2–S3, sin DTP', m: /^Troncal S\d–S\d: (S\d|el enlace|switchport nonegotiate)/, k: /^S\d: interface GigabitEthernet0\/[12] > switchport (?:mode|nonegotiate)/, d: 'Modo trunk en los cuatro extremos y switchport nonegotiate: el troncal queda fijo y el puerto no envía tramas DTP.' },
+      { t: 'Nativa 99 y VLAN permitidas', m: /^Troncal S\d–S\d: (nativa|solo)/, k: /^S\d: interface GigabitEthernet0\/[12] > switchport trunk/, d: 'En los troncales entre switches: nativa 99 en los dos extremos y solo las VLAN 10, 20, 30 y 99.' },
+      { t: 'Troncal hacia R1 y subinterfaces', m: /^(Troncal S1–R1|R1: )/, k: /^(?:S1: interface GigabitEthernet0\/1 > switchport|R1: interface)/, d: 'S1 Gi0/1 en modo trunk con las VLAN 10, 20 y 30. R1: Gi0/0 con no shutdown y una subinterfaz por VLAN (.10, .20 y .30) con su dot1Q y la IP .1.' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'PC1 → PC3 (VLAN 10) cruza S2 y S3 sin subir al router. PC4 → PC1 (de la 30 a la 10) sube por los dos troncales hasta R1 y vuelve.', hint: '! Si la VLAN 30 falla: show vlan brief en S2 y en S1 (¿existe la 30?) y show interfaces trunk' }
+    ],
+    verify: [['S2', 'show vlan brief', net => STAR_A.every(v => net.D.S2.cfg.vlans.has(v)), 'las VLAN 10, 20, 30 y 99 (la 30 sin puertos)'],
+      ['S2', 'show interfaces trunk', net => trk(net, 'S2', 'Gi0/1') && trk(net, 'S2', 'Gi0/2') && ifc(net, 'S2', 'Gi0/2').native === 99, 'Gi0/1 y Gi0/2 en trunking, nativa 99, VLAN 10,20,30,99'],
+      ['R1', 'show ip interface brief', net => [10, 20, 30].every(v => net.D.R1.l3.some(i => i.name === 'Gi0/0.' + v)), 'Gi0/0.10, .20 y .30 up / up']],
+    checks: net => [...trunkChks(net, ['S1', 'Gi0/2', 'S2', 'Gi0/1'], { nat: 99, allow: STAR_A, noneg: true }), ...trunkChks(net, ['S2', 'Gi0/2', 'S3', 'Gi0/1'], { nat: 99, allow: STAR_A, noneg: true }),
+      ...trunkChks(net, ['S1', 'Gi0/1', 'R1', 'Gi0/0'], { allow: [10, 20, 30] }), [ifc(net, 'R1', 'Gi0/0').shut === false, 'R1: Gi0/0 con no shutdown'],
+      ...[10, 20, 30].map(v => [subOk(net, v), `R1: Gi0/0.${v} con encapsulation dot1Q ${v} e IP 192.168.${v}.1/24`]),
+      pingChk(net, 'PC1', 'PC3', 'VLAN 10, de S2 a S3'), pingChk(net, 'PC4', 'PC1', 'VLAN 30 → VLAN 10'), pingChk(net, 'PC2', 'PC4', 'VLAN 20 → VLAN 30'), pingChk(net, 'PC4', 'PC3', 'VLAN 30 → VLAN 10, en el mismo switch')]
+  },
+  // VLAN 5: VTP en estrella (como el examen): las VLAN se crean solo en S1 (server) y S2 y S3 (client) las aprenden por los troncales
+  vlanvtp: {
+    devices: STAR.devices(),
+    hosts: starHosts(true),
+    links: STAR.links,
+    labels: STAR.labels.concat([[215, 250, 'VTP dominio ASIR · S1 server · S2 y S3 client']]),
+    traces: [['PC4', 'PC1'], ['PC1', 'PC3']],
+    sol: STAR_SOL,
+    missions: [
+      { t: 'S1: VTP server y las VLAN', m: /^S1: (VTP|VLAN)/, k: kx('S1', 'vtp ', 'vlan \\d+'), d: 'S1 es el VTP server del dominio ASIR (contraseña cisco): vtp mode server, vtp domain ASIR y vtp password cisco. Crea aquí, y solo aquí, las VLAN 10 VENTAS, 20 ADMIN, 30 INVITADOS y 99 NATIVA.' },
+      { t: 'S2 y S3: VTP client', m: /^S[23]: VTP/, k: kx('S2|S3', 'vtp '), d: 'vtp mode client con el mismo dominio y la misma contraseña. En modo client, vlan N da error: las VLAN llegan de S1.' },
+      { t: 'Troncales S1–S2 y S1–S3', m: /^Troncal S\d–S\d/, k: /^(?:S1: interface (?:GigabitEthernet0\/2|FastEthernet0\/24)|S[23]: interface GigabitEthernet0\/1) > switchport (?:mode|trunk|nonegotiate)/, d: 'VTP solo viaja por troncales. Modo trunk manual con switchport nonegotiate, nativa 99 y solo las VLAN 10, 20, 30 y 99, en los dos extremos.' },
+      { t: 'Comprueba que S2 y S3 tienen las VLAN', m: /^S[23]: tiene las VLAN/, d: 'Con los troncales activos, show vlan brief en S2 y S3 muestra las VLAN de S1, y show vtp status la misma revisión.', hint: 'S2# show vtp status\nS2# show vlan brief' },
+      { t: 'Puertos de acceso', m: /^S\d: puertos access/, k: kx('S2|S3', 'interface FastEthernet\\S+ > switchport (?:mode|access)'), d: 'Los puertos sí se configuran en cada switch: S2 Fa0/1 → 10, Fa0/2 → 20; S3 Fa0/1 → 10, Fa0/2 → 30.' },
+      { t: 'Troncal hacia R1 y subinterfaces', m: /^(Troncal S1–R1|R1: )/, k: /^(?:S1: interface GigabitEthernet0\/1 > switchport|R1: interface)/, d: 'S1 Gi0/1 en modo trunk con las VLAN 10, 20 y 30. R1: Gi0/0 con no shutdown y las subinterfaces .10, .20 y .30.' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'Entre los cuatro PC: la misma VLAN de S2 a S3 pasa por S1; entre VLAN sube hasta R1.', hint: '! Si un switch no tiene las VLAN: show vtp status (dominio, modo y contraseña) y show interfaces trunk' }
+    ],
+    verify: [['S1', 'show vtp status', net => net.D.S1.cfg.vtp.mode === 'server' && net.D.S1.cfg.vtp.domain === 'ASIR', 'VTP Operating Mode: Server, dominio ASIR'],
+      ['S2', 'show vtp status', net => net.D.S2.cfg.vtp.mode === 'client' && net.D.S2.vtpRev === net.D.S1.vtpRev, 'Client, dominio ASIR y la misma revisión que S1'],
+      ['S3', 'show vlan brief', net => STAR_A.every(v => net.D.S3.cfg.vlans.has(v)), 'las VLAN 10, 20, 30 y 99 aprendidas de S1']],
+    checks: net => [vtpChk(net, 'S1', 'server'), vlanChk(net, 'S1', V4), vtpChk(net, 'S2', 'client'), vtpChk(net, 'S3', 'client'),
+      accChk(net, 'S2', [['Fa0/1', 10], ['Fa0/2', 20]]), accChk(net, 'S3', [['Fa0/1', 10], ['Fa0/2', 30]]),
+      ...trunkChks(net, ['S1', 'Gi0/2', 'S2', 'Gi0/1'], { nat: 99, allow: STAR_A, noneg: true }), ...trunkChks(net, ['S1', 'Fa0/24', 'S3', 'Gi0/1'], { nat: 99, allow: STAR_A, noneg: true }),
+      learned(net, 'S2', STAR_A), learned(net, 'S3', STAR_A),
+      ...trunkChks(net, ['S1', 'Gi0/1', 'R1', 'Gi0/0'], { allow: [10, 20, 30] }), [ifc(net, 'R1', 'Gi0/0').shut === false, 'R1: Gi0/0 con no shutdown'],
+      ...[10, 20, 30].map(v => [subOk(net, v), `R1: Gi0/0.${v} con encapsulation dot1Q ${v} e IP 192.168.${v}.1/24`]), ...starPings(net)]
+  },
+  // VLAN 7, reto: la red con VTP del laboratorio 5 con cinco fallos (VTP, DTP, VLAN permitidas, R1 y un PC). Empieza cargada
+  vlanreto2: {
+    endCfg: true,
+    devices: STAR.devices(),
+    hosts: starHosts(false),
+    links: STAR.links,
+    labels: STAR.labels,
+    traces: [['PC4', 'PC1'], ['PC1', 'PC3']],
+    sol: Object.assign({}, STAR_SOL, STAR_PCTXT),
+    start: Object.assign({}, STAR_SOL, STAR_PCTXT, {
+      S1: STAR_SOL.S1.replace(trunkS('gi0/2', 99, STAR_TR, true), 'interface gi0/2\n switchport mode dynamic auto\n switchport trunk native vlan 99\n switchport trunk allowed vlan ' + STAR_TR)
+        .replace(trunkS('fa0/24', 99, STAR_TR, true), trunkS('fa0/24', 99, '10,20,99', true)),
+      S2: STAR_SOL.S2.replace(trunkS('gi0/1', 99, STAR_TR, true), 'interface gi0/1\n switchport mode dynamic auto\n switchport trunk native vlan 99\n switchport trunk allowed vlan ' + STAR_TR),
+      S3: STAR_SOL.S3.replace('vtp domain ASIR', 'vtp domain asir'),
+      R1: STAR_SOL.R1.replace('ip address 192.168.20.1', 'ip address 192.168.21.1'),
+      PC2: STAR_PCTXT.PC2.replace('gateway 192.168.20.1', 'gateway 192.168.10.1') }),
+    missions: [
+      { t: 'Revisa VTP: ¿todos tienen las VLAN?', m: /^S\d: (VTP|tiene las VLAN)/, k: kx('S\\d', 'vtp '), d: 'Un switch no recibe las VLAN de S1. Compara show vtp status de los tres: el dominio distingue mayúsculas.' },
+      { t: 'Revisa los troncales', m: /^Troncal S\d–S\d/, k: /^S\d: interface \S+ > switchport (?:mode|trunk|nonegotiate)/, d: 'Hay dos fallos: un enlace no llega a ser troncal (dos puertos en dynamic auto no lo negocian) y otro no deja pasar una VLAN. show interfaces trunk en S1.' },
+      { t: 'Revisa R1', m: /^(Troncal S1–R1|R1: )/, k: kx('R1', 'interface \\S+ > (?:encapsulation|ip address|(?:no )?shutdown)'), d: 'Un fallo en R1: show ip interface brief. Cada subinterfaz lleva la .1 de su VLAN.' },
+      { t: 'Revisa la configuración IP de los PC', m: /^PC\d: IP/, g: /^PC\d$/, f: 'ip', d: 'Un PC tiene mal la puerta de enlace: ipconfig en cada uno.' },
+      { t: 'Comprueba con ping', m: /^Ping/, d: 'Cuando todo esté bien, los cuatro PC se hacen ping entre sí. «↺ Reiniciar» vuelve a la red averiada.', hint: '! show vtp status · show vlan brief · show interfaces trunk · show ip interface brief' }
+    ],
+    verify: [['S3', 'show vtp status', net => net.D.S3.cfg.vtp.domain === 'ASIR' && net.D.S3.vtpRev === net.D.S1.vtpRev, 'dominio ASIR y la misma revisión que S1'],
+      ['S1', 'show interfaces trunk', net => trk(net, 'S1', 'Gi0/2') && trk(net, 'S1', 'Fa0/24') && vlist(ifc(net, 'S1', 'Fa0/24').allowed) === STAR_TR, 'Gi0/2 y Fa0/24 en trunking con las VLAN 10,20,30,99']],
+    checks: net => [vtpChk(net, 'S3', 'client'), learned(net, 'S3', STAR_A),
+      ...trunkChks(net, ['S1', 'Gi0/2', 'S2', 'Gi0/1'], { nat: 99, allow: STAR_A }), ...trunkChks(net, ['S1', 'Fa0/24', 'S3', 'Gi0/1'], { nat: 99, allow: STAR_A }),
+      ...[10, 20, 30].map(v => [subOk(net, v), `R1: Gi0/0.${v} con encapsulation dot1Q ${v} e IP 192.168.${v}.1/24` + now(subOk(net, v), (ifc(net, 'R1', 'Gi0/0.' + v).ip || 'sin IP'))]), ...starPings(net)]
   },
   /* ===================== RETO 1 (Packet Tracer): de más fácil a más difícil ===================== */
   // R1-1: dos routers, IP de PC y rutas estáticas
@@ -2793,7 +3003,7 @@ function applyOf(lab, m, texts) {
 }
 // show que el alumno ha lanzado: forma canónica para reconocer abreviaturas (sh ip os nei = show ip ospf neighbor)
 const SHOW_KEYS = ['running-config', 'ip ospf neighbor', 'ip ospf interface', 'ip route', 'ip interface brief', 'ip protocols', 'ip rip database', 'ip dhcp binding', 'ip dhcp pool',
-  'ip nat translations', 'ip ssh', 'interfaces trunk', 'vlan', 'spanning-tree', 'controllers', 'interfaces', 'access-lists', 'cdp neighbors'].map(k => k.split(' '));
+  'ip nat translations', 'ip ssh', 'interfaces trunk', 'vlan', 'vtp status', 'spanning-tree', 'controllers', 'interfaces', 'access-lists', 'cdp neighbors'].map(k => k.split(' '));
 function showKey(line) {
   const w = String(line).trim().toLowerCase().split(/\s+/);
   if (w[0] === 'do') w.shift();
@@ -2849,7 +3059,7 @@ const PR = { g: '(config)', if: '(config-if)', subif: '(config-subif)', ifrange:
 const HELP = {
   user: 'enable · show … · exit',
   priv: 'configure terminal · show … · write · copy running-config startup-config · disable',
-  g: 'hostname · interface X · ip routing · ip route … · router rip · router ospf N · vlan N · access-list N … · ip access-list standard|extended NOMBRE · ip nat inside source … · ip nat pool … · ip dhcp excluded-address … · ip dhcp pool NOMBRE · ip domain-name · crypto key generate rsa [modulus N] · ip ssh version 2 · username U secret P · username U privilege N secret P · enable secret · service password-encryption · banner motd #…# · line console 0 · line vty 0 4 · ip default-gateway IP · spanning-tree mode pvst|rapid-pvst · spanning-tree vlan N root primary|secondary · spanning-tree vlan N priority N · do show … · end',
+  g: 'hostname · interface X · ip routing · ip route … · router rip · router ospf N · vlan N · vtp mode server|client|transparent · vtp domain NOMBRE · vtp password P · vtp version 2 · access-list N … · ip access-list standard|extended NOMBRE · ip nat inside source … · ip nat pool … · ip dhcp excluded-address … · ip dhcp pool NOMBRE · ip domain-name · crypto key generate rsa [modulus N] · ip ssh version 2 · username U secret P · username U privilege N secret P · enable secret · service password-encryption · banner motd #…# · line console 0 · line vty 0 4 · ip default-gateway IP · spanning-tree mode pvst|rapid-pvst · spanning-tree vlan N root primary|secondary · spanning-tree vlan N priority N · do show … · end',
   if: 'ip address IP MÁSCARA | dhcp · no shutdown · description · encapsulation ppp|hdlc · encapsulation dot1Q N [native] · clock rate N · ppp authentication chap|pap · ppp chap hostname NOMBRE · ppp chap password P · ppp pap sent-username U password P · bandwidth · ip ospf cost · ip access-group ACL in|out · ip nat inside|outside · ip helper-address IP · switchport mode access|trunk · switchport mode dynamic auto|desirable · switchport nonegotiate · switchport access vlan N · switchport trunk native vlan N · switchport trunk allowed vlan LISTA|all|none · switchport trunk allowed vlan add|remove|except LISTA · switchport trunk encapsulation dot1q · switchport port-security … · channel-group N mode … · spanning-tree portfast|bpduguard enable · standby N ip|priority|preempt · no switchport · exit',
   rip: 'version 2 · no auto-summary · network RED · passive-interface X|default · redistribute static · default-information originate · exit',
   ospf: 'router-id · network RED WILDCARD area N · passive-interface · auto-cost reference-bandwidth N · redistribute static subnets · default-information originate · exit',

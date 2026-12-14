@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Laboratorio VLAN · Redes · Apuntes interactivos</title>
+<title>Laboratorios VLAN · Redes · Apuntes interactivos</title>
 <link rel="stylesheet" href="temas.css?v=23">
 </head>
 <body>
@@ -13,8 +13,64 @@
 </header>
 <main class="wrap">
 
-<section class="slide" id="lab" data-tab="Laboratorio VLAN">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio</span><h2>VLAN, troncal y router-on-a-stick</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab" data-tab="Laboratorio 1">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 1</span><h2>Un switch y dos VLAN: misma red IP, pero aisladas</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Un switch 2960 y cuatro PC, <b>todos en la misma red IP</b> (<code>192.168.1.0/24</code>). Antes de configurar nada, todos se hacen ping: están en la VLAN 1. El switch empieza <b>sin configurar</b>.</p>
+  <ol>
+    <li>Haz ping de PC1 a PC3: funciona.</li>
+    <li>Crea la VLAN 10 (VENTAS) y la 20 (ADMIN).</li>
+    <li><code>Fa0/1</code> y <code>Fa0/2</code> en la VLAN 10; <code>Fa0/3</code> y <code>Fa0/4</code> en la VLAN 20. Prueba <code>interface range fa0/1 - 2</code>.</li>
+    <li>Repite el ping de PC1 a PC3: ahora falla. PC1 → PC2 sigue funcionando.</li>
+  </ol>
+  </details>
+  <div data-lab="vlan1sw"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre>vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+interface range fa0/1 - 2
+ switchport mode access
+ switchport access vlan 10
+interface range fa0/3 - 4
+ switchport mode access
+ switchport access vlan 20</pre>
+  <p>Cada VLAN es un <b>dominio de broadcast</b> distinto. PC1 pregunta por ARP la MAC de PC3 y el switch solo reparte ese broadcast por los puertos de la VLAN 10: PC3 no lo recibe. Da igual que la IP sea de la misma red. Para comunicar VLAN hace falta un router (laboratorio 3).</p>
+  </details>
+</section>
+
+<section class="slide" id="lab2" data-tab="Laboratorio 2">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Dos switches unidos por un troncal</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Dos switches, cada uno con un PC de VENTAS (VLAN 10) y otro de ADMIN (VLAN 20). Un solo cable los une: tiene que llevar las dos VLAN. No hay router. Los switches empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>VLAN 10 (VENTAS) y 20 (ADMIN) en S1 y en S2.</li>
+    <li><code>Fa0/1</code> en la VLAN 10 y <code>Fa0/2</code> en la VLAN 20, en los dos switches.</li>
+    <li><code>Gi0/1</code> de los dos switches en modo trunk, con solo las VLAN 10 y 20 permitidas.</li>
+    <li>Ping PC1 → PC3 y PC2 → PC4: cruzan el troncal. PC1 → PC4 falla: sin router no hay comunicación entre VLAN.</li>
+  </ol>
+  </details>
+  <div data-lab="vlan2sw"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">S1 y S2</span>  (lo mismo en los dos)
+vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+interface gi0/1
+ switchport mode trunk                  <span class="c">! los dos en dynamic auto no forman troncal</span>
+ switchport trunk allowed vlan 10,20</pre>
+  <p><code>show interfaces trunk</code> en S1: <code>Gi0/1 on 802.1q trunking 1</code> y las VLAN 10,20. Cada trama que cruza lleva su etiqueta 802.1Q, y S2 la entrega solo a los puertos de esa VLAN.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab3" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>VLAN, troncal y router-on-a-stick</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Dos switches 2960 unidos por un troncal y un router con subinterfaces. Los equipos empiezan <b>sin configurar</b>: configúralo todo en la terminal (abajo a la derecha) y las tareas se marcan solas.</p>
   <ol>
     <li>VLAN 10 (VENTAS), 20 (ADMIN) y 99 (NATIVA) en S1 y en S2.</li>
@@ -61,17 +117,131 @@ interface gi0/0.20
   </details>
 </section>
 
-<section class="slide" id="lab2" data-tab="Reto: red averiada">
-  <details class="lab-intro"><summary><span class="kicker">Reto final</span><h2>Repara la red averiada</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab4" data-tab="Laboratorio 4">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 4</span><h2>Tres switches en cadena: VLAN de paso</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R1 está conectado a S1, y los PC cuelgan de S2 y S3, encadenados detrás. Hay tres VLAN de usuarios y la 99 como nativa. El tráfico de S3 hacia R1 <b>atraviesa S2 y S1</b>. Los equipos empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>VLAN 10 (VENTAS), 20 (ADMIN), 30 (INVITADOS) y 99 (NATIVA) en <b>los tres</b> switches. También en S1, que no tiene PC, y la 30 en S2, que no tiene puertos en ella.</li>
+    <li>S2: <code>Fa0/1</code> → VLAN 10, <code>Fa0/2</code> → VLAN 20. S3: <code>Fa0/1</code> → VLAN 10, <code>Fa0/2</code> → VLAN 30.</li>
+    <li>Troncales S1 <code>Gi0/2</code> ↔ S2 <code>Gi0/1</code> y S2 <code>Gi0/2</code> ↔ S3 <code>Gi0/1</code>: modo trunk, <code>switchport nonegotiate</code>, nativa 99 y solo las VLAN 10, 20, 30 y 99.</li>
+    <li>S1 <code>Gi0/1</code> troncal hacia R1 con las VLAN 10, 20 y 30. R1: subinterfaces <code>.10</code>, <code>.20</code> y <code>.30</code> con la IP <code>.1</code> de cada VLAN.</li>
+    <li>Ping PC1 → PC3 (misma VLAN, sin pasar por R1) y PC4 → PC1 (de la 30 a la 10, por R1).</li>
+  </ol>
+  </details>
+  <div data-lab="vlan3sw"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+  <div class="cols">
+<pre><span class="p">S2</span>  <span class="c">! S1 y S3: las mismas VLAN; S3 con Fa0/2 en la 30</span>
+vlan 10
+ name VENTAS
+vlan 20
+ name ADMIN
+vlan 30
+ name INVITADOS        <span class="c">! sin puertos en S2, pero de paso hacia S3</span>
+vlan 99
+ name NATIVA
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+interface range gi0/1 - 2
+ switchport mode trunk
+ switchport nonegotiate
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,30,99</pre>
+<pre><span class="p">S1</span>
+interface gi0/2        <span class="c">! hacia S2: igual que arriba</span>
+ switchport mode trunk
+ switchport nonegotiate
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,30,99
+interface gi0/1        <span class="c">! hacia R1</span>
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,30
+<span class="p">R1</span>
+interface gi0/0
+ no shutdown
+interface gi0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+<span class="c">! .20 y .30 igual, con su VLAN y su red</span></pre>
+  </div>
+  <p>Un switch solo pasa por sus troncales las VLAN que tiene creadas. Si falta la VLAN 30 en S2, <code>show interfaces trunk</code> no la muestra en «allowed and active» y PC4 queda aislado, aunque S3 y R1 estén bien.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab5" data-tab="Laboratorio 5">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 5</span><h2>VTP: las VLAN se crean una vez y llegan a todos</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Topología en estrella, como en el examen: R1 y dos switches de acceso (S2 y S3) cuelgan de S1. En vez de crear las VLAN en cada switch, S1 será el <b>VTP server</b> y S2 y S3, <b>VTP client</b>: aprenden las VLAN por los troncales. Los equipos empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>S1: <code>vtp mode server</code>, <code>vtp domain ASIR</code>, <code>vtp password cisco</code> y las VLAN 10 (VENTAS), 20 (ADMIN), 30 (INVITADOS) y 99 (NATIVA), solo aquí.</li>
+    <li>S2 y S3: <code>vtp mode client</code> con el mismo dominio y la misma contraseña. Prueba <code>vlan 50</code> en S2: da error.</li>
+    <li>Troncales S1 <code>Gi0/2</code> ↔ S2 <code>Gi0/1</code> y S1 <code>Fa0/24</code> ↔ S3 <code>Gi0/1</code>, en modo manual: trunk, <code>nonegotiate</code>, nativa 99 y solo las VLAN 10, 20, 30 y 99.</li>
+    <li>Comprueba con <code>show vlan brief</code> y <code>show vtp status</code> en S2 y S3 que tienen las VLAN y la misma revisión que S1.</li>
+    <li>Puertos access en S2 (<code>Fa0/1</code> → 10, <code>Fa0/2</code> → 20) y en S3 (<code>Fa0/1</code> → 10, <code>Fa0/2</code> → 30).</li>
+    <li>S1 <code>Gi0/1</code> troncal hacia R1 con las VLAN 10, 20 y 30, y las subinterfaces de R1. Ping entre los cuatro PC.</li>
+  </ol>
+  </details>
+  <div data-lab="vlanvtp"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+  <div class="cols">
+<pre><span class="p">S1</span>  (VTP server)
+vtp mode server
+vtp domain ASIR             <span class="c">! distingue mayúsculas</span>
+vtp password cisco
+vlan 10
+ name VENTAS
+<span class="c">! … 20 ADMIN, 30 INVITADOS, 99 NATIVA</span>
+interface gi0/2
+ switchport mode trunk
+ switchport nonegotiate
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,30,99
+<span class="c">! fa0/24 (hacia S3): igual</span>
+interface gi0/1             <span class="c">! hacia R1</span>
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,30</pre>
+<pre><span class="p">S2</span>  (VTP client; S3 igual con Fa0/2 en la 30)
+vtp mode client
+vtp domain ASIR
+vtp password cisco
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10  <span class="c">! la VLAN llega de S1</span>
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+interface gi0/1
+ switchport mode trunk
+ switchport nonegotiate
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,30,99</pre>
+  </div>
+  <p>VTP viaja solo por <b>troncales</b> y entre switches con el mismo dominio y la misma contraseña. El client no guarda las VLAN en su configuración: las recibe del server. Cada cambio en el server sube la <b>revisión</b> (<code>Configuration Revision</code> en <code>show vtp status</code>), y los client se quedan con la más alta. Un switch en modo <b>transparent</b> no las aprende, pero las deja pasar.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab6" data-tab="Laboratorio 6 · Reto">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 6 · Reto</span><h2>Repara la red averiada</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">La misma red estaba bien configurada, pero alguien ha tocado <b>5 cosas</b>: tres en S2, una en R1 y una en un PC. Empieza ya cargada. Encuentra los fallos con los <code>show</code> de la terminal, <code>ipconfig</code> en los PC y el ping, y arréglalos.</p>
   <p>Pistas: <code>show vlan brief</code> y <code>show interfaces trunk</code> en S1 y S2, <code>show ip interface brief</code> y <code>show running-config</code> en R1. «↺ Reiniciar» vuelve a la red averiada del principio.</p>
   </details>
   <div data-lab="vlanreto"></div>
 </section>
 
+<section class="slide" id="lab7" data-tab="Laboratorio 7 · Reto">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 7 · Reto</span><h2>Repara la red con VTP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">La red del laboratorio 5 (VTP, troncales manuales y router-on-a-stick) estaba bien configurada, pero tiene <b>5 fallos</b>: uno de VTP, dos en los troncales, uno en R1 y uno en un PC. Empieza ya cargada.</p>
+  <p>Pistas: <code>show vtp status</code> y <code>show vlan brief</code> en los tres switches, <code>show interfaces trunk</code> en S1, <code>show ip interface brief</code> en R1 e <code>ipconfig</code> en los PC. «↺ Reiniciar» vuelve a la red averiada del principio.</p>
+  </details>
+  <div data-lab="vlanreto2"></div>
+</section>
+
 <footer><a href="vlan.html">← VLAN</a><a href="multicapa.html">Siguiente: switch multicapa →</a></footer>
 </main>
-<script src="lab-red.js?v=30"></script>
+<script src="lab-red.js?v=31"></script>
 <script src="zoom.js?v=4"></script>
 <script src="tabs.js?v=4"></script>
 </body>

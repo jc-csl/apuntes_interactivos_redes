@@ -67,7 +67,7 @@ assert.deepStrictEqual(build(LABS.ospf, noRef).ping('PCA', 'PCC').go.used, ['R1|
   assert.ok(L.checks(def).some(c => !c[0] && /^OSPF lleva/.test(c[1])), 'sin coste manual no aprueba el camino por la diagonal');
 }
 // la solución de los laboratorios OSPF 2 y 3 escrita línea a línea en la terminal no da errores (OSPF en el MLS incluido)
-for (const id of ['ospf2', 'ospf3', 'ospfbasico', 'ospfborde']) for (const d in LABS[id].sol) {
+for (const id of ['ospf2', 'ospf3', 'ospfbasico', 'ospfborde', 'ospfanillo', 'ospfborde2']) for (const d in LABS[id].sol) {
   const L = LABS[id], st = { text: '', mode: 'priv' };
   for (const l of ['conf t', ...L.sol[d].split('\n'), 'end']) assert.ok(!cliLine(L, d, st, l, () => build(L, {})).some(x => x[1] === 'err'), id + ' ' + d + ': ' + l);
   assert.deepStrictEqual(parse(st.text).warn, []);
@@ -84,6 +84,28 @@ for (const id of ['ospf2', 'ospf3', 'ospfbasico', 'ospfborde']) for (const d in 
   const always = build(L, { ...L.sol, R3: sinEst.replace('originate', 'originate always') });
   assert.ok(def(always) && !always.ping('PC1', 'SRV').ok, 'con always se reparte aunque R3 no sepa salir');
   assert.ok(runShow(ok, L, 'R3', 'sh run | sec router', R3).includes(' default-information originate'));
+}
+// OSPF en anillo: el serie R1–R4 solo se usa con el coste fijado (64 por defecto) y sin clock rate en el DCE no se levanta
+{ const L = LABS.ospfanillo, camino = t => build(L, t).ping('PC1', 'PC4').go.path.join(' ');
+  const sinCoste = Object.fromEntries(Object.entries(L.sol).map(([k, v]) => [k, v.replace(' ip ospf cost 2\n', '')]));
+  assert.strictEqual(camino(L.sol), 'PC1 R1 R4 PC4');
+  assert.strictEqual(camino(sinCoste), 'PC1 R1 R2 R3 R4 PC4');
+  assert.strictEqual((build(L, sinCoste).D.R1.l3.find(i => i.name === 'Se0/0/0') || {}).cost, 64);
+  assert.strictEqual(build(L, L.sol).ping('PC1', 'PC3').go.path.join(' '), 'PC1 R1 R2 R3 PC3');
+  const sinReloj = build(L, { ...L.sol, R1: L.sol.R1.replace(' clock rate 64000\n', '') });
+  assert.strictEqual(camino({ ...L.sol, R1: L.sol.R1.replace(' clock rate 64000\n', '') }), 'PC1 R1 R2 R3 R4 PC4');
+  assert.ok(L.checks(sinReloj).some(c => !c[0] && /^R1: clock rate/.test(c[1])));
+  assert.ok(L.checks(build(L, sinCoste)).some(c => !c[0] && /^OSPF lleva PC1 → PC4/.test(c[1])));
+}
+// router de borde en cadena: la ruta por defecto llega a R1 a dos saltos (O*E2 por R2); el serie del ISP no va en OSPF
+{ const L = LABS.ospfborde2, ok = build(L, L.sol), def = n => n.routes.R1.find(r => r.len === 0);
+  assert.ok(def(ok) && def(ok).e2 && def(ok).nh === '10.0.12.2');
+  assert.ok(ok.ping('PC1', 'SRV').ok && ok.ping('PC2', 'SRV').ok);
+  assert.strictEqual(ok.ping('PC1', 'SRV').go.path.join(' '), 'PC1 R1 R2 R3 ISP SRV');
+  assert.ok(!build(L, { ...L.sol, R3: L.sol.R3.replace('\n default-information originate', '') }).ping('PC1', 'SRV').ok);
+  const conSerie = build(L, { ...L.sol, R3: L.sol.R3 + '\n network 203.0.113.0 0.0.0.3 area 0' });
+  assert.ok(L.checks(conSerie).some(c => !c[0] && /^R3: el serie con el ISP/.test(c[1])));
+  assert.ok(!build(L, { ...L.sol, ISP: L.sol.ISP.replace(' clock rate 64000\n', '') }).ping('PC1', 'SRV').ok, 'sin reloj en el ISP el serie no levanta');
 }
 // OSPF 3: sin ip routing el MLS no enruta, y sin el network del servidor en R2 no hay ruta hacia él
 { const L = LABS.ospf3;

@@ -202,7 +202,37 @@ router ospf 1
 </section>
 
 <section class="slide" id="lab2" data-tab="Laboratorio 2">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 2</span><h2>Anillo de cuatro routers con un serie de coste fijado</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">Cuatro routers en anillo, cada uno con un PC en su LAN. Tres lados son enlaces <b>Gi</b> y el cuarto, R1–R4, es un enlace <b>serie</b>. La referencia de ancho de banda es la de por defecto (100): un Gi cuesta 1 y el serie, 64. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>, también el serie. R1 es el DCE del serie: <code>clock rate 64000</code>.</li>
+    <li>En cada router: <code>router ospf 1</code>, un <code>network</code> por cada red suya en el <b>área 0</b> y la LAN (<code>Gi0/2</code>) pasiva.</li>
+    <li>Haz ping de PC1 a PC4 y mira el recorrido: con el serie a 64, el tráfico da la vuelta al anillo por R2 y R3 (1 + 1 + 1 + 1 = 4).</li>
+    <li>Fija el coste del serie con <code>ip ospf cost 2</code> en sus dos extremos (<code>s0/0/0</code> de R1 y de R4) y repite el ping: ahora va directo por el serie (2 + 1 = 3).</li>
+    <li>Haz ping de PC1 a PC3: sigue yendo por R2, porque por el serie costaría 2 + 1 + 1 = 4 y por R2, 1 + 1 + 1 = 3.</li>
+  </ol>
+  </details>
+  <div data-lab="ospfanillo"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R1</span>
+interface s0/0/0
+ ip address 10.0.14.1 255.255.255.252
+ clock rate 64000                      <span class="c">! R1 es el DCE del serie</span>
+ ip ospf cost 2                        <span class="c">! 64 por defecto (1544 kb/s con referencia 100)</span>
+router ospf 1
+ network 10.0.12.0 0.0.0.3 area 0      <span class="c">! Gi con R2</span>
+ network 10.0.14.0 0.0.0.3 area 0      <span class="c">! serie con R4</span>
+ network 192.168.1.0 0.0.0.255 area 0  <span class="c">! LAN de PC1</span>
+ passive-interface gi0/2
+<span class="p">R2</span>  redes 10.0.12.0/30, 10.0.23.0/30 y 192.168.2.0/24 · passive-interface gi0/2
+<span class="p">R3</span>  redes 10.0.23.0/30, 10.0.34.0/30 y 192.168.3.0/24 · passive-interface gi0/2
+<span class="p">R4</span>  igual que R1 en el serie (ip ospf cost 2) · redes 10.0.34.0/30, 10.0.14.0/30 y 192.168.4.0/24</pre>
+  <p>Resultado en R1: <code>O 192.168.4.0/24 [110/3] via 10.0.14.2, Serial0/0/0</code> y <code>O 192.168.3.0/24 [110/3] via 10.0.12.2, GigabitEthernet0/0</code>. Sin el coste fijado, la LAN de R4 se alcanza con <code>[110/4]</code> por R2: el serie (64 + 1 = 65) queda sin usar. <code>ip ospf cost</code> va en la interfaz, no en <code>router ospf</code>, y conviene ponerlo en los dos extremos: cada router usa el coste de su propia interfaz de salida.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab3" data-tab="Laboratorio 3">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>Configura OSPF en el triángulo</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Misma red que el <a href="rip.html#lab">laboratorio de RIP</a> (R1–R3 por <b>Fa</b>, el resto <b>Gi</b>) más un <b>enlace serie de respaldo</b> R1–R3 (<code>s0/0/0</code>, <code>10.0.31.0/30</code>). Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>En R1, R2 y R3: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>, también el serie (las direcciones están en la topología).</li>
@@ -234,8 +264,8 @@ router ospf 1
   </details>
 </section>
 
-<section class="slide" id="lab3" data-tab="Laboratorio 3">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 3</span><h2>Cuatro routers en el área 0: ¿Gi o diagonal serie?</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab4" data-tab="Laboratorio 4">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 4</span><h2>Cuatro routers en el área 0: ¿Gi o diagonal serie?</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Cuatro routers en cuadrado: los <b>lados</b> son enlaces <b>Gi</b> y una <b>diagonal</b> es un enlace <b>serie</b> (R1–R3). PC1 y PC3 están en esquinas opuestas. Los routers empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code> (las direcciones están en la topología). En R1 el serie es el DCE: <code>clock rate 64000</code>.</li>
@@ -267,8 +297,61 @@ router ospf 1
   </details>
 </section>
 
-<section class="slide" id="lab4" data-tab="Laboratorio 4">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 4</span><h2>VLAN, switch multicapa y dos routers con OSPF</h2><span class="lr-more">ver enunciado</span></summary>
+<section class="slide" id="lab5" data-tab="Laboratorio 5">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 5</span><h2>Router de borde: ruta por defecto con default-information originate</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R1, R2 y R3 forman el <b>área 0</b>. R3 es el <b>router de borde</b>: sale a Internet por el ISP, donde está el servidor exterior <code>198.51.100.10</code>. El ISP no usa OSPF. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>.</li>
+    <li>ISP: ruta estática de vuelta hacia la empresa: <code>ip route 192.168.0.0 255.255.0.0 203.0.113.2</code>.</li>
+    <li>R1, R2 y R3: <code>router ospf 1</code> con sus redes internas en el área 0 (el enlace con el ISP no) y las LAN pasivas.</li>
+    <li>R3: ruta por defecto hacia el ISP (<code>ip route 0.0.0.0 0.0.0.0 203.0.113.1</code>). Haz ping de PC1 al servidor: falla, porque R1 no sabe salir.</li>
+    <li>R3: <code>default-information originate</code> en <code>router ospf 1</code>. Mira <code>show ip route</code> en R1: aparece <code>O*E2 0.0.0.0/0</code>. Repite el ping: ahora sale por R3.</li>
+  </ol>
+  </details>
+  <div data-lab="ospfborde"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R3</span>  (router de borde)
+ip route 0.0.0.0 0.0.0.0 203.0.113.1    <span class="c">! salida a Internet por el ISP</span>
+router ospf 1
+ network 10.0.13.0 0.0.0.3 area 0
+ network 10.0.23.0 0.0.0.3 area 0       <span class="c">! el enlace con el ISP no va en OSPF</span>
+ default-information originate          <span class="c">! reparte su ruta por defecto</span>
+<span class="p">R1</span>  router ospf 1 · redes 10.0.12.0/30, 10.0.13.0/30 y 192.168.1.0/24 · passive-interface gi0/2
+<span class="p">R2</span>  router ospf 1 · redes 10.0.12.0/30, 10.0.23.0/30 y 192.168.2.0/24 · passive-interface gi0/2
+<span class="p">ISP</span> ip route 192.168.0.0 255.255.0.0 203.0.113.2   <span class="c">! vuelta hacia la empresa</span></pre>
+  <p>Resultado en R1: <code>O*E2 0.0.0.0/0 [110/1] via 10.0.13.2</code> y <code>Gateway of last resort is 10.0.13.2</code>. Es una ruta <b>externa</b> (E2): viene de fuera de OSPF y su métrica (1) no suma los costes internos. <code>default-information originate</code> solo reparte la ruta si R3 tiene una ruta por defecto; con <code>always</code> la repartiría aunque no la tuviera, y el tráfico se perdería en R3.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab6" data-tab="Laboratorio 6">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 6</span><h2>Router de borde al final de una cadena, con salida serie al ISP</h2><span class="lr-more">ver enunciado</span></summary>
+  <p class="lead">R1, R2 y R3 forman una <b>cadena</b> en el área 0. R3 es el <b>router de borde</b>: sale al ISP por un enlace <b>serie</b>, y detrás del ISP está el servidor exterior <code>198.51.100.10</code>. R1 queda a dos routers de la salida. El ISP no usa OSPF. Los routers empiezan <b>sin configurar</b>.</p>
+  <ol>
+    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>. En el serie, el DCE es el ISP: <code>clock rate 64000</code>.</li>
+    <li>ISP: ruta estática de vuelta hacia la empresa: <code>ip route 192.168.0.0 255.255.0.0 203.0.113.2</code>.</li>
+    <li>R1, R2 y R3: <code>router ospf 1</code> con router-id <code>1.1.1.1</code>, <code>2.2.2.2</code> y <code>3.3.3.3</code>, sus redes internas en el área 0 y las LAN pasivas. El serie con el ISP <b>no</b> entra en OSPF.</li>
+    <li>R3: ruta por defecto hacia el ISP y <code>default-information originate</code>. Mira <code>show ip route</code> en R2 y en R1: los dos tienen <code>O*E2 0.0.0.0/0</code>, R1 por R2.</li>
+    <li>Haz ping desde PC1 y PC2 al servidor y mira el recorrido: todo sale por R3.</li>
+  </ol>
+  </details>
+  <div data-lab="ospfborde2"></div>
+  <details class="sol"><summary>Solución comentada</summary>
+<pre><span class="p">R3</span>  (router de borde)
+ip route 0.0.0.0 0.0.0.0 203.0.113.1    <span class="c">! salida a Internet por el serie</span>
+router ospf 1
+ router-id 3.3.3.3
+ network 10.0.23.0 0.0.0.3 area 0       <span class="c">! solo la red con R2: el serie con el ISP no</span>
+ default-information originate          <span class="c">! reparte su ruta por defecto</span>
+<span class="p">R2</span>  router ospf 1 · router-id 2.2.2.2 · redes 10.0.12.0/30, 10.0.23.0/30 y 192.168.2.0/24 · passive-interface gi0/2
+<span class="p">R1</span>  router ospf 1 · router-id 1.1.1.1 · redes 10.0.12.0/30 y 192.168.1.0/24 · passive-interface gi0/2
+<span class="p">ISP</span> interface s0/0/0 · clock rate 64000 (DCE)
+    ip route 192.168.0.0 255.255.0.0 203.0.113.2   <span class="c">! vuelta hacia la empresa</span></pre>
+  <p>Resultado en R1: <code>O*E2 0.0.0.0/0 [110/1] via 10.0.12.2</code>. La ruta por defecto la origina R3, pero llega a R1 a través de R2: OSPF la reparte por toda el área. Su métrica sigue siendo 1 porque es externa de tipo 2 (E2) y no suma los costes internos. Si R3 anunciara el serie (<code>network 203.0.113.0 0.0.0.3 area 0</code>), enviaría Hello al ISP, que no usa OSPF, y la red pública acabaría en las tablas de la empresa.</p>
+  </details>
+</section>
+
+<section class="slide" id="lab7" data-tab="Laboratorio 7">
+  <details class="lab-intro"><summary><span class="kicker">Laboratorio 7</span><h2>VLAN, switch multicapa y dos routers con OSPF</h2><span class="lr-more">ver enunciado</span></summary>
   <p class="lead">Un triángulo de enlaces <b>Gi</b>: el switch multicapa (MLS) con dos VLAN, R1 y R2. El servidor remoto está detrás de R2. Aquí no se tocan costes: OSPF con sus valores por defecto. Los equipos empiezan <b>sin configurar</b>.</p>
   <ol>
     <li>MLS: <code>hostname</code>, VLAN 10 (VENTAS) y 20 (ADMIN), Fa0/1 en la 10 y Fa0/2 en la 20.</li>
@@ -307,32 +390,6 @@ router ospf 1
   </details>
 </section>
 
-<section class="slide" id="lab5" data-tab="Laboratorio 5">
-  <details class="lab-intro"><summary><span class="kicker">Laboratorio 5</span><h2>Router de borde: ruta por defecto con default-information originate</h2><span class="lr-more">ver enunciado</span></summary>
-  <p class="lead">R1, R2 y R3 forman el <b>área 0</b>. R3 es el <b>router de borde</b>: sale a Internet por el ISP, donde está el servidor exterior <code>198.51.100.10</code>. El ISP no usa OSPF. Los routers empiezan <b>sin configurar</b>.</p>
-  <ol>
-    <li>En los cuatro routers: <code>hostname</code> y la IP de cada interfaz con <code>no shutdown</code>.</li>
-    <li>ISP: ruta estática de vuelta hacia la empresa: <code>ip route 192.168.0.0 255.255.0.0 203.0.113.2</code>.</li>
-    <li>R1, R2 y R3: <code>router ospf 1</code> con sus redes internas en el área 0 (el enlace con el ISP no) y las LAN pasivas.</li>
-    <li>R3: ruta por defecto hacia el ISP (<code>ip route 0.0.0.0 0.0.0.0 203.0.113.1</code>). Haz ping de PC1 al servidor: falla, porque R1 no sabe salir.</li>
-    <li>R3: <code>default-information originate</code> en <code>router ospf 1</code>. Mira <code>show ip route</code> en R1: aparece <code>O*E2 0.0.0.0/0</code>. Repite el ping: ahora sale por R3.</li>
-  </ol>
-  </details>
-  <div data-lab="ospfborde"></div>
-  <details class="sol"><summary>Solución comentada</summary>
-<pre><span class="p">R3</span>  (router de borde)
-ip route 0.0.0.0 0.0.0.0 203.0.113.1    <span class="c">! salida a Internet por el ISP</span>
-router ospf 1
- network 10.0.13.0 0.0.0.3 area 0
- network 10.0.23.0 0.0.0.3 area 0       <span class="c">! el enlace con el ISP no va en OSPF</span>
- default-information originate          <span class="c">! reparte su ruta por defecto</span>
-<span class="p">R1</span>  router ospf 1 · redes 10.0.12.0/30, 10.0.13.0/30 y 192.168.1.0/24 · passive-interface gi0/2
-<span class="p">R2</span>  router ospf 1 · redes 10.0.12.0/30, 10.0.23.0/30 y 192.168.2.0/24 · passive-interface gi0/2
-<span class="p">ISP</span> ip route 192.168.0.0 255.255.0.0 203.0.113.2   <span class="c">! vuelta hacia la empresa</span></pre>
-  <p>Resultado en R1: <code>O*E2 0.0.0.0/0 [110/1] via 10.0.13.2</code> y <code>Gateway of last resort is 10.0.13.2</code>. Es una ruta <b>externa</b> (E2): viene de fuera de OSPF y su métrica (1) no suma los costes internos. <code>default-information originate</code> solo reparte la ruta si R3 tiene una ruta por defecto; con <code>always</code> la repartiría aunque no la tuviera, y el tráfico se perdería en R3.</p>
-  </details>
-</section>
-
 <section class="slide" id="test" data-tab="Test final">
   <div class="kicker">Test final</div>
   <h2>Test de OSPF</h2>
@@ -351,7 +408,7 @@ router ospf 1
 </main>
 <script src="engine.js?v=5"></script>
 <script src="escenas-red.js?v=8"></script>
-<script src="lab-red.js?v=29"></script>
+<script src="lab-red.js?v=30"></script>
 <script src="zoom.js?v=4"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>

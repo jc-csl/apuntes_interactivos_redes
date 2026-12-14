@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>STP, DNS y web · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=23">
+<link rel="stylesheet" href="temas.css?v=24">
 </head>
 <body>
 <header class="topbar">
@@ -73,7 +73,6 @@ Gi0/2            Desg FWD 4         128.26   P2p</pre>
     <li>WEB1 y WEB2 con «WEB1 de alumno» y «WEB2 de alumno». DNS con web1, web2, r2 (10.0.0.2) y sw3 en <code>alumno.com</code>.</li>
     <li>Desde PC1: <code>nslookup web1.alumno.com</code> y el navegador.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1stp"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -103,7 +102,6 @@ spanning-tree vlan 1 root primary
     <li>Mira en <code>show spanning-tree</code> de SW2 qué puerto queda bloqueado.</li>
     <li>WEB con «Web de alumno»; DNS con <code>www.alumno.com</code> y <code>sw4.alumno.com</code>. Prueba desde PC0.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1stp2"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -132,8 +130,8 @@ spanning-tree vlan 1 root primary
 
 <footer><a href="remoto.html">← Telnet y SSH</a><a href="ppp.html">Siguiente: PPP con CHAP →</a></footer>
 </main>
-<script src="lab-red.js?v=35"></script>
-<script src="zoom.js?v=4"></script>
+<script src="lab-red.js?v=36"></script>
+<script src="zoom.js?v=5"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>
 </body>

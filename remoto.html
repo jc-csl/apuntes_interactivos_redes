@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Telnet y SSH · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=23">
+<link rel="stylesheet" href="temas.css?v=24">
 </head>
 <body>
 <header class="topbar">
@@ -80,7 +80,6 @@ C:\&gt; ssh -l ssh-user 10.0.23.2</pre>
     <li>R3: SSH con dominio <code>alumno.com</code>, claves de 1024 bits, usuario <code>ssh-user</code> / <code>Sanluis123</code> y solo SSH; <code>enable secret enable</code>.</li>
     <li>Desde PC1: <code>telnet 192.168.3.253</code> y <code>ssh -l ssh-user 10.0.23.2</code>, y <code>enable</code> en cada sesión.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1remoto"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -119,7 +118,6 @@ C:\&gt; ssh -l ssh-user 10.0.23.2</pre>
     <li>R2: <code>enable secret enable</code> y vty con <code>password cisco</code> y <code>login</code>, solo Telnet.</li>
     <li>Desde PC2: <code>ssh -l admin 192.168.1.253</code>. Desde PC1: <code>telnet 10.0.0.2</code>.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1remoto2"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -157,8 +155,8 @@ C:\&gt; ssh -l ssh-user 10.0.23.2</pre>
 
 <footer><a href="wifi.html">← Wi-Fi</a><a href="stp.html">Siguiente: STP, DNS y web →</a></footer>
 </main>
-<script src="lab-red.js?v=35"></script>
-<script src="zoom.js?v=4"></script>
+<script src="lab-red.js?v=36"></script>
+<script src="zoom.js?v=5"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>
 </body>

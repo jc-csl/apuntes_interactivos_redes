@@ -3,6 +3,8 @@
 const assert = require('assert');
 const { build, LABS, showRoute, parse, normIf, cliLine, promptOf, runShow, missionsOf, iosDevs, pcLine, pcPrompt, remoteOk, resolve, browse, showStp } = require('./lab-red.js');
 
+// la pantalla del laboratorio (mount) arranca el panel de ping con la primera pareja de traces
+for (const [id, l] of Object.entries(LABS)) assert.ok(l.traces && l.traces.length && l.traces.every(([x, y]) => l.hosts[x] && l.hosts[y]), id + ': sin traces o con equipos que no existen');
 const allOk = (id, texts) => LABS[id].checks(build(LABS[id], texts)).filter(c => !c[0]).map(c => c[1]);
 
 // abreviaturas y prompt pegado
@@ -609,5 +611,12 @@ const h0 = (net, r) => net.routes[r].some(x => x.t === 'R' && x.len === 0);
   assert.deepStrictEqual(e.ping('PC2', 'INET').go.path, ['PC2', 'SW2', 'R2', 'R3', 'R4', 'INET']);
   assert.ok(!build(E, { ...E.sol, R2: E.sol.R2.replace(' ip helper-address 10.30.23.2\n', '') }).hosts.Laptop1.ip, 'sin helper no hay IP');
   assert.ok(allOk('r1examen2', { ...E.sol, R3: E.sol.R3 + '\nip route 0.0.0.0 0.0.0.0 85.85.85.2' }).some(t => /R3: sin ruta por defecto/.test(t)));
+}
+// show de verificación: cuenta si al lanzarlo ya muestra lo esperado, y sigue contando al configurar otro router (end en R4)
+{ const { markShown, verifyChecks, showKey } = require('./lab-red.js'), L = LABS.ospfanillo, k = showKey('show ip ospf neighbor'), sh = {};
+  assert.ok(!markShown(L, build(L, {}), sh, 'R1', k) && !sh.R1, 'sin vecinos el show no cuenta');
+  assert.ok(markShown(L, build(L, L.sol), sh, 'R1', k) && !markShown(L, build(L, L.sol), sh, 'R1', k), 'cuenta una vez');
+  const n = build(L, { ...L.sol, R4: L.sol.R4 + '\nend' }); n.shown = sh;
+  assert.deepStrictEqual(verifyChecks(n, L).slice(0, 2).map(c => c[0]), [true, false], 'R1 sigue en verde; R2 falta por lanzar');
 }
 console.log('vlan: OK');

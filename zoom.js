@@ -3,7 +3,7 @@
 (function () {
   const SEL = '.lab-topo, #topo';
   // terminal: el laboratorio entero a pantalla completa; arriba topología y ping reducidos,
-  // abajo misiones (solo lo pendiente) y terminal escaladas
+  // abajo misiones y terminal escaladas
   const termZoom = (btn, on) => {
     const row = btn.closest('.lab-red, main');
     on = row.classList.toggle('term-zoomed', on);

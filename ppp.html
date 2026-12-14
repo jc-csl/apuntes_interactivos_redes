@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PPP con CHAP · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=23">
+<link rel="stylesheet" href="temas.css?v=24">
 </head>
 <body>
 <header class="topbar">
@@ -61,7 +61,6 @@ show ip interface brief</pre>
     <li>Ruta por defecto en R1, R3 y R4 hacia R2; en R2 una estática a cada LAN.</li>
     <li>Ping de PC1 a SRV y a INET (8.8.8.8). Mira <code>show interfaces serial</code> en R2.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1ppp"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -94,7 +93,6 @@ ip route 8.8.8.0 255.255.255.0 1.1.1.1
     <li>R2–R3: PAP con la contraseña <code>asir</code>.</li>
     <li>R1 y R3 con ruta por defecto hacia R2; R2 con una estática a cada LAN. Ping de PC1 a SRV.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1ppp2"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -142,8 +140,8 @@ ip route 8.8.8.0 255.255.255.0 1.1.1.1
 
 <footer><a href="stp.html">← STP, DNS y web</a><a href="simulacro.html">Siguiente: Simulacro →</a></footer>
 </main>
-<script src="lab-red.js?v=35"></script>
-<script src="zoom.js?v=4"></script>
+<script src="lab-red.js?v=36"></script>
+<script src="zoom.js?v=5"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>
 </body>

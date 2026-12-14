@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DHCP · Redes · Apuntes interactivos</title>
-<link rel="stylesheet" href="temas.css?v=23">
+<link rel="stylesheet" href="temas.css?v=24">
 </head>
 <body>
 <header class="topbar">
@@ -66,7 +66,6 @@ show running-config | section dhcp</pre>
     <li>PC1, PC2 y PC3 en DHCP: comprueba con <code>ipconfig</code> que la IP está en su rango, y <code>show ip dhcp binding</code> en el router.</li>
     <li>Rutas estáticas entre las dos LAN y ping.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1dhcp"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -99,7 +98,6 @@ ip route 172.16.10.0 255.255.255.0 10.0.0.1</pre>
     <li>R1: <code>ip helper-address 10.0.0.2</code> en su interfaz de la LAN.</li>
     <li>PC1, PC2 y PC3 en DHCP; ping de PC1 al servidor.</li>
   </ol>
-  <p>Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>
   </details>
   <div data-lab="r1dhcp2"></div>
   <details class="sol"><summary>Solución comentada</summary>
@@ -134,8 +132,8 @@ ip route 172.16.10.0 255.255.255.0 10.0.0.1</pre>
 
 <footer><a href="estaticas.html">← Rutas estáticas</a><a href="wifi.html">Siguiente: Wi-Fi →</a></footer>
 </main>
-<script src="lab-red.js?v=35"></script>
-<script src="zoom.js?v=4"></script>
+<script src="lab-red.js?v=36"></script>
+<script src="zoom.js?v=5"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>
 </body>

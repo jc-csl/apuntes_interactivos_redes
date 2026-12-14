@@ -3743,6 +3743,12 @@ function verifyChecks(net, lab) {
     return [good && ran, `${d}: ${cmd} → ${txt}` + (!good ? ' (aún no se ve: revisa las misiones anteriores)' : !ran ? ` (escríbelo en la terminal de ${d})` : '')];
   });
 }
+// un show cuenta para la verificación si, al lanzarlo, ya muestra lo esperado; después no se pierde al seguir configurando
+function markShown(lab, net, shown, d, k) {
+  const v = (lab.verify || []).filter(x => x[0] === d && showKey(x[1]) === k);
+  if (!v.length || !v.every(x => x[2](net)) || (shown[d] || []).includes(k)) return false;
+  shown[d] = (shown[d] || []).concat(k); return true;
+}
 const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // misiones de verificación: una si hay pocas comprobaciones; si no, una por show (los show sueltos van con el anterior)
 function verifyMissions(lab) {
@@ -3751,7 +3757,7 @@ function verifyMissions(lab) {
   else for (const c of [...new Set(v.map(x => showKey(x[1])))]) { const g = v.filter(x => showKey(x[1]) === c); if (g.length === 1 && groups.length) groups[groups.length - 1].push(...g); else groups.push(g); }
   return groups.map(g => ({ first: true, v: g, m: new RegExp('^(?:' + g.map(([d, c]) => reEsc(`${d}: ${c} →`)).join('|') + ')'),
     t: (c => c.length > 3 ? 'Verifica con los show más representativos' : 'Verifica con ' + c.join(' · '))([...new Set(g.map(x => x[1].replace(/ (serial )?\d\S*$/, '')))]),
-    d: 'Con la configuración terminada, escribe cada show en la terminal de su equipo (en modo privilegiado, o do show … en configuración) y lee la salida: la tarea se marca cuando lo lanzas y muestra lo esperado. Si después cambias la configuración, vuelve a lanzarlos.' }));
+    d: 'Con la configuración terminada, escribe cada show en la terminal de su equipo (en modo privilegiado, o do show … en configuración) y lee la salida: la tarea se marca si, al lanzarlo, ya muestra lo esperado. Si lo lanzaste antes de terminar, vuelve a lanzarlo.' }));
 }
 function baseChecks(net, dev, base) {
   const b = parse(base), c = net.D[dev].cfg, out = [];
@@ -3942,22 +3948,26 @@ function mount(el, id) {
   const start = d => (lab.start || {})[d] || ''; // laboratorio de averías: la red empieza con la configuración estropeada
   const ST = Object.fromEntries(all.map(d => [d, { text: d in saved ? saved[d] : start(d), mode: 'user', out: [], hist: [], hi: 0 }]));
   const PS = Object.fromEntries(hosts.map(h => [h, { sess: null, wait: null }])); // símbolo del sistema de cada equipo final
-  let SHOWN = saved._shown || {}; // show lanzados por equipo desde el último cambio de configuración (misión «Verifica con show»)
+  let SHOWN = saved._shown || {}; // show lanzados por equipo cuando ya mostraban lo esperado (misión «Verifica con show»)
   let cur = devs.find(d => lab.sol[d]) || devs[0], net = null, path = null, last = null;
   const kind = d => KIND[lab.devices[d] ? lab.devices[d].type : lab.hosts[d].kind || 'pc'];
   const hasSe = lab.links.some(l => l[1].startsWith('Se')), hasWl = hosts.some(h => lab.hosts[h].at[1] === 'wifi');
   const solV = [...new Set(devs.flatMap(d => lab.sol[d] ? [...parse(lab.sol[d]).vlans] : []))].filter(v => v > 1).sort((a, b) => a - b);
   const vLeg = solV.length ? solV.map(v => `<span><i style="border-top-color:${vcol(v)}"></i>VLAN ${v}</span>`).join('') + '<span><i class="tr"></i>Troncal 802.1Q</span>' : '';
   const forms = Object.fromEntries(gui.map(d => [d, guiForm(lab, d, uid + d)]));
+  // título dentro del laboratorio (también con la terminal ampliada): tema de la página y laboratorio del enunciado
+  const sec = el.closest('section'), kick = sec && sec.querySelector('.lab-intro .kicker'), h2 = sec && sec.querySelector('.lab-intro h2');
+  const tema = document.title.split(' · ')[0].replace(/^Laboratorios /, ''), labN = kick ? kick.textContent.replace(/^Reto \d+ · /, '') : '';
   el.classList.add('lab-red');
   el.innerHTML = `<div class="lr-row lr-top">
-      <section class="lr-card lr-net"><h3>Red del laboratorio</h3><div class="lab-topo"></div>
+      <section class="lr-card lr-net"><h3>${esc(tema)}${labN ? ' · ' + esc(labN) : ''}${h2 ? `<small>${esc(h2.textContent)}</small>` : ''}</h3><div class="lab-topo"></div>
         <p class="lr-legend"><span><i class="gi"></i>Gigabit</span><span><i class="fa"></i>FastEthernet</span>${hasSe ? '<span><i class="se"></i>Serie</span>' : ''}${hasWl ? '<span><i class="wl"></i>Wi-Fi</span>' : ''}${vLeg}<span><i class="ok"></i>Ida del ping</span><span><i class="bk"></i>Vuelta (si va por otro camino)</span><span>🔍 clic en la red para ampliarla</span><span>✥ arrastra los textos para recolocarlos</span><button type="button" class="btn lr-etq">↺ Colocar textos</button></p></section>
       <section class="lr-card lr-pcard"><details class="lr-pdet" open><summary><h3>Ping y tracert</h3></summary>
         <div class="lr-ping"><label>Desde <select data-p="a">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <label>Destino <select data-p="b">${hosts.map(h => `<option>${h}</option>`).join('')}</select></label>
           <button type="button" class="btn primary" data-a="ping">▶ Ping</button><button type="button" class="btn" data-a="trace">⇢ Tracert</button>
-          <label>Animación <select class="lr-spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
+          <label>Animación <select class="lr-spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+          <label>Veces <select class="lr-rep"><option>1</option><option>2</option><option>4</option><option value="indefinite">sin fin</option></select></label><button type="button" class="btn" data-a="stop">■ Parar</button></div>
         <pre class="lr-pout" aria-live="polite">Elige origen y destino y pulsa Ping (camino de ida y vuelta) o Tracert (routers que atraviesa, salto a salto).</pre>
         <table class="lr-hosts"></table></details></section>
     </div>
@@ -3971,6 +3981,7 @@ function mount(el, id) {
           <button type="button" class="btn primary" data-a="apply">Aplicar la solución</button></div>
 </section>
       <section class="lr-card lr-term"><div class="lr-head"><h3>Terminal IOS${gui.length ? ' y equipos' : ''}</h3><button type="button" class="btn" data-zoom-term aria-pressed="false">⛶ Ampliar terminal</button></div>
+        ${gui.length ? '<p class="lr-lead">Los routers y switches se configuran en la terminal; los PC, portátiles, servidores y puntos de acceso, en su pestaña <b>▣</b> con la ventana gráfica (como en Packet Tracer). Cada equipo final tiene también un <b>símbolo del sistema</b> con <code>ipconfig</code>, <code>ping</code>, <code>tracert</code>, <code>nslookup</code>, <code>telnet</code> y <code>ssh -l</code>.</p>' : ''}
         <div class="lab-tabs" role="tablist">${all.map(d => `<button type="button" role="tab" data-d="${d}"${gui.includes(d) ? ' class="gui"' : ''}>${d}</button>`).join('')}</div>
         <div class="lr-gui" hidden></div>
         <pre class="lr-screen" aria-live="polite"></pre>
@@ -4052,6 +4063,8 @@ function mount(el, id) {
     po.innerHTML = esc(head) + (q.ok ? `<span class="okk">!!!!!  éxito</span>\n ida:    ${esc(pathTxt(q.go.path))}\n vuelta: ${esc(pathTxt(q.back.path))}`
       : `<span class="badd">.....  falla</span>\n ida: ${esc(pathTxt(q.go.path))}\n <span class="diag">${esc(q.why)}</span>`);
   }
+  // nuevo ping o tracert (o cambio de velocidad o de veces): vuelve a animarse aunque se hubiera parado
+  function play(again) { if (again && !last) return; delete $('.lab-topo').dataset.stop; if (last) showPing(); drawTopo($('.lab-topo'), lab, path, net); }
   function drawMissions() {
     const n = ms.filter(m => m.done).length, k = ms.findIndex(m => !m.done);
     $('.lr-count').textContent = `${n}/${ms.length}`;
@@ -4077,7 +4090,7 @@ function mount(el, id) {
   function applyMission(i) {
     const m = ms[i];
     if (m.v) {
-      for (const [d, cmd] of m.v) { print(d, promptOf(d, { mode: 'priv' }) + ' ' + cmd, 'echo'); print(d, runShow(net, lab, d, cmd, ST[d].text), 'o'); const k = showKey(cmd); if (!(SHOWN[d] || []).includes(k)) SHOWN[d] = (SHOWN[d] || []).concat(k); }
+      for (const [d, cmd] of m.v) { print(d, promptOf(d, { mode: 'priv' }) + ' ' + cmd, 'echo'); print(d, runShow(net, lab, d, cmd, ST[d].text), 'o'); markShown(lab, net, SHOWN, d, showKey(cmd)); }
       NOTE[i] = 'Lanzados los show en la terminal de cada equipo: léelos allí.';
     } else {
       const r = applyOf(lab, m, texts());
@@ -4088,7 +4101,6 @@ function mount(el, id) {
         if (st.mode === 'cfg') st.mode = 'priv';
         print(d, `! Misión ${i + 1} aplicada (${m.t}). Comandos ejecutados:`, 'lab'); x.add.split('\n').forEach(l => print(d, l, 'echo'));
       }
-      if (Object.keys(r).length) SHOWN = {};
       NOTE[i] = Object.keys(r).length ? 'Aplicada en: ' + Object.keys(r).join(', ') + '. Los comandos aparecen en la terminal de cada equipo.' : 'Esta misión ya coincide con la solución en todos los equipos.';
     }
     gbox.dataset.d = ''; save(); refresh(); renderTerm();
@@ -4100,7 +4112,7 @@ function mount(el, id) {
     set.has(i) ? set.delete(i) : set.add(i); drawMissions();
   };
   // ventana gráfica: cada cambio se guarda y se vuelve a comprobar todo
-  const guiSave = () => { ST[cur].text = guiRead(gbox, parseEnd(ST[cur].text)); SHOWN = {}; save(); refresh(); };
+  const guiSave = () => { ST[cur].text = guiRead(gbox, parseEnd(ST[cur].text)); save(); refresh(); };
   gbox.addEventListener('change', e => { if (e.target.closest('[data-g]')) guiSave(); });
   gbox.addEventListener('click', e => {
     const del = e.target.closest('[data-del]'), addB = e.target.closest('[data-add]');
@@ -4108,7 +4120,7 @@ function mount(el, id) {
     const E = parseEnd(ST[cur].text);
     if (del) E.records.splice(+del.dataset.del, 1);
     else { const nm = gbox.querySelector('[data-r=name]').value.trim().toLowerCase(), ip = gbox.querySelector('[data-r=ip]').value.trim(); if (!nm || ip2n(ip) === null) return; E.records = E.records.filter(r => r.name !== nm).concat({ name: nm, ip }); }
-    ST[cur].text = guiRead(gbox, E); gbox.dataset.d = ''; SHOWN = {}; save(); refresh(); renderTerm();
+    ST[cur].text = guiRead(gbox, E); gbox.dataset.d = ''; save(); refresh(); renderTerm();
   });
   function exec(line) {
     const st = ST[cur], before = st.text;
@@ -4119,7 +4131,7 @@ function mount(el, id) {
       const out = pcLine(lab, cur, ps, line, () => net, d => ST[d]);
       out.forEach(([x, c]) => print(cur, x, c));
       if (out.changed) { save(); refresh(); }
-      if (out.ping || out.trace) { last = [cur, out.ping || out.trace, out.trace ? 'trace' : 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); }
+      if (out.ping || out.trace) { last = [cur, out.ping || out.trace, out.trace ? 'trace' : 'ping']; play(); }
       renderTerm(); return;
     }
     print(cur, prompt() + ' ' + line, 'echo');
@@ -4127,10 +4139,10 @@ function mount(el, id) {
     const res = cliLine(lab, cur, st, line, () => net);
     for (const [x, c] of res) print(cur, x, c);
     const sk = showKey(line); // un show bien escrito cuenta para la misión de verificación
-    if (st.text !== before) { SHOWN = {}; save(); refresh(); }
-    else if (sk && !res.some(x => x[1] === 'err') && !(SHOWN[cur] || []).includes(sk)) { SHOWN[cur] = (SHOWN[cur] || []).concat(sk); save(); refresh(); }
+    if (st.text !== before) { save(); refresh(); }
+    else if (sk && !res.some(x => x[1] === 'err') && markShown(lab, net, SHOWN, cur, sk)) { save(); refresh(); }
     const pr = res.ping || res.trace; // ping o traceroute desde el router: también en el panel y en la topología
-    if (pr) { last = [cur, pr.ip, res.trace ? 'trace' : 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); }
+    if (pr) { last = [cur, pr.ip, res.trace ? 'trace' : 'ping']; play(); }
     renderTerm();
   }
   input.onkeydown = e => {
@@ -4146,13 +4158,15 @@ function mount(el, id) {
   };
   screen.onclick = () => input.focus();
   el.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => { cur = b.dataset.d; renderTerm(); if (!gui.includes(cur) || isHost(cur)) input.focus(); });
-  $('[data-a=ping]').onclick = () => { last = [selA.value, selB.value, 'ping']; showPing(); drawTopo($('.lab-topo'), lab, path, net); };
-  $('.lr-spd').onchange = e => { $('.lab-topo').dataset.spd = e.target.value; drawTopo($('.lab-topo'), lab, path, net); };
-  $('[data-a=trace]').onclick = () => { last = [selA.value, selB.value, 'trace']; showPing(); drawTopo($('.lab-topo'), lab, path, net); };
+  $('[data-a=ping]').onclick = () => { last = [selA.value, selB.value, 'ping']; play(); };
+  $('.lr-spd').onchange = e => { $('.lab-topo').dataset.spd = e.target.value; play(true); };
+  $('.lr-rep').onchange = e => { $('.lab-topo').dataset.rep = e.target.value; play(true); };
+  $('[data-a=stop]').onclick = () => { $('.lab-topo').dataset.stop = '1'; drawTopo($('.lab-topo'), lab, path, net); };
+  $('[data-a=trace]').onclick = () => { last = [selA.value, selB.value, 'trace']; play(); };
   $('[data-a=sol]').onclick = e => { const s = $('.lr-sol'); s.hidden = !s.hidden; e.target.textContent = s.hidden ? 'Solución completa' : 'Ocultar solución'; };
   $('[data-a=apply]').onclick = () => {
     all.filter(d => lab.sol[d]).forEach(d => { ST[d].text = lab.sol[d]; ST[d].mode = 'priv'; if (devs.includes(d)) print(d, '! Solución aplicada: compruébala con show running-config', 'lab'); });
-    SHOWN = {}; gbox.dataset.d = ''; save(); refresh(); renderTerm();
+    gbox.dataset.d = ''; save(); refresh(); renderTerm();
   };
   $('[data-a=clear]').onclick = () => {
     if (!confirm(lab.start ? '¿Volver a la red averiada del principio? Se pierde lo que has cambiado.' : '¿Borrar todo lo que has configurado en este laboratorio?')) return;
@@ -4330,12 +4344,12 @@ function drawTopo(box, lab, q, net) {
     });
     return [d, len];
   };
-  if (q && !(root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+  if (q && !box.dataset.stop && !(root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
     const [dg, lg] = seg(go, q.go.used), [db, lb] = back ? seg(back, q.back.used) : ['', 0];
-    const dur = (Math.max(2, (lg + lb) / 300) / (+box.dataset.spd || 1)).toFixed(1) + 's', path = dg + db.replace(/^M\S+/, '');
+    const dur = (Math.max(2, (lg + lb) / 300) / (+box.dataset.spd || 1)).toFixed(1) + 's', path = dg + db.replace(/^M\S+/, ''), rep = box.dataset.rep || 1;
     const dot = mk('circle', { r: 13, fill: q.ok ? '#0b8763' : '#c62828', stroke: '#fff', 'stroke-width': 4 }, svg);
-    mk('animateMotion', { dur, repeatCount: 4, fill: 'freeze', path }, dot);
-    const disc = (el, attr, vals, kt) => mk('animate', { attributeName: attr, values: vals.join(';'), keyTimes: kt.join(';'), calcMode: 'discrete', dur, repeatCount: 4, fill: 'freeze' }, el);
+    mk('animateMotion', { dur, repeatCount: rep, fill: 'freeze', path }, dot);
+    const disc = (el, attr, vals, kt) => mk('animate', { attributeName: attr, values: vals.join(';'), keyTimes: kt.join(';'), calcMode: 'discrete', dur, repeatCount: rep, fill: 'freeze' }, el);
     const H = vmode ? vlanHops(go, q.go.used, false).concat(back ? vlanHops(back, q.back.used, true) : []) : [];
     if (H.length && H.some(h => h.v)) {
       // con VLAN: el paquete lleva el color de la VLAN de cada tramo y, en los troncales, la etiqueta 802.1Q (no en la nativa)
@@ -4347,7 +4361,7 @@ function drawTopo(box, lab, q, net) {
         const g = mk('g', { opacity: 0 }, svg), lbl = '802.1Q · VLAN ' + t, w = lbl.length * 8.4 + 16;
         mk('rect', { x: -w / 2, y: -50, width: w, height: 24, rx: 12, fill: vcol(t), stroke: '#fff', 'stroke-width': 2 }, g);
         mk('text', { y: -33, 'text-anchor': 'middle', class: 't', style: 'fill:#fff;font-size:15px' }, g, lbl);
-        mk('animateMotion', { dur, repeatCount: 4, fill: 'freeze', path }, g);
+        mk('animateMotion', { dur, repeatCount: rep, fill: 'freeze', path }, g);
         disc(g, 'opacity', H.map(h => h.tag && h.v === t ? 1 : 0), kt);
       }
     } else if (back) disc(dot, 'fill', ['#0b8763', '#d9700a'], ['0', (lg / (lg + lb)).toFixed(3)]);
@@ -4397,7 +4411,7 @@ function drawTopo(box, lab, q, net) {
 
 // equipos con terminal IOS (routers y switches; no el punto de acceso ni los equipos finales)
 const iosDevs = lab => Object.keys(lab.devices).filter(d => lab.devices[d].type !== 'ap');
-const api = { hintOf, diagOf, applyOf, showKey, verifyChecks, iosDevs, parseEnd, endText, pcLine, pcPrompt, vtyOpen, remoteOk, resolve, browse, showStp, complete, parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
+const api = { hintOf, diagOf, applyOf, showKey, markShown, verifyChecks, iosDevs, parseEnd, endText, pcLine, pcPrompt, vtyOpen, remoteOk, resolve, browse, showStp, complete, parse, build, showRoute, showOspfIf, showOspfNb, runShow, cliLine, promptOf, LABS, mount, missionsOf, normIf, classful };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else {
   root.LabRed = api;

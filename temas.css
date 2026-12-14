@@ -150,6 +150,7 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lr-row{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 .lr-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0;background:var(--surface)}
 .lr-card h3{margin:0 0 6px;font-size:1.05rem}
+.lr-net h3 small{display:block;font-weight:400;font-size:.8rem;color:var(--muted)}
 .lab-topo{border-radius:6px;background:var(--surface-2)}
 .lr-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.8rem;color:var(--muted);margin:6px 0 0}
 .lr-legend i{display:inline-block;width:22px;height:0;border-top:4px solid #0769ad;vertical-align:middle;margin-right:4px}
@@ -254,7 +255,7 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .lab-topo.zoomed svg,#topo.zoomed svg{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important}
 .lab-topo:focus-visible,#topo:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 /* zoom de la terminal (zoom.js): laboratorio a pantalla completa. Arriba topología y ping reducidos;
-   abajo misiones (solo comprobaciones pendientes) y terminal escaladas, la terminal mayor y con más contraste */
+   abajo misiones y terminal escaladas, la terminal mayor y con más contraste */
 .term-zoomed{position:fixed!important;inset:1vh 1vw;z-index:100;height:auto!important;width:auto!important;max-width:none!important;margin:0!important;padding:10px;border-radius:10px;background:var(--bg);
   box-shadow:0 0 0 100vmax rgba(7,26,44,.72);display:grid!important;gap:10px;grid-template-rows:minmax(0,28fr) minmax(0,72fr)!important}
 .term-zoomed>.lr-bottom,.term-zoomed>.work-row{grid-template-columns:minmax(0,1fr) minmax(0,2.7fr)!important}
@@ -265,7 +266,7 @@ svg .sep{stroke:#1d4566;stroke-width:1;stroke-dasharray:5 5}
 .term-zoomed .lr-screen .info,.term-zoomed #term .info{color:#d6e6f5}.term-zoomed .lr-screen .err,.term-zoomed #term .err{color:#ff9b9b}
 .term-zoomed .lr-prompt,.term-zoomed #prompt{color:#9be3ff}
 .term-zoomed .lr-lead,.term-zoomed .missions>.lead,.term-zoomed .terminal-card>.lead,.term-zoomed .topology .lead,.term-zoomed .ping-card .lead,
-.term-zoomed .ms .mb>p,.term-zoomed .ms .mb li.ok{display:none}
+.term-zoomed .ms .mb>p{display:none}
 .term-zoomed .ms .mb li.ko{font-weight:600}
 .lr-term .lr-head [data-zoom-term],.terminal-card .lr-head [data-zoom-term]{font-size:.85rem;padding:.25em .7em}
 /* pestañas de apartado (tabs.js) */

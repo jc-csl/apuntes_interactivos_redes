@@ -20,7 +20,7 @@ La barra superior de todas las páginas lleva a **Inicio · RETO 1 · RETO 2 · 
 
 | Página | Contenido |
 |---|---|
-| `tcpip.html` | Modelo TCP/IP de 5 capas (PDU, protocolos, direcciones, equipos), animación de encapsulación y desencapsulación, animación del viaje de un mensaje por tres redes (la trama se lee y se regenera en cada router: cambian las MAC, la IP no) y comprobaciones desde el PC |
+| `tcpip.html` | Modelo TCP/IP de 5 capas (PDU, protocolos, direcciones, equipos), animación de encapsulación y desencapsulación, animación de ida y vuelta por un router (solo lee la MAC y la IP destino y reescribe las MAC; las capas 4 y 5 solo las leen los extremos), animación del viaje de un mensaje por tres redes (la trama se lee y se regenera en cada router: cambian las MAC, la IP no) y comprobaciones desde el PC |
 | `estaticas.html` | Rutas estáticas, ruta por defecto, ruta resumida y ruta de vuelta. Lab 1 (dos routers) y Lab 2 (tres routers con ISP) |
 | `dhcp.html` | Pool, rango con `excluded-address`, DORA, relay con `ip helper-address`. Lab 3 (dos routers con rangos distintos) |
 | `wifi.html` | Punto de acceso (SSID, WPA2-PSK, canal) y portátiles por DHCP de la .150 a la .179. Lab 4 |
@@ -57,7 +57,7 @@ Autocomprobación del laboratorio VLAN: abre `laboratorio.html#selftest` y mira 
 - `temas.css`: estilo de las páginas nuevas (mismo estilo que Apuntes_interactivos_git_github).
 - `engine.js`: motor de animaciones paso a paso (compartido con VLAN).
 - `escenas-red.js`: animaciones de multicapa, RIP, OSPF y comparativa.
-- `escenas-reto1.js`: animaciones del modelo TCP/IP (encapsulación y viaje de una trama por tres redes).
+- `escenas-reto1.js`: animaciones del modelo TCP/IP (encapsulación, ida y vuelta por un router y viaje de una trama por tres redes).
 - `tabs.js`: pestañas de apartado (las secciones con `data-tab` se muestran de una en una; `#id` en la URL abre la suya). Los enlaces a CSS y JS llevan `?v=N`: súbelo al cambiarlos para que el navegador no use la copia antigua.
 - `quiz.js`: tests finales de todos los temas (un banco de preguntas por tema, elegido con `data-quiz` en el formulario); opciones barajadas, botón *Solución* por pregunta, *Corregir* y *Reiniciar*.
 - `lab-red.js`: analizador IOS (abreviaturas, formas `no`, `passive-interface default`, estáticas flotantes, comandos de consola y vty aceptados sin efecto), cálculo de rutas, salida de los `show` que escribe el alumno y laboratorios de los temas nuevos.

@@ -41,6 +41,13 @@
   <div data-scene="tcpip-enc"></div>
 </section>
 
+<section class="slide" id="idavuelta" data-tab="Ida y vuelta: MAC e IP">
+  <div class="kicker">Animación</div>
+  <h2>Ida y vuelta por un router: solo lee la MAC y la IP destino</h2>
+  <p class="lead">En cada salto, de ida y de vuelta, el router sube solo hasta la capa 3: comprueba la <b>MAC destino</b>, lee la <b>IP destino</b> para enrutar y crea una trama nueva con las <b>MAC reescritas</b>. Las capas 4 y 5 solo las leen PC1 y el servidor.</p>
+  <div data-scene="tcpip-capas"></div>
+</section>
+
 <section class="slide" id="viaje" data-tab="El viaje de una trama">
   <div class="kicker">Animación</div>
   <h2>La MAC cambia en cada red; la IP, no</h2>
@@ -81,7 +88,7 @@ nslookup web1.alumno.com <span class="c">! DNS (capa 5): nombre → IP</span></p
 </main>
 <script src="engine.js?v=4"></script>
 <script src="escenas-red.js?v=7"></script>
-<script src="escenas-reto1.js?v=2"></script>
+<script src="escenas-reto1.js?v=3"></script>
 <script src="quiz.js?v=7"></script>
 <script src="tabs.js?v=4"></script>
 </body>

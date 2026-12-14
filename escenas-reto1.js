@@ -164,3 +164,153 @@ SCENES['tcpip-viaje'] = {
     };
   }
 };
+
+/* ---- ida y vuelta por un router: en cada salto R1 lee solo la MAC y la IP destino, y reescribe las MAC; las capas 4 y 5 solo las leen los extremos ---- */
+const KX = [110, 650, 1190], KY = i => 92 + i * 78, KW = 180, KH = 62; // columnas PC1, R1, Servidor; filas capa 5 (0) … capa 1 (4)
+const KCOL = [R1C.app, R1C.tra, R1C.red, R1C.enl, R1C.fis];
+// campos de la trama (abajo): [id, título, ancho, capa (fila)]
+const KF = [['mdst', 'MAC destino', 165, 3], ['msrc', 'MAC origen', 165, 3], ['ipo', 'IP origen', 150, 2], ['ipd', 'IP destino', 150, 2], ['ttl', 'TTL', 70, 2],
+  ['port', 'Puertos TCP', 160, 1], ['data', 'Datos (HTTP)', 180, 0], ['fcs', 'FCS', 80, 3]];
+const KM = { pc: '00E0.F7A1.0001', r0: '0060.47B3.1A01', r1: '0060.47B3.1A02', srv: '0002.16C4.0003' };
+const IDA = { mdst: KM.r0, msrc: KM.pc, ipo: '192.168.1.10', ipd: '192.168.2.10', ttl: '128', port: '49152 → 80', data: 'GET /index.html', fcs: '✓' };
+const VUELTA = { mdst: KM.r1, msrc: KM.srv, ipo: '192.168.2.10', ipd: '192.168.1.10', ttl: '128', port: '80 → 49152', data: '200 OK · página', fcs: '✓' };
+SCENES['tcpip-capas'] = {
+  steps: [
+    { t: 'Ida y vuelta por un router: ¿qué lee cada equipo?', h: 'PC1 pide una página al servidor, que está en otra red, y el servidor responde. Por el medio hay un <b>router</b> (R1). PC1 y el servidor usan las <b>5 capas</b>; el router solo trabaja hasta la <b>capa 3</b>: lee la <b>MAC destino</b> y la <b>IP destino</b>, nunca el segmento TCP ni los datos. Abajo, la trama que viaja, campo a campo.',
+      run(c) { c.reset(); } },
+    { t: 'Ida · PC1 encapsula la petición', h: 'Datos HTTP (capa 5) → TCP con los <b>puertos</b> 49152 → 80 (capa 4) → IP 192.168.1.10 → 192.168.2.10, TTL 128 (capa 3) → Ethernet con <b>MAC destino = R1</b> (su puerta de enlace), MAC origen = PC1 y FCS (capa 2) → bits.',
+      async run(c, A) { await c.encap(A, 0); } },
+    { t: 'Ida · los bits llegan a R1', h: 'Por el cable solo van <b>bits</b>. R1 los recibe por Gi0/0.',
+      async run(c, A) { await c.cable(A, 0, 1); } },
+    { t: 'Ida · R1 lee la MAC destino y la IP destino', h: 'Capa 2: la <b>MAC destino</b> es la suya (.1A01) → quita la trama. Capa 3: lee la <b>IP destino</b> 192.168.2.10, la busca en su tabla de rutas (salida Gi0/1) y resta 1 al TTL. Las capas 4 y 5 <b>no las abre</b>.',
+      async run(c, A) { await c.router(A, -1, 'IP destino 192.168.2.10 → ruta por Gi0/1'); } },
+    { t: 'Ida · R1 reescribe las MAC', h: 'R1 crea una <b>trama nueva</b> para la red 2: <b>MAC origen</b> = la de su salida Gi0/1 (.1A02), <b>MAC destino</b> = el servidor (.0003, por ARP) y <b>FCS nuevo</b>. IP, puertos y datos no cambian.',
+      async run(c, A) { await c.rewrite(A, -1, KM.r1, KM.srv); } },
+    { t: 'Ida · los bits llegan al servidor', h: 'La trama nueva sale por Gi0/1 hasta el servidor.',
+      async run(c, A) { await c.cable(A, 1, 2); } },
+    { t: 'Ida · el servidor desencapsula las 5 capas', h: 'Capa 2: MAC destino suya → quita la trama. Capa 3: IP destino suya. Capa 4: <b>puerto 80</b> → servidor web. Capa 5: lee <code>GET /index.html</code>. <b>Solo los extremos leen las capas 4 y 5.</b>',
+      async run(c, A) { await c.decap(A, 2, -1, 'GET /index.html', '80 → servidor web'); } },
+    { t: 'Vuelta · el servidor encapsula la respuesta', h: 'La respuesta lleva todo <b>al revés</b>: IP origen 192.168.2.10 → IP destino 192.168.1.10, puertos 80 → 49152. Como PC1 está en otra red, la <b>MAC destino es la de R1</b> en esa red (.1A02), su puerta de enlace; MAC origen = servidor.',
+      async run(c, A) { await c.encap(A, 2); } },
+    { t: 'Vuelta · los bits llegan a R1', h: 'R1 recibe la respuesta por Gi0/1.',
+      async run(c, A) { await c.cable(A, 2, 1); } },
+    { t: 'Vuelta · R1 vuelve a leer solo MAC e IP destino', h: 'Capa 2: MAC destino .1A02 = la suya → quita la trama. Capa 3: <b>IP destino 192.168.1.10</b> → red conectada a Gi0/0; TTL − 1. Otra vez, los puertos y los datos <b>no los abre</b>.',
+      async run(c, A) { await c.router(A, 1, 'IP destino 192.168.1.10 → conectada en Gi0/0'); } },
+    { t: 'Vuelta · R1 reescribe las MAC hacia PC1', h: 'Trama nueva para la red 1: <b>MAC origen</b> = .1A01 (su Gi0/0), <b>MAC destino</b> = PC1 (.0001), FCS nuevo. Las MAC de la ida y de la vuelta son distintas en cada red; las IP solo se han dado la vuelta.',
+      async run(c, A) { await c.rewrite(A, 1, KM.r0, KM.pc); } },
+    { t: 'Vuelta · los bits llegan a PC1', h: 'La respuesta sale por Gi0/0 de R1 hasta PC1.',
+      async run(c, A) { await c.cable(A, 1, 0); } },
+    { t: 'Vuelta · PC1 desencapsula y lee la respuesta', h: 'Capa 2: MAC destino suya. Capa 3: IP destino suya. Capa 4: <b>puerto 49152</b> → el navegador que hizo la petición. Capa 5: el navegador muestra la página.',
+      async run(c, A) { await c.decap(A, 0, 1, '200 OK: el navegador muestra la página', '49152 → el navegador'); } },
+    { t: 'Resumen', h: '<b>Extremos</b> (PC1 y servidor): las 5 capas. <b>Router</b>: capas 1–3; en cada salto, de ida y de vuelta, lee la MAC destino y la IP destino, quita la trama y crea una nueva con <b>MAC nuevas</b>, TTL − 1 y FCS nuevo. <b>IP y puertos</b> no los cambia: en la vuelta solo están intercambiados. Un <b>switch</b> (no dibujado) solo lee la MAC y no cambia nada.',
+      run(c) { c.summary(); } }
+  ],
+  build(stage) {
+    const svg = svgStage(stage, 1300, 668), gS = S('g', {}, svg), gF = S('g', {}, svg), gT = S('g', {}, svg), gN = S('g', {}, svg);
+    const names = ['5 · Aplicación', '4 · Transporte', '3 · Red', '2 · Enlace', '1 · Física'], PDU = ['Datos', 'Segmento', 'Paquete', 'Trama', 'Bits'];
+    const heads = [['PC1', '192.168.1.10 · MAC .0001'], ['R1 (router)', 'Gi0/0 .1A01 · Gi0/1 .1A02'], ['Servidor web', '192.168.2.10 · MAC .0003']];
+    const box = [[], [], []];
+    line(gS, [KX[0] + KW / 2, KY(4) + KH / 2], [KX[1] - KW / 2, KY(4) + KH / 2], C2.gi, 5);
+    line(gS, [KX[1] + KW / 2, KY(4) + KH / 2], [KX[2] - KW / 2, KY(4) + KH / 2], C2.gi, 5);
+    fs(txt(gS, (KX[0] + KX[1]) / 2, KY(4) + KH / 2 + 28, 'Red 1 · 192.168.1.0/24', 'tm'), 15);
+    fs(txt(gS, (KX[1] + KX[2]) / 2, KY(4) + KH / 2 + 28, 'Red 2 · 192.168.2.0/24', 'tm'), 15);
+    KX.forEach((cx, k) => {
+      fs(txt(gS, cx, 30, heads[k][0], 't'), 21); fs(txt(gS, cx, 52, heads[k][1], 'tm mono'), 13);
+      names.forEach((n, i) => {
+        const none = k === 1 && i < 2;
+        box[k][i] = S('rect', { x: cx - KW / 2, y: KY(i), width: KW, height: KH, rx: 9, fill: none ? 'none' : '#10324f', stroke: none ? '#4b6680' : KCOL[i], 'stroke-width': none ? 2 : 3, 'stroke-dasharray': none ? '7 6' : '' }, gS);
+        const t = fs(txt(gS, cx, KY(i) + (none ? 38 : 28), none ? n + ': no la lee' : n, 't'), none ? 15 : 19);
+        t.style.fill = none ? '#6b8299' : KCOL[i];
+        if (!none) fs(txt(gS, cx, KY(i) + 50, PDU[i], 'tm'), 15);
+      });
+    });
+    const tot = KF.reduce((s, f) => s + f[2], 0), F = {};
+    let x = 650 - tot / 2;
+    const cap = fs(txt(gF, 650, 556, '', 't'), 19);
+    for (const [id, n, w, L] of KF) {
+      const g = S('g', {}, gF), r = S('rect', { x, y: 572, width: w, height: 76, rx: 5, fill: ['#3a2a52', '#4a3a1a', '#123d5a', '#1d4a3a'][L], stroke: '#7a9bb8', 'stroke-width': 1 }, g);
+      fs(txt(g, x + w / 2, 596, n, 'tm'), 14);
+      F[id] = { g, r, v: fs(txt(g, x + w / 2, 630, '', 't mono'), 15) }; x += w;
+    }
+    const field = (id, state, val) => {
+      const f = F[id]; if (val !== undefined) f.v.textContent = val;
+      f.g.style.opacity = state === 'off' ? .12 : state === 'gone' ? .3 : state === 'dim' ? .45 : 1;
+      f.v.style.textDecoration = state === 'gone' ? 'line-through' : '';
+      f.r.style.stroke = state === 'read' ? R1C.hi : state === 'new' ? R1C.mac : '#7a9bb8';
+      f.r.style.strokeWidth = state === 'read' || state === 'new' ? 4 : 1;
+    };
+    const layer = (L, state) => KF.filter(f => f[3] === L).forEach(f => field(f[0], state));
+    const tok = S('g', {}, gT), tr = S('rect', { x: -62, y: -18, width: 124, height: 36, rx: 8, stroke: '#0b1220', 'stroke-width': 2 }, tok), tt = fs(txt(tok, 0, 6, '', 't'), 15);
+    tt.style.fill = '#0b1220';
+    const lane = (k, side) => KX[k] + side * (KW / 2 + 72), cy = i => KY(i) + KH / 2;
+    const setTok = i => { tr.style.fill = KCOL[i]; tt.textContent = PDU[i]; };
+    const put = (x, y) => tok.setAttribute('transform', `translate(${x},${y})`);
+    const lit = (k, i, on) => { const r = box[k][i]; r.style.filter = on ? 'drop-shadow(0 0 8px #fbbf24)' : ''; r.style.strokeWidth = on ? 6 : 3; };
+    const unlit = () => box.forEach((c, k) => c.forEach((r, i) => !(k === 1 && i < 2) && lit(k, i, false)));
+    const note = (k, s) => { empty(gN); if (!s) return; const w = Math.max(260, s.length * 8.6);
+      const b = S('g', { transform: `translate(${Math.min(1300 - w / 2 - 4, Math.max(w / 2 + 4, KX[k]))},508)` }, gN);
+      S('rect', { x: -w / 2, y: -22, width: w, height: 34, rx: 8, fill: '#0b2742', stroke: R1C.hi, 'stroke-width': 2 }, b); fs(txt(b, 0, 1, s, 't'), 15).style.fill = R1C.hi; };
+    const set = V => KF.forEach(f => field(f[0], 'on', V[f[0]]));
+    let at = [lane(0, 1), cy(0)];
+    const go = async (A, pts, ms) => { await A.move(tok, [at, ...pts], ms); at = pts[pts.length - 1]; };
+    return {
+      reset() { unlit(); note(0, ''); KF.forEach(f => field(f[0], 'off', IDA[f[0]])); setTok(0); at = [lane(0, 1), cy(0)]; put(...at); cap.textContent = 'Trama que viaja por el cable'; },
+      // un extremo encapsula: baja por su lado del cable (PC1 a la derecha, servidor a la izquierda)
+      async encap(A, k) {
+        const side = k ? -1 : 1, add = [['data'], ['port'], ['ipo', 'ipd', 'ttl'], ['mdst', 'msrc', 'fcs']], V = k ? VUELTA : IDA;
+        note(0, ''); KF.forEach(f => field(f[0], 'off', V[f[0]]));
+        cap.textContent = k ? 'Vuelta · trama en la red 2: del servidor a R1' : 'Ida · trama en la red 1: de PC1 a R1';
+        at = [lane(k, side), cy(0)]; put(...at);
+        for (let i = 0; i < 5; i++) {
+          unlit(); lit(k, i, true); setTok(i);
+          await go(A, [[lane(k, side), cy(i)]], 400);
+          if (i < 4) { add[i].forEach(id => field(id, 'new')); await A.sleep(600); add[i].forEach(id => field(id, 'on')); }
+        }
+      },
+      async cable(A, from, to) {
+        unlit(); note(0, ''); setTok(4);
+        await go(A, [[lane(to, from < to ? -1 : 1), cy(4)]], 1300);
+        lit(to, 4, true);
+      },
+      // el router sube por el lado de entrada (side) hasta la capa 3: lee MAC destino e IP destino
+      async router(A, side, route) {
+        unlit(); lit(1, 3, true); setTok(3);
+        await go(A, [[lane(1, side), cy(3)]], 400);
+        field('mdst', 'read'); field('fcs', 'read'); note(1, `Capa 2: MAC destino ${F.mdst.v.textContent.slice(-5)} = la mía ✔ → quita la trama`); await A.sleep(1300);
+        layer(3, 'gone');
+        unlit(); lit(1, 2, true); setTok(2);
+        await go(A, [[lane(1, side), cy(2)]], 400);
+        field('ipd', 'read'); layer(1, 'dim'); layer(0, 'dim'); note(1, 'Capa 3: ' + route); await A.sleep(1400);
+        field('ttl', 'new', String(+F.ttl.v.textContent - 1)); note(1, 'TTL − 1 · capas 4 y 5: no las abre 🔒'); await A.sleep(900);
+        field('ipd', 'on'); field('ttl', 'on');
+      },
+      // crea la trama nueva y baja por el lado de salida
+      async rewrite(A, side, src, dst) {
+        unlit(); lit(1, 3, true); setTok(3);
+        await go(A, [[KX[1], KY(2) - 8], [lane(1, -side), cy(2)], [lane(1, -side), cy(3)]], 700);
+        field('msrc', 'new', src); field('mdst', 'new', dst); field('fcs', 'new', '✓ nuevo'); layer(1, 'on'); layer(0, 'on');
+        cap.textContent = side < 0 ? 'Ida · trama nueva en la red 2: de R1 al servidor' : 'Vuelta · trama nueva en la red 1: de R1 a PC1';
+        note(1, `MAC origen ${src.slice(-5)} · MAC destino ${dst.slice(-5)} · FCS nuevo`); await A.sleep(1500);
+        unlit(); lit(1, 4, true); setTok(4);
+        await go(A, [[lane(1, -side), cy(4)]], 400);
+        layer(3, 'on'); note(1, '');
+      },
+      // un extremo desencapsula las 5 capas
+      async decap(A, k, side, app, port) {
+        const msg = ['Capa 5: ' + app, 'Capa 4: puerto ' + port, `Capa 3: IP destino ${F.ipd.v.textContent} = la mía ✔`, `Capa 2: MAC destino ${F.mdst.v.textContent.slice(-5)} = la mía ✔ · FCS ✔`];
+        for (let i = 3; i >= 0; i--) {
+          unlit(); lit(k, i, true); setTok(i);
+          await go(A, [[lane(k, side), cy(i)]], 400);
+          layer(i, 'read'); note(k, msg[i]); await A.sleep(1200);
+          if (i) layer(i, 'gone');
+        }
+      },
+      summary() {
+        unlit(); note(1, 'R1 en cada salto: lee MAC destino e IP destino · reescribe MAC · TTL − 1');
+        [0, 2].forEach(k => [0, 1, 2, 3, 4].forEach(i => lit(k, i, true))); [2, 3, 4].forEach(i => lit(1, i, true));
+        set(VUELTA); field('mdst', 'new', KM.pc); field('msrc', 'new', KM.r0); field('ttl', 'new', '127'); field('fcs', 'new', '✓ nuevo');
+        cap.textContent = 'Respuesta al llegar a PC1 · en naranja, lo que reescribe el router: MAC, TTL y FCS';
+      }
+    };
+  }
+};
